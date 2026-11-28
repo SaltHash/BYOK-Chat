@@ -345,6 +345,13 @@ function useCardPick(card: string) {
 
 const NO_FILES: { path: string; content: string }[] = []
 
+/* The card grows with the project instead of holding one fixed size: the file
+ * list shows at most this many rows before it scrolls, so a one-file project
+ * is a short summary and a large one stays a summary. The row height is the
+ * tile tree's own rhythm (py-1 around one line of text-sm). */
+const CARD_FILE_ROWS = 10
+const CARD_ROW_REM = 1.75
+
 /* The workspace card in the top right of the chat: what this chat's project
  * holds, what the shown revision changed, and one way into the files. It reads
  * as a change summary rather than a file manager — every changed file carries
@@ -420,77 +427,82 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
     onOpen?.(path, stat && stat.status !== 'same' ? 'diff' : 'code')
   }
 
+  /* Height follows the number of files, capped at ten rows: the list is sized
+     by what the revision holds, and expanding a folder or picking a file only
+     scrolls it. Nothing the reader clicks in the card changes its height. */
+  const listHeight = `calc(${Math.min(Math.max(files.length, 1), CARD_FILE_ROWS) * CARD_ROW_REM}rem + 0.5rem)`
+
   return (
-    /* The card keeps one size whether the project holds one file or twenty:
-       a wide window for the header, a fixed height while open, and a scrolling
-       file list inside it. Growing with each written file made the corner
-       jump on every tool round. */
-    <section aria-label="Workspace files" className={cx('flex min-h-0 flex-col overflow-hidden rounded-xl border border-bor bg-surf shadow-xl', open && 'h-[21rem] max-h-[70vh]')}>
-      <div className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm">
-        <Files size={15} className="shrink-0 text-ac" />
-        {renaming ? (
-          <Input autoFocus aria-label="Rename" value={nameDraft} set={setNameDraft} size="sm" tone="bg" onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setRenaming(false) }} className="min-w-24 flex-1" />
-        ) : workspaces && workspaces.length > 1 ? (
-          <Sel className="min-w-0 flex-1" ariaLabel="Workspace" value={workspace.id} set={(id) => onPickWorkspace?.(id)} opts={workspaces.map((w) => [w.id, w.name] as [string, string])} />
-        ) : (
-          <span className="flex min-w-0 flex-1 items-center gap-1">
-            <span className="truncate font-medium">{workspace.name}</span>
-            <button title="Rename workspace" onClick={() => { setNameDraft(workspace.name); setRenaming(true) }} className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:bg-hov hover:text-tx"><Pencil size={12} /></button>
-          </span>
-        )}
-        <span className="hidden shrink-0 text-xs text-mu sm:inline">
-          {changeStat ? `${changeStat.files} changed` : `${files.length} file${files.length === 1 ? '' : 's'}`}
-        </span>
-        {changeStat && (
-          <span className="shrink-0 font-mono text-xs tabular-nums" title="Changed lines vs the previous revision">
-            <span className="text-c2">+{changeStat.added}</span> <span className="text-er">−{changeStat.removed}</span>
-          </span>
-        )}
-        <span className="ml-auto flex shrink-0 items-center gap-1">
-          <Btn v="soft" compact icon={prevRev ? DiffIcon : FileCode} onClick={() => onOpen?.(undefined, prevRev ? 'diff' : 'code')}>
-            {prevRev ? 'Open diff' : 'Open files'}
-          </Btn>
-          <Btn sm icon={open ? ChevronUp : ChevronDown} title={open ? 'Collapse workspace card' : 'Expand workspace card'} onClick={() => setOpen(!open)} />
-        </span>
-      </div>
-      {open && (
-        <>
-          {isLive && writingPath && (
-            <div className="flex shrink-0 items-center gap-1.5 border-t border-bor px-3 py-1.5 text-xs text-mu">
-              <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-ac" />
-              <span className="truncate">Writing {writingPath}…</span>
-            </div>
+    /* The revision picker hangs under the card rather than taking a row inside
+       it, so the card itself is nothing but the project summary. */
+    <div className="flex flex-col items-end gap-1.5">
+      <section aria-label="Workspace files" className={cx('flex max-h-[70vh] min-h-0 w-full flex-col overflow-hidden rounded-xl border border-bor bg-surf shadow-xl')}>
+        <div className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm">
+          <Files size={15} className="shrink-0 text-ac" />
+          {renaming ? (
+            <Input autoFocus aria-label="Rename" value={nameDraft} set={setNameDraft} size="sm" tone="bg" onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setRenaming(false) }} className="min-w-24 flex-1" />
+          ) : workspaces && workspaces.length > 1 ? (
+            <Sel className="min-w-0 flex-1" ariaLabel="Workspace" value={workspace.id} set={(id) => onPickWorkspace?.(id)} opts={workspaces.map((w) => [w.id, w.name] as [string, string])} />
+          ) : (
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+              <span className="truncate font-medium">{workspace.name}</span>
+              <button title="Rename workspace" onClick={() => { setNameDraft(workspace.name); setRenaming(true) }} className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:bg-hov hover:text-tx"><Pencil size={12} /></button>
+            </span>
           )}
-          {incompleteFiles.length > 0 && (
-            <p role="status" className="mx-2 mt-2 break-words rounded-lg bg-er/10 px-2 py-1.5 text-xs text-er">
-              {incompleteFiles.length === 1 ? incompleteFiles[0].path : `${incompleteFiles.length} files`} {incompleteFiles.length === 1 ? 'is' : 'are'} incomplete — cut at the per-file limit. Ask the AI to continue {incompleteFiles.length === 1 ? 'it' : 'them'} before downloading or running the project.
-            </p>
+          <span className="hidden shrink-0 text-xs text-mu sm:inline">
+            {changeStat ? `${changeStat.files} changed` : `${files.length} file${files.length === 1 ? '' : 's'}`}
+          </span>
+          {changeStat && (
+            <span className="shrink-0 font-mono text-xs tabular-nums" title="Changed lines vs the previous revision">
+              <span className="text-c2">+{changeStat.added}</span> <span className="text-er">−{changeStat.removed}</span>
+            </span>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto border-t border-bor px-1 py-1">
-            <WorkspaceFileTree
-              tree={folderTree}
-              expanded={expandedFolders}
-              selectedPath={picked}
-              stats={stats}
-              onToggle={toggleFolder}
-              onSelect={selectFile}
-              variant="tile"
-            />
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5 border-t border-bor px-2 py-1.5">
-            {revisions.length > 0 && (
-              <WorkspaceRevisionPicker
-                workspace={workspace}
-                selectedId={selectedRevisionId}
-                onSelect={onSelectRevision ?? (() => {})}
-                className="min-w-0 flex-1"
-              />
-            )}
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            <Btn v="soft" compact icon={prevRev ? DiffIcon : FileCode} onClick={() => onOpen?.(undefined, prevRev ? 'diff' : 'code')}>
+              {prevRev ? 'Open diff' : 'Open files'}
+            </Btn>
             <Btn sm icon={Download} title="Download project" onClick={() => downloadAllFiles(files.map((f) => ({ path: f.path, versions: [{ action: 'create' as const, content: f.content }] })), {}, workspace.name)} />
-          </div>
-        </>
+            <Btn sm icon={open ? ChevronUp : ChevronDown} title={open ? 'Collapse workspace card' : 'Expand workspace card'} onClick={() => setOpen(!open)} />
+          </span>
+        </div>
+        {open && (
+          <>
+            {isLive && writingPath && (
+              <div className="flex shrink-0 items-center gap-1.5 border-t border-bor px-3 py-1.5 text-xs text-mu">
+                <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-ac" />
+                <span className="truncate">Writing {writingPath}…</span>
+              </div>
+            )}
+            {incompleteFiles.length > 0 && (
+              <p role="status" className="mx-2 mt-2 break-words rounded-lg bg-er/10 px-2 py-1.5 text-xs text-er">
+                {incompleteFiles.length === 1 ? incompleteFiles[0].path : `${incompleteFiles.length} files`} {incompleteFiles.length === 1 ? 'is' : 'are'} incomplete — cut at the per-file limit. Ask the AI to continue {incompleteFiles.length === 1 ? 'it' : 'them'} before downloading or running the project.
+              </p>
+            )}
+            <div className="min-h-0 shrink overflow-y-auto border-t border-bor px-1 py-1" style={{ maxHeight: listHeight }}>
+              <WorkspaceFileTree
+                tree={folderTree}
+                expanded={expandedFolders}
+                selectedPath={picked}
+                stats={stats}
+                onToggle={toggleFolder}
+                onSelect={selectFile}
+                variant="tile"
+              />
+            </div>
+          </>
+        )}
+      </section>
+      {/* One version to choose from is not a choice: the picker only appears
+          once the project has a history to move between. */}
+      {revisions.length > 1 && (
+        <WorkspaceRevisionPicker
+          workspace={workspace}
+          selectedId={selectedRevisionId}
+          onSelect={onSelectRevision ?? (() => {})}
+          className="w-56 max-w-full"
+        />
       )}
-    </section>
+    </div>
   )
 }
 

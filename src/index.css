@@ -273,8 +273,10 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
 }
 
 /* The resize corridors sit between panes. */
+/* The drag strips stay invisible: a 16px gutter that lights up on hover read as
+ * a stray accent line sitting on top of the panel edge. */
 .shell-resizer { background-color: transparent; }
-.shell-resizer:hover { background-color: color-mix(in srgb, var(--ac) 50%, transparent); }
+.shell-resizer:hover { background-color: transparent; }
 
 /* Service-tier badges in the provider picker. These hues are fixed rather than
    themed, because a tier means the same thing under every theme; the light

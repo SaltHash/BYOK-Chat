@@ -254,7 +254,7 @@ export default function App() {
       </div>}
       {side && <div className="fixed inset-0 z-10 md:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim, #000) 50%, transparent)' }} onClick={() => setSide(false)} />}
       <Sidebar open={side} toggle={() => setSide((v) => !v)} cfg={setCfg} width={clampSidebarWidth(prefs.sidebarWidth)} />
-      {side && <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={resize('sidebarWidth')} className="shell-resizer hidden w-1 shrink-0 cursor-col-resize md:block" />}
+      {side && <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={resize('sidebarWidth')} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize md:block" />}
       {/* A render failure inside the conversation stays in the conversation:
        *  the sidebar keeps working, and opening another chat resets it. */}
       <ErrorBoundary compact fill resetKey={currentChat} title="This chat could not be shown">
@@ -263,7 +263,7 @@ export default function App() {
       {rail && featOn({ features }, 'widgets') && Object.values(widgets).some(Boolean) && (
         <>
           <div className="fixed inset-0 z-10 lg:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim, #000) 50%, transparent)' }} onClick={() => useS.getState().patch({ rail: false })} />
-          <div role="separator" aria-orientation="vertical" aria-label="Resize widget panel" onPointerDown={resize('widgetWidth', true)} className="shell-resizer hidden w-1 shrink-0 cursor-col-resize lg:block" />
+          <div role="separator" aria-orientation="vertical" aria-label="Resize widget panel" onPointerDown={resize('widgetWidth', true)} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize lg:block" />
           <Suspense fallback={<div className="hidden w-80 shrink-0 lg:block" aria-hidden="true" />}>
             <ErrorBoundary compact title="The widgets panel could not render"><Widgets width={clampWidgetWidth(prefs.widgetWidth)} /></ErrorBoundary>
           </Suspense>
