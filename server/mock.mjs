@@ -3,10 +3,16 @@
  * network call is involved. The route refuses non-loopback hosts so a deployed
  * Worker can never expose it.
  *
- * Besides the three canned models, a request can carry a script (see
- * `mockScript.mjs`): text, reasoning, tool calls, delays, errors, usage and raw
- * chunks, selected by assistant turn. A script knows no tool names, so the mock
- * stays current as tools are added — it plays whatever the script describes.
+ * Two models are listed. `mock-demo` streams a reply, calls a couple of real
+ * app tools in the middle of it, and continues from their results. `mock-script`
+ * plays a script carried in the request (see `mockScript.mjs`): text, reasoning,
+ * tool calls, delays, errors, usage and raw chunks, selected by assistant turn.
+ * A script knows no tool names, so the mock stays current as tools are added.
+ *
+ * Deep research rebuilds its own messages, so the plan call cannot carry a
+ * script. Those requests (plan, search rounds, abstract, report) are answered
+ * by a built-in research flow instead, which keeps the whole flow testable
+ * without a provider.
  */
 import { jsonResult, readBodyText, requestHost } from './http.mjs'
 import { MOCK_SCRIPT_HELP, assistantTurns, fillDeep, mockFill, mockScriptFromMessages, parseMockScript, stepForTurn, stripMockScript, toolResultIndex } from './mockScript.mjs'
@@ -24,6 +30,16 @@ const usage = (tin, tout) => ({ id: 'mock', object: 'chat.completion.chunk', mod
 const finish = (reason = 'stop') => ({ id: 'mock', object: 'chat.completion.chunk', model: 'mock', choices: [{ index: 0, delta: {}, finish_reason: reason }] })
 const deltaOf = (d) => ({ id: 'mock', object: 'chat.completion.chunk', model: 'mock', choices: [{ index: 0, delta: d }] })
 
+/** Several tool calls in one turn, the way a provider streams them. */
+const toolCallsDelta = (calls) => deltaOf({
+  tool_calls: calls.map((c, i) => ({
+    index: i,
+    id: c.id || `call_mock_${i + 1}`,
+    type: 'function',
+    function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) },
+  })),
+})
+
 /** One streamed entry. The Node host honours `delayMs`, which is how a script
  *  paces a reply the way a slow provider (or a slow tool) would. */
 const paced = (payload, delayMs = 0) => (delayMs > 0 ? { text: sse(payload), delayMs } : sse(payload))
@@ -34,7 +50,8 @@ const SSE_HEADERS = {
   'cache-control': 'private, no-store',
   'x-accel-buffering': 'no',
 }
-const LISTED_MODELS = ['mock-markdown', 'mock-tools', 'mock-deep-research', 'mock-script']
+const LISTED_MODELS = ['mock-demo', 'mock-script']
+const DEFAULT_MODEL = 'mock-demo'
 
 /** A plain streamed-text reply, used for the mock's own explanations. */
 const textReply = (text) => ({ status: 200, headers: SSE_HEADERS, body: null, sseChunks: streamText(text) })
@@ -89,61 +106,77 @@ function streamText(text) {
   ]
 }
 
-function streamToolCall(name, args) {
+/** Tool calls followed by their finish reason; a caller that wants text around
+ *  them builds the chunk list itself. */
+function streamToolCalls(calls) {
   return [
-    sse({ id: 'mock', object: 'chat.completion.chunk', model: 'mock', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_mock_1', type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }] }),
+    sse(toolCallsDelta(calls)),
     sse(finish('tool_calls')),
-    sse(usage(60, 18)),
+    sse(usage(60, 18 * calls.length)),
     sse('[DONE]'),
   ]
 }
 
-const markdownReply = () => `## Mock markdown stream
+/* ---- mock-demo: text, a couple of real local tools, then more text ---- */
 
-This reply comes from the **local test endpoint**, so no API key or provider request was used. It exists to exercise Markdown rendering, streaming and copy controls.
-
-### What this checks
-
-- Headings, **bold**, *italic* and \`inline code\`
-- Ordered and unordered lists
-- Block quotes and tables
-- Fenced code and inline math
-
-> A test model should be obvious, deterministic and safe to run offline.
-
-| Feature | Covered | Notes |
-| --- | :---: | --- |
-| Streaming | Yes | Sent as OpenAI-style SSE chunks |
-| Markdown | Yes | Tables, code, math and links |
-| Provider calls | No | Everything is generated locally |
-
-\`\`\`ts
-type LocalMock = { model: string; streamed: true }
-const reply: LocalMock = { model: 'mock-markdown', streamed: true }
-console.log(reply)
-\`\`\`
-
-The context-free energy of the mock universe is $E = mc^2$ (approximately). See the [local test notes](https://example.com/mock-research/brief) for the fictional source behind this demo.
-
-**Next:** try the **Tool caller** or **Deep research** model in the same endpoint.`
-
-function toolReply(messages) {
-  const result = [...messages].reverse().find((m) => m?.role === 'tool')
-  const text = typeof result?.content === 'string' ? result.content.slice(0, 500) : ''
-  return `### Tool call completed
-
-The local test model called a real app tool, and the tool loop returned:
-
-\`\`\`text
-${text || 'No tool result was returned.'}
-\`\`\`
-
-This confirms that tool schemas, tool calls, tool results and the follow-up round all work without contacting a provider.
-
-- The call was **generated locally**.
-- The tool itself ran in the app, not on a server.
-- The follow-up reply was rebuilt from the tool result.`
+/** Local app tools the demo may call: real tools, no network, no key. Web
+ *  search is left out on purpose, so the demo never needs a search provider. */
+const DEMO_TOOLS = ['calc', 'count', 'date', 'time', 'json', 'base64']
+const DEMO_ARGS = {
+  calc: { expression: '2 + 2 * 3' },
+  count: { text: 'The demo model streams text and calls real local tools.' },
+  date: {},
+  time: {},
+  json: { text: '{"mock":true}' },
+  base64: { text: 'local demo' },
 }
+
+/** The first two local tools this request offers, so the demo only calls tools
+ *  the app actually enabled for it. */
+function demoCalls(toolNames) {
+  return DEMO_TOOLS
+    .filter((name) => toolNames.includes(name))
+    .slice(0, 2)
+    .map((name, i) => ({ id: `call_mock_demo_${i + 1}`, name, args: DEMO_ARGS[name] }))
+}
+
+function demoIntro(calls) {
+  const head = '## Local demo stream\n\nThis reply comes from the **local test endpoint**: no provider, key or network call is involved.'
+  if (!calls.length) {
+    return `${head}\n\nIt streams Markdown and calls real app tools in the middle of a reply. No local tool (\`calc\`, \`count\`, \`date\`, \`time\`, \`json\`, \`base64\`) was offered on this request, so this turn is text only. Enable one in Settings → Tools to see the tool cards.`
+  }
+  const names = calls.map((c) => `\`${c.name}\``).join(' and ')
+  return `${head}\n\nText streams first, then ${calls.length === 1 ? 'one real app tool call' : `${calls.length} real app tool calls`} (${names}) run in the app, then the reply continues from their results.\n\n**Calling the tools now…**`
+}
+
+function demoFinal(messages) {
+  const index = toolResultIndex(messages)
+  const rows = [...index.byName.entries()].map(([name, result]) => `- **${name}** returned \`${String(result).replace(/\s+/g, ' ').slice(0, 200)}\``)
+  return [
+    '### Tools returned',
+    '',
+    ...(rows.length ? rows : ['- No tool result reached this round.']),
+    '',
+    'The text, the tool cards and this follow-up round all came from the local endpoint, so nothing left the machine.',
+    '',
+    'Send a message with a ```mock fenced block to play a script instead — the **Scripted mock** notes explain the fields.',
+  ].join('\n')
+}
+
+/** The demo reply as one stream: text, then its calls (first turn only), then
+ *  the summary of what those calls returned. */
+function demoChunks(messages, toolNames, tokensIn) {
+  const used = messages.some((m) => m?.role === 'tool')
+  const calls = used ? [] : demoCalls(toolNames)
+  const text = used ? demoFinal(messages) : demoIntro(calls)
+  const out = pieces(text).map((part) => sse(delta(part)))
+  if (calls.length) out.push(sse(toolCallsDelta(calls)), sse(finish('tool_calls')))
+  else out.push(sse(finish()))
+  out.push(sse(usage(tokensIn, Math.max(20, Math.ceil(text.length / 8)))), sse('[DONE]'))
+  return out
+}
+
+/* ---- Mock local deep research ---- */
 
 function researchPlan() {
   return JSON.stringify({
@@ -161,7 +194,8 @@ function researchPlan() {
 const cleanTopic = (system, prompt) => {
   const fromSystem = /You are doing deep research on:\s*([^\n]+)/i.exec(system)?.[1]
   const fromPrompt = /Topic:\s*([^\n]+)/i.exec(prompt)?.[1]
-  return String(fromSystem || fromPrompt || prompt || 'the request').replace(/\s+/g, ' ').trim().slice(0, 160)
+  // The app writes the topic with a full stop, which is not part of it.
+  return String(fromSystem || fromPrompt || prompt || 'the request').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '').slice(0, 160)
 }
 
 const researchReport = (query) => `## TL;DR
@@ -192,6 +226,38 @@ This is not real evidence. The source names, URLs and findings are fabricated by
 - **[S2]** [Mock Field Notes: Secondary Analysis](https://example.com/mock-research/field-notes): Corroborates the method and disputes the strongest conclusion. *Relevance:* supplies the counterpoint. *Credibility:* independent within the fiction, explicitly provisional.
 - **[S3]** [Mock Dataset Documentation](https://example.com/mock-research/dataset): Method notes, definitions and revision history. *Relevance:* grounds the analysis. *Credibility:* primary-source style for this fictional dataset, with known gaps disclosed.`
 
+/** Which deep-research phase a request belongs to, judged by the prompts the
+ *  app sends for it: the planning pass, the search loop, or the report. */
+function researchPhase(system, user) {
+  if (/You draft a deep-research plan/.test(system)) return 'plan'
+  if (!/You are doing deep research on/.test(system)) return ''
+  if (/Now write the final report|write the report from the evidence/i.test(user)) return 'report'
+  return 'search'
+}
+
+/** Search evidence already gathered in this run: one tool result per search. */
+const evidenceRounds = (messages) => (messages ?? []).filter((m) => {
+  if (m?.role !== 'tool') return false
+  const text = typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')
+  return /Source S\d+/i.test(text)
+}).length
+
+/** A short abstract, which is what closes the search phase of a run. */
+const researchAbstract = () => `The mock run gathered three fictional sources that agree on scope and method but treat the headline finding as provisional [S1][S2][S3]. The report will set out what the evidence shows, how far it can be trusted, and where a real run would look next.`
+
+/** One built-in research reply: plan JSON, the searches that gather evidence,
+ *  or the abstract. The report itself is requested separately. */
+function researchChunks(phase, ctx) {
+  if (phase === 'plan') return streamText(researchPlan())
+  if (phase === 'report') return streamText(researchReport(ctx.topic))
+  // The loop runs until it has evidence from more than one search; then it
+  // closes with the abstract, the way a real run does.
+  if (ctx.toolNames.includes('search') && ctx.evidence < 2) {
+    return streamToolCalls([{ id: `call_mock_research_${ctx.evidence + 1}`, name: 'search', args: { query: `mock research: ${ctx.topic}` } }])
+  }
+  return streamText(researchAbstract())
+}
+
 /** POST /api/mock/chat/completions, GET /api/mock/models */
 export async function apiMock(req, env = process.env) {
   if (!isLoopbackHost(requestHost(req))) return jsonResult(404, { error: 'Not found' })
@@ -204,14 +270,28 @@ export async function apiMock(req, env = process.env) {
   if (raw === null) return jsonResult(413, { error: 'Request is too large' })
   let body
   try { body = JSON.parse(raw) } catch { return jsonResult(400, { error: 'Expected a JSON chat request' }) }
-  const model = String(body?.model ?? 'mock-markdown')
+  const model = String(body?.model ?? DEFAULT_MODEL)
   const messages = Array.isArray(body?.messages) ? body.messages : []
   const tools = Array.isArray(body?.tools) ? body.tools : []
   const system = messages.filter((m) => m?.role === 'system').map((m) => String(m.content ?? '')).join('\n\n')
   const prompt = messages.filter((m) => m?.role === 'user').map((m) => String(m.content ?? '')).join('\n\n')
   const tokensIn = Math.max(40, Math.ceil(raw.length / 4))
+  const toolNames = tools.map((t) => String(t?.function?.name ?? '')).filter(Boolean)
+  const user = lastUserText(messages)
 
-  /* A script replaces the canned reply. It arrives either on the request (for a
+  /* Deep research builds its own messages — the plan call happens before any
+   * chat turn — so its phases are answered here rather than from a script. */
+  const phase = researchPhase(system, user)
+  if (phase) {
+    return {
+      status: 200,
+      headers: SSE_HEADERS,
+      body: null,
+      sseChunks: researchChunks(phase, { topic: cleanTopic(system, prompt), toolNames, evidence: evidenceRounds(messages) }),
+    }
+  }
+
+  /* A script replaces the demo reply. It arrives either on the request (for a
    * test that calls the route directly) or in the newest user message — which is
    * what makes one endpoint behave like whatever agent the prompt describes. */
   const scriptSource = body?.mockScript ?? mockScriptFromMessages(messages)
@@ -226,9 +306,9 @@ export async function apiMock(req, env = process.env) {
     if (step.error) return jsonResult(step.error.status, { error: { message: step.error.message, type: 'mock_error' } })
     const ctx = {
       // The script itself is plumbing: `{{user}}` is what the user actually asked.
-      user: stripMockScript(lastUserText(messages)),
+      user: stripMockScript(user),
       system,
-      tools: tools.map((t) => String(t?.function?.name ?? '')).filter(Boolean),
+      tools: toolNames,
       turn,
       model,
       steps: parsed.script.steps.length,
@@ -238,30 +318,5 @@ export async function apiMock(req, env = process.env) {
     return { status: 200, headers: SSE_HEADERS, body: null, sseChunks: scriptChunks(step, ctx) }
   }
 
-  let chunks
-
-  if (model === 'mock-tools') {
-    const usedTool = messages.some((m) => m?.role === 'tool')
-    const toolNames = tools.map((t) => String(t?.function?.name ?? '')).filter(Boolean)
-    const callable = ['date', 'time', 'count', 'calc'].find((name) => toolNames.includes(name))
-    if (!usedTool && callable) chunks = streamToolCall(callable, callable === 'calc' ? { expression: '2+2' } : callable === 'count' ? { text: 'local mock tool call' } : {})
-    else chunks = [...streamText(usedTool ? toolReply(messages) : `### No tool schema was available\n\nThe **Tool caller** test model needs at least one enabled tool so it can demonstrate a real tool round. Enable a tool in Settings → Tools, then send the message again.\n\n- Reply generated locally by \`mock-tools\`.\n- No provider request was made.`)]
-  } else if (model === 'mock-deep-research') {
-    if (/You draft a deep-research plan/.test(system)) chunks = streamText(researchPlan())
-    else {
-      const hasEvidence = messages.some((m) => m?.role === 'tool' && /search_evidence|<search_evidence>|Source S\d+/i.test(String(m.content ?? '')))
-      const toolNames = tools.map((t) => String(t?.function?.name ?? '')).filter(Boolean)
-      const isResearch = /You are doing deep research|research subagent/i.test(system)
-      if (isResearch && !hasEvidence && toolNames.includes('search')) {
-        const topic = (prompt.match(/Topic:\s*(.+)/)?.[1] ?? prompt.slice(0, 120) ?? 'local mock research').trim()
-        chunks = streamToolCall('search', { query: `mock local research: ${topic.slice(0, 120)}` })
-      } else {
-        chunks = streamText(researchReport(cleanTopic(system, prompt)))
-      }
-    }
-  } else {
-    chunks = streamText(markdownReply())
-  }
-
-  return { status: 200, headers: SSE_HEADERS, body: null, sseChunks: chunks }
+  return { status: 200, headers: SSE_HEADERS, body: null, sseChunks: demoChunks(messages, toolNames, tokensIn) }
 }

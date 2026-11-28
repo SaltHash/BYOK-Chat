@@ -565,3 +565,39 @@ test('failed searches and unreadable pages never spend the research budget', asy
   assert.equal(countedSteps(steps, 'search'), 2)
   assert.equal(countedSteps(steps, 'read'), 1)
 })
+
+test('the local mock model drives a deep-research run with no provider or key', async () => {
+  const { apiMock } = await import('../server/mock.mjs')
+  // Every model call goes to the localhost mock route; its research flow needs
+  // no provider and its searches are canned by the store for this endpoint.
+  globalThis.fetch = async (url, init) => {
+    const u = String(url)
+    if (!u.includes('/api/mock/chat/completions')) throw new Error('unexpected fetch ' + u)
+    const result = await apiMock({
+      method: 'POST',
+      url: 'http://localhost/api/mock/chat/completions',
+      headers: { host: 'localhost', 'content-type': 'application/json' },
+      text: async () => String(init?.body ?? ''),
+    })
+    if (result.body) return json(result.body)
+    const text = result.sseChunks.map((c) => (typeof c === 'string' ? c : c.text)).join('')
+    return new Response(text, { status: result.status, headers: result.headers })
+  }
+  resetStore()
+  const ep = { id: 'local-test-models', name: 'Local test models', type: 'openai', url: 'http://localhost/api/mock', key: '', model: 'mock-script', models: ['mock-demo', 'mock-script'], modelsMode: 'separate', prices: {}, on: true }
+  useS.setState({ eps: [ep], sel: { k: 'ep', id: ep.id, model: ep.model } })
+
+  assert.equal(await useS.getState().send('fusion power', [], 'research'), true)
+  const pick = lastResearch()
+  useS.getState().chooseResearchTier(pick.id, 'quick')
+  // The mock's plan asks to begin immediately, so the run may already be going.
+  assert.equal(await wait(() => !!msgById(pick.id).research.plan), true, 'plan should be ready')
+  assert.equal(msgById(pick.id).research.plan.title, 'Mock local deep research')
+  if (!['running', 'writing', 'done'].includes(msgById(pick.id).research.status)) useS.getState().startResearch(pick.id)
+  assert.equal(await wait(() => msgById(pick.id).research.status === 'done', 20000), true, 'run should finish')
+  const done = msgById(pick.id)
+  assert.match(done.t, /## TL;DR/)
+  assert.match(done.t, /\[S1\]/)
+  assert.ok(done.research.steps.filter((s) => s.kind === 'search' && s.state === 'done').length >= 2, 'the mock searched at least twice')
+  assert.deepEqual(citationCoverage(done.toolFinal ?? done.t, collectMessageSources(done.toolRounds)).unknown, [])
+})

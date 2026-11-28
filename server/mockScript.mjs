@@ -70,7 +70,9 @@ Every field is optional except that a step must say something:
 
 Placeholders are filled from the request: \`{{user}}\`, \`{{system}}\`, \`{{tools}}\` (the tools offered on this request), \`{{turn}}\`, \`{{model}}\`, \`{{steps}}\`, \`{{tool_result}}\` (the newest tool result) and \`{{tool_result:<tool name>}}\`. An unknown placeholder is left as written, so a typo is visible instead of silently empty.
 
-Set \`"loop": true\` to repeat the steps once the script runs out. Reach the same model from \`/api/mock/chat/completions\` with a \`mockScript\` field when you are scripting a test rather than chatting.`
+Set \`"loop": true\` to repeat the steps once the script runs out. Reach the same model from \`/api/mock/chat/completions\` with a \`mockScript\` field when you are scripting a test rather than chatting.
+
+Deep research is answered by the mock itself rather than by a script: its plan call happens before any chat turn, so it returns a plan, searches until it has evidence from two searches, closes with an abstract, and writes a cited report.`
 
 /** Every fenced script in a message, as text. */
 const scriptBlocks = (text) => [...String(text ?? '').matchAll(/(?:```|~~~)mock[^\n]*\n([\s\S]*?)(?:```|~~~)/gi)]

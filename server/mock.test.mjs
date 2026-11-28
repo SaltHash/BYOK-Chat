@@ -6,6 +6,7 @@ const {
   MOCK_SCRIPT_HELP, assistantTurns, fillDeep, mockFill, mockScriptFence, mockScriptFromMessages,
   normalizeMockScript, normalizeStep, normalizeTool, parseMockScript, stepForTurn, stripMockScript, toolResultIndex,
 } = await import('./mockScript.mjs')
+const { RESEARCH_REPORT_ASK, parseResearchPlan } = await import('../src/research.ts')
 
 /* A request shape `readBodyText` and `requestHost` both understand. */
 const req = (body, { host = 'localhost', method = 'POST', path = '/api/mock/chat/completions' } = {}) => ({
@@ -189,10 +190,9 @@ test('a missing or broken script explains itself instead of failing silently', a
   assert.match(replyText(broken), /Mock script error/)
   assert.match(replyText(broken), /not valid JSON/)
 
+  // No script: the scripted model behaves like the demo model.
   const none = await chat({ model: 'mock-script', messages: [{ role: 'user', content: 'just chatting' }] })
-  // No script: the model falls back to the canned markdown reply, which points
-  // at the other test models.
-  assert.match(replyText(none), /Mock markdown stream/)
+  assert.match(replyText(none), /Local demo stream/)
 
   const spent = await chat({
     model: 'mock-script',
@@ -228,10 +228,121 @@ test('the route stays local and lists the scripted model', async () => {
   assert.ok(listed.body.data.some((m) => m.id === 'mock-script'))
 })
 
-test('the canned models still work alongside scripts', async () => {
-  const markdown = await chat({ model: 'mock-markdown', messages: [{ role: 'user', content: 'hi' }] })
-  assert.match(replyText(markdown), /## Mock markdown stream/)
-  // A script in the message wins over the canned reply for any mock model.
-  const scripted = await chat({ model: 'mock-markdown', messages: [{ role: 'user', content: fence({ steps: [{ text: 'scripted instead' }] }) }] })
+test('the demo model streams text, calls two local tools, then reports their results', async () => {
+  const tools = [{ type: 'function', function: { name: 'calc' } }, { type: 'function', function: { name: 'count' } }]
+  const first = await chat({ model: 'mock-demo', tools, messages: [{ role: 'user', content: 'hi' }] })
+  assert.match(replyText(first), /Local demo stream/)
+  assert.match(replyText(first), /`calc` and `count`/)
+  assert.deepEqual(toolCalls(first), [
+    { id: 'call_mock_demo_1', name: 'calc', args: { expression: '2 + 2 * 3' } },
+    { id: 'call_mock_demo_2', name: 'count', args: { text: 'The demo model streams text and calls real local tools.' } },
+  ])
+  assert.equal(finishReason(first), 'tool_calls')
+
+  const second = await chat({
+    model: 'mock-demo',
+    tools,
+    messages: [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', tool_calls: [
+        { id: 'call_mock_demo_1', type: 'function', function: { name: 'calc', arguments: '{}' } },
+        { id: 'call_mock_demo_2', type: 'function', function: { name: 'count', arguments: '{}' } },
+      ] },
+      { role: 'tool', tool_call_id: 'call_mock_demo_1', content: '8' },
+      { role: 'tool', tool_call_id: 'call_mock_demo_2', content: 'Characters: 57' },
+    ],
+  })
+  assert.equal(finishReason(second), 'stop')
+  assert.equal(toolCalls(second).length, 0)
+  assert.match(replyText(second), /\*\*calc\*\* returned `8`/)
+  assert.match(replyText(second), /Characters: 57/)
+})
+
+test('the demo model only calls local tools the request offered', async () => {
+  const bare = await chat({ model: 'mock-demo', messages: [{ role: 'user', content: 'hi' }] })
+  assert.equal(toolCalls(bare).length, 0)
+  assert.match(replyText(bare), /Settings → Tools/)
+  // Web search needs a provider key, so the demo never reaches for it.
+  const searchOnly = await chat({ model: 'mock-demo', tools: [{ type: 'function', function: { name: 'search' } }], messages: [{ role: 'user', content: 'hi' }] })
+  assert.equal(toolCalls(searchOnly).length, 0)
+})
+
+test('a script in a chat message still wins over the demo reply', async () => {
+  const scripted = await chat({ model: 'mock-demo', messages: [{ role: 'user', content: fence({ steps: [{ text: 'scripted instead' }] }) }] })
   assert.equal(replyText(scripted), 'scripted instead')
+})
+
+/* ---------------- deep research, built in ---------------- */
+
+const researchSystem = (topic) => `# Task\nYou are doing deep research on: ${topic}.`
+const planSystem = 'You draft a deep-research plan for a topic, the way a careful analyst would outline the work before starting.'
+
+test('the mock drafts a plan the app can parse', async () => {
+  const result = await chat({
+    model: 'mock-script',
+    tools: [{ type: 'function', function: { name: 'search' } }],
+    messages: [
+      { role: 'system', content: planSystem },
+      { role: 'user', content: 'Topic: fusion power\nDepth: Quick (up to 8 searches and 4 page reads).' },
+    ],
+  })
+  const plan = parseResearchPlan(replyText(result))
+  assert.ok(plan, 'the plan JSON should parse')
+  assert.equal(plan.startNow, true)
+  assert.deepEqual(plan.steps.map((s) => s.kind), ['search', 'analyze', 'report'])
+  assert.equal(toolCalls(result).length, 0, 'the plan is drafted without a tool round')
+})
+
+test('a research run searches twice before it closes with an abstract', async () => {
+  const system = { role: 'system', content: researchSystem('fusion power') }
+  const user = { role: 'user', content: 'Topic: fusion power' }
+  const tools = [{ type: 'function', function: { name: 'search' } }]
+
+  const first = await chat({ model: 'mock-script', tools, messages: [system, user] })
+  assert.deepEqual(toolCalls(first), [{ id: 'call_mock_research_1', name: 'search', args: { query: 'mock research: fusion power' } }])
+
+  const oneSearch = [
+    system, user,
+    { role: 'assistant', tool_calls: [{ id: 'call_mock_research_1', type: 'function', function: { name: 'search', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'call_mock_research_1', content: '[Source S1] Mock Research Brief' },
+  ]
+  const second = await chat({ model: 'mock-script', tools, messages: oneSearch })
+  assert.deepEqual(toolCalls(second), [{ id: 'call_mock_research_2', name: 'search', args: { query: 'mock research: fusion power' } }])
+
+  const twoSearches = [
+    ...oneSearch,
+    { role: 'assistant', tool_calls: [{ id: 'call_mock_research_2', type: 'function', function: { name: 'search', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'call_mock_research_2', content: '[Source S2] Mock Field Notes' },
+  ]
+  const closing = await chat({ model: 'mock-script', tools, messages: twoSearches })
+  assert.equal(toolCalls(closing).length, 0)
+  assert.equal(finishReason(closing), 'stop')
+  assert.match(replyText(closing), /\[S1\]\[S2\]\[S3\]/)
+})
+
+test('the report request gets the cited report, and research ignores a chat script', async () => {
+  const report = await chat({
+    model: 'mock-script',
+    messages: [
+      { role: 'system', content: researchSystem('fusion power') },
+      { role: 'user', content: RESEARCH_REPORT_ASK },
+    ],
+  })
+  const text = replyText(report)
+  assert.match(text, /## TL;DR/)
+  assert.match(text, /## Sources/)
+  assert.match(text, /\[S1\]/)
+
+  // The plan call cannot carry a script, so research answers itself instead of
+  // replaying whatever a chat message in the history happened to contain.
+  const withScript = await chat({
+    model: 'mock-script',
+    tools: [{ type: 'function', function: { name: 'search' } }],
+    messages: [
+      { role: 'system', content: planSystem },
+      { role: 'user', content: `Topic: fusion power\n\n${fence({ steps: [{ text: 'not this' }] })}` },
+    ],
+  })
+  assert.ok(parseResearchPlan(replyText(withScript)))
+  assert.doesNotMatch(replyText(withScript), /not this/)
 })

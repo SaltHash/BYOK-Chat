@@ -4,15 +4,18 @@
  * offer the endpoint) and the research tool loop (to return canned evidence
  * instead of calling a search provider).
  *
- * `mock-script` plays a script instead of a canned reply: a fenced ```mock block
- * in the message you send is the script (text, reasoning, tool calls, delays,
- * errors, usage, raw chunks), one step per assistant turn. The mock's own reply
- * explains the schema whenever a script is missing or malformed, so nothing has
- * to be looked up elsewhere. The endpoint executes real app tools, so a script
- * can call any tool that exists now or later without the mock knowing it. */
+ * `mock-demo` streams text, calls a couple of real local tools in the middle of
+ * the reply and continues from their results. `mock-script` plays a script
+ * instead: a fenced ```mock block in the message you send (text, reasoning, tool
+ * calls, delays, errors, usage, raw chunks), one step per assistant turn. The
+ * mock's own reply explains the schema whenever a script is missing or
+ * malformed, so nothing has to be looked up elsewhere. The endpoint executes
+ * real app tools, so a script can call any tool that exists now or later without
+ * the mock knowing it. Deep research is answered by the mock itself, since its
+ * plan call happens before any chat turn and cannot carry a script. */
 
 export const LOCAL_MOCK_ENDPOINT_ID = 'local-test-models'
-export const LOCAL_MOCK_MODELS = ['mock-markdown', 'mock-tools', 'mock-deep-research', 'mock-script'] as const
+export const LOCAL_MOCK_MODELS = ['mock-demo', 'mock-script'] as const
 
 export const isLocalHost = (): boolean => {
   if (typeof location === 'undefined') return false
@@ -35,30 +38,34 @@ export function localMockEndpoint() {
     modelsAt: Date.now(),
     modelsMode: 'separate' as const,
     modelNames: {
-      'mock-markdown': 'Markdown stream',
-      'mock-tools': 'Tool caller',
-      'mock-deep-research': 'Deep research',
+      'mock-demo': 'Demo stream',
       'mock-script': 'Scripted mock',
     },
-    modelContext: { 'mock-markdown': 128000, 'mock-tools': 128000, 'mock-deep-research': 128000, 'mock-script': 128000 },
+    modelContext: { 'mock-demo': 128000, 'mock-script': 128000 },
     prices: {},
     preset: '',
     on: true,
   }
 }
 
-/** The seeded endpoint with every current test model present. `merge` applies
- *  this on load, so a model added to the mock appears on the next reload without
- *  a provider refresh or a reset — and an endpoint the user edited (name, key)
- *  keeps those edits. */
+/** The seeded endpoint with exactly the current test models. `merge` applies
+ *  this on load, so a model added to (or retired from) the mock arrives on the
+ *  next reload without a provider refresh or a reset — while an endpoint the
+ *  user edited (name, key, model names) keeps those edits. */
 export function withLocalMockModels<T extends { models?: string[]; modelNames?: Record<string, string>; modelContext?: Record<string, number>; model?: string }>(ep: T): T {
   const seeded = localMockEndpoint()
+  const names: Record<string, string> = { ...seeded.modelNames }
+  const context: Record<string, number> = { ...seeded.modelContext }
+  for (const id of LOCAL_MOCK_MODELS) {
+    if (ep.modelNames?.[id]) names[id] = ep.modelNames[id]
+    if (ep.modelContext?.[id]) context[id] = ep.modelContext[id]
+  }
   return {
     ...ep,
-    models: [...new Set([...(ep.models ?? []), ...LOCAL_MOCK_MODELS])],
-    modelNames: { ...seeded.modelNames, ...(ep.modelNames ?? {}) },
-    modelContext: { ...seeded.modelContext, ...(ep.modelContext ?? {}) },
-    model: ep.model || seeded.model,
+    models: [...LOCAL_MOCK_MODELS],
+    modelNames: names,
+    modelContext: context,
+    model: LOCAL_MOCK_MODELS.includes(ep.model as (typeof LOCAL_MOCK_MODELS)[number]) ? (ep.model as string) : seeded.model,
   }
 }
 
