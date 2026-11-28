@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, Check, Copy, ChevronRight, ChevronDown, ChevronUp, Download, ExternalLink, Maximize2, Minimize2, FileCode, FileJson, FileText, FileType, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, PenTool, LayoutTemplate, Sparkles, File, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, type LucideIcon } from 'lucide-react'
+import { Check, Copy, ChevronRight, ChevronDown, ChevronUp, Download, ExternalLink, Maximize2, Minimize2, FileCode, FileJson, FileText, FileType, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, PenTool, LayoutTemplate, Sparkles, File, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, type LucideIcon } from 'lucide-react'
 import { strToU8, zipSync } from 'fflate'
 import { useS, uid, type Msg } from '../store'
 import { clampWorkspaceSplit } from '../layout'
@@ -421,8 +421,12 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
   }
 
   return (
-    <section aria-label="Workspace files" className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-bor bg-surf shadow-xl">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-sm">
+    /* The card keeps one size whether the project holds one file or twenty:
+       a wide window for the header, a fixed height while open, and a scrolling
+       file list inside it. Growing with each written file made the corner
+       jump on every tool round. */
+    <section aria-label="Workspace files" className={cx('flex min-h-0 flex-col overflow-hidden rounded-xl border border-bor bg-surf shadow-xl', open && 'h-[21rem] max-h-[70vh]')}>
+      <div className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm">
         <Files size={15} className="shrink-0 text-ac" />
         {renaming ? (
           <Input autoFocus aria-label="Rename" value={nameDraft} set={setNameDraft} size="sm" tone="bg" onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setRenaming(false) }} className="min-w-24 flex-1" />
@@ -434,7 +438,7 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
             <button title="Rename workspace" onClick={() => { setNameDraft(workspace.name); setRenaming(true) }} className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:bg-hov hover:text-tx"><Pencil size={12} /></button>
           </span>
         )}
-        <span className="shrink-0 text-xs text-mu">
+        <span className="hidden shrink-0 text-xs text-mu sm:inline">
           {changeStat ? `${changeStat.files} changed` : `${files.length} file${files.length === 1 ? '' : 's'}`}
         </span>
         {changeStat && (
@@ -462,7 +466,7 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
               {incompleteFiles.length === 1 ? incompleteFiles[0].path : `${incompleteFiles.length} files`} {incompleteFiles.length === 1 ? 'is' : 'are'} incomplete — cut at the per-file limit. Ask the AI to continue {incompleteFiles.length === 1 ? 'it' : 'them'} before downloading or running the project.
             </p>
           )}
-          <div className="min-h-0 max-h-64 flex-1 overflow-y-auto border-t border-bor px-1 py-1">
+          <div className="min-h-0 flex-1 overflow-y-auto border-t border-bor px-1 py-1">
             <WorkspaceFileTree
               tree={folderTree}
               expanded={expandedFolders}
@@ -482,7 +486,7 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
                 className="min-w-0 flex-1"
               />
             )}
-            <Btn sm icon={Archive} title="Download project" onClick={() => downloadAllFiles(files.map((f) => ({ path: f.path, versions: [{ action: 'create' as const, content: f.content }] })), {}, workspace.name)} />
+            <Btn sm icon={Download} title="Download project" onClick={() => downloadAllFiles(files.map((f) => ({ path: f.path, versions: [{ action: 'create' as const, content: f.content }] })), {}, workspace.name)} />
           </div>
         </>
       )}
@@ -746,7 +750,6 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
         {selectedFile && (
           <div className="flex min-h-0 flex-1 flex-col bg-code">
             <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
-              <span className="rounded-sm bg-codeh px-1.5 py-0.5 font-mono text-xs text-mu">{highlightLang}</span>
               <span className="text-xs text-mu">{workspaceLines(selectedFile.content)} lines · {workspaceSize(selectedFile.content)}</span>
               {selectedFile.path === writingPath && <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-ac"><span className="size-1.5 animate-pulse rounded-full bg-ac" />Writing…</span>}
               <span className="flex-1" />

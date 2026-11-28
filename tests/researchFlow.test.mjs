@@ -104,7 +104,7 @@ test('deep research drafts a plan, runs, and reports with verified citations', a
   const pick = lastResearch()
   assert.equal(pick.research.status, 'tier-pick')
 
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   assert.equal(await wait(() => msgById(pick.id).research.status === 'plan'), true, 'plan should be ready')
   const planning = msgById(pick.id).research
   assert.equal(planning.plan.steps.length, 3)
@@ -146,7 +146,7 @@ test('a deep-research request keeps its attachments', async () => {
   const um = useS.getState().chats.find((c) => c.id === useS.getState().chat).msgs.find((m) => m.r === 'user')
   assert.equal(um.intent, 'research')
   assert.equal(um.att.length, 1)
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   assert.equal(await wait(() => msgById(pick.id).research.status === 'plan'), true, 'plan should be ready')
   assert.ok(bodies.some((b) => b.includes('net gain was reported in 2025')), 'the planning request should carry the file text')
   globalThis.fetch = baseFetch
@@ -173,7 +173,7 @@ test('an invented citation is repaired and any leftover stripped', async () => {
   resetStore()
   await useS.getState().send('fusion citations', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   await wait(() => msgById(pick.id).research.status === 'plan')
   useS.getState().startResearch(pick.id)
   assert.equal(await wait(() => msgById(pick.id).research.status === 'done'), true, 'run should finish')
@@ -192,7 +192,7 @@ test('stopping a run keeps its work and offers a resume', async () => {
   resetStore()
   await useS.getState().send('fusion stop', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   await wait(() => msgById(pick.id).research.status === 'plan')
   useS.getState().startResearch(pick.id)
   assert.equal(await wait(() => msgById(pick.id).research.steps.length >= 1), true, 'should start searching')
@@ -232,14 +232,14 @@ test('planning scopes the topic with a few context searches before the plan', as
   resetStore()
   await useS.getState().send('scoping test', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   assert.equal(await wait(() => msgById(pick.id).research.status === 'plan'), true, 'plan should be ready')
   // The model searched 2-4 times for basic context before drafting the plan.
   assert.ok(searchN >= 2 && searchN <= 4, `expected 2-4 context searches, saw ${searchN}`)
   assert.equal(msgById(pick.id).research.plan.title, 'Fusion Power')
 })
 
-test('a thorough run is a single researcher with a larger budget', async () => {
+test('a full run is a single researcher with a larger budget', async () => {
   const seen = { steerSet: false, steerInjected: false }
   globalThis.fetch = async (url, init) => {
     const u = String(url)
@@ -270,12 +270,12 @@ test('a thorough run is a single researcher with a larger budget', async () => {
   resetStore()
   await useS.getState().send('fusion team', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'thorough')
+  useS.getState().chooseResearchTier(pick.id, 'full')
   assert.equal(await wait(() => msgById(pick.id).research.status === 'plan', 10000), true, 'plan should be ready')
   useS.getState().startResearch(pick.id)
   assert.equal(await wait(() => msgById(pick.id).research.status === 'done', 20000), true, 'run should finish')
   const done = msgById(pick.id)
-  assert.equal(done.research.tier, 'thorough')
+  assert.equal(done.research.tier, 'full')
   assert.equal((done.research.agents ?? []).length, 0, 'no subagents are started')
   const names = done.toolRounds.flatMap((r) => r.calls).map((c) => c.name)
   assert.ok(!names.includes('delegate_research') && !names.includes('ask_research_agent'), 'delegation is never offered')
@@ -315,7 +315,7 @@ test('a finished report can be re-run as a fresh card', async () => {
   resetStore()
   await useS.getState().send('rerun test', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   assert.equal(await wait(() => msgById(pick.id).research.status === 'plan'), true, 'plan should be ready')
   useS.getState().startResearch(pick.id)
   assert.equal(await wait(() => msgById(pick.id).research.status === 'done'), true, 'the original run finishes')
@@ -348,11 +348,58 @@ test('a prose planning reply is repaired into a usable plan', async () => {
   resetStore()
   await useS.getState().send('repair test', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   assert.equal(await wait(() => msgById(pick.id).research.status === 'plan'), true, 'the plan is ready after repair')
   assert.equal(repairs, 1, 'the planning reply was repaired once')
   assert.equal(msgById(pick.id).research.plan.title, 'Fusion Power')
   assert.equal(msgById(pick.id).research.error, undefined, 'no fallback warning is shown')
+})
+
+test('a raw page read skips the summary subagent and keeps the page text', async () => {
+  let summaries = 0
+  let readsAsked = 0
+  const pageText = 'RAW PAGE BODY: the exact clause reads “no later than 30 June”.'
+  globalThis.fetch = async (url, init) => {
+    const u = String(url)
+    if (u.includes('/api/search')) {
+      searchN++
+      return json({ query: 'fusion', results: [{ id: `S${searchN}`, title: `Source ${searchN}`, url: `https://s${searchN}.test/p`, snippet: `snippet ${searchN}` }], searchedAt: 'now', provider: 'tinyfish' })
+    }
+    if (u.includes('/api/extract')) return json({ url: 'https://rawpage.test/p', title: 'Page', text: pageText, truncated: false })
+    if (u.includes('/chat/completions')) {
+      const body = JSON.parse(init.body)
+      const sys = body.messages[0]?.content ?? ''
+      const msgs = body.messages
+      const lastUser = [...msgs].reverse().find((m) => m.role === 'user' && typeof m.content === 'string')
+      if (sys.includes('You are a page-reading subagent')) { summaries++; return openai({ content: 'SUMMARY OF THE PAGE' }) }
+      if (sys.includes('You draft a deep-research plan')) return openai({ content: PLAN })
+      if (typeof lastUser?.content === 'string' && lastUser.content.includes('Now write the final report')) {
+        return openai({ content: '## Summary\nFusion [S1].\n\n## Key findings\n- Clause [S1].\n\n## Evidence\nSupported [S1].\n\n## Limitations\nNone.\n\n## Sources note\nPrimary.' })
+      }
+      readsAsked++
+      if (readsAsked === 1) return openai({ content: 'Reading the exact clause.', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'fetch_page', arguments: JSON.stringify({ url: 'https://rawpage.test/p', raw: true }) } }] })
+      if (readsAsked === 2) return openai({ content: 'Now a normal read.', tool_calls: [{ id: 'c2', type: 'function', function: { name: 'fetch_page', arguments: JSON.stringify({ url: 'https://rawpage.test/p', info: 'the clause and its date' }) } }] })
+      return openai({ content: 'The clause carries a hard date. The report will cover it.' })
+    }
+    throw new Error('unexpected fetch ' + u)
+  }
+  searchN = 0
+  resetStore()
+  // Page summaries on, so a summary call is observable when it happens.
+  useS.setState({ search: { ...useS.getState().search, readerSummary: true, readerSummaryEp: 'e1', readerSummaryModel: 'm1', readerSummaryFlow: false } })
+  await useS.getState().send('raw page test', [], 'research')
+  const pick = lastResearch()
+  useS.getState().chooseResearchTier(pick.id, 'standard')
+  assert.equal(await wait(() => msgById(pick.id).research.status === 'plan'), true, 'plan should be ready')
+  useS.getState().startResearch(pick.id)
+  assert.equal(await wait(() => msgById(pick.id).research.status === 'done', 20000), true, `run should finish (${msgById(pick.id).research?.status}: ${msgById(pick.id).research?.error ?? 'no error'}; log: ${(msgById(pick.id).log ?? []).filter((x) => x.err).map((x) => x.err).join(' | ').slice(0, 600)})`)
+  const reads = msgById(pick.id).toolRounds.flatMap((r) => r.calls).filter((c) => c.name === 'fetch_page')
+  assert.equal(reads.length, 2, 'both reads ran')
+  assert.match(reads[0].result, /^Page excerpt/)
+  assert.match(reads[0].result, /RAW PAGE BODY/)
+  assert.equal(summaries, 1, 'only the normal read went through the summary subagent')
+  assert.match(reads[1].result, /^Page summary/)
+  assert.match(reads[1].result, /SUMMARY OF THE PAGE/)
 })
 
 test.after(() => { globalThis.fetch = realFetch })
@@ -398,7 +445,7 @@ test('evidence gathered before an endpoint failure survives the failover', async
   })
   await useS.getState().send('fusion failover', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   assert.equal(await wait(() => msgById(pick.id).research.status === 'plan'), true, 'plan should be ready')
   useS.getState().startResearch(pick.id)
   assert.equal(await wait(() => msgById(pick.id).research.status === 'done'), true, 'run should finish on the second endpoint')
@@ -439,7 +486,7 @@ test('a report that cites nothing is repaired with the run\u2019s sources', asyn
   resetStore()
   await useS.getState().send('uncited test', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   await wait(() => msgById(pick.id).research.status === 'plan')
   useS.getState().startResearch(pick.id)
   assert.equal(await wait(() => msgById(pick.id).research.status === 'done'), true, 'run should finish')
@@ -474,7 +521,7 @@ test('a run that closes after a single search is nudged to keep researching', as
   resetStore()
   await useS.getState().send('min search test', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   await wait(() => msgById(pick.id).research.status === 'plan')
   useS.getState().startResearch(pick.id)
   assert.equal(await wait(() => msgById(pick.id).research.status === 'done'), true, 'run should finish')
@@ -496,7 +543,7 @@ test('the shown estimate blends candidate prices instead of assuming the pricies
   })
   await useS.getState().send('price ceiling', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   assert.equal(await wait(() => msgById(pick.id).research.status === 'plan'), true, 'plan should be ready')
   const { estimateResearchUsage, tierOf } = await import('../src/research.ts')
   const blended = { input: (1 + 100) / 2 * 1.08, output: (1 + 200) / 2 * 1.08 }
@@ -508,9 +555,9 @@ test('the shown estimate blends candidate prices instead of assuming the pricies
 })
 
 test('failed searches and unreadable pages never spend the research budget', async () => {
-  // Every search before the eighth one fails with a permanent error, so the
-  // old accounting would exhaust the quick tier's 8 searches before a single
-  // result arrived and the run would close with no evidence.
+  // Every search before the eighth one fails with a permanent error, so an
+  // accounting that charged failures would exhaust the search budget before a
+  // single result arrived and the run would close with no evidence.
   globalThis.fetch = async (url, init) => {
     const u = String(url)
     if (u.includes('/api/search')) {
@@ -546,7 +593,7 @@ test('failed searches and unreadable pages never spend the research budget', asy
   resetStore()
   await useS.getState().send('failed attempts', [], 'research')
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   await wait(() => msgById(pick.id).research.status === 'plan')
   useS.getState().startResearch(pick.id)
   assert.equal(await wait(() => msgById(pick.id).research.status === 'done', 20000), true, 'run should finish')
@@ -589,7 +636,7 @@ test('the local mock model drives a deep-research run with no provider or key', 
 
   assert.equal(await useS.getState().send('fusion power', [], 'research'), true)
   const pick = lastResearch()
-  useS.getState().chooseResearchTier(pick.id, 'quick')
+  useS.getState().chooseResearchTier(pick.id, 'standard')
   // The mock's plan asks to begin immediately, so the run may already be going.
   assert.equal(await wait(() => !!msgById(pick.id).research.plan), true, 'plan should be ready')
   assert.equal(msgById(pick.id).research.plan.title, 'Mock local deep research')

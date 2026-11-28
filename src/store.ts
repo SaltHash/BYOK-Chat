@@ -17,7 +17,7 @@ import type { EndpointAuth } from './endpointAuth'
 import { blobPut } from './storage/durable'
 import { normVoice, BLANK_VOICE, type VoicePrefs } from './voice'
 import { DEFAULT_SKILL_STATE, normSkills, enabledSkills, getSkillInstructions, composeSystemPrompt, validateCustomSkill, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState, type ResolvedSkill } from './skills'
-import { AGENT_FOLLOW_UP_READS, AGENT_FOLLOW_UP_SEARCHES, AGENT_FOLLOW_UPS_MAX, PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, RESEARCH_MIN_SEARCHES, RESEARCH_REASONING_CHARS, RESEARCH_REPORT_ASK, RESEARCH_TIERS, agentAsk, agentEvidenceDigest, agentEvidenceSearches, agentFollowUpNote, agentResultNote, agentRoundsUsed, agentSources, agentSystemNote, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, normResearchAgentRounds, parseResearchPlan, planPreview, parseResearchRequest, normResearchDepth, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchDelegationAsk, researchMinAsk, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAgent, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTask, type ResearchTierId } from './research'
+import { AGENT_FOLLOW_UP_READS, AGENT_FOLLOW_UP_SEARCHES, AGENT_FOLLOW_UPS_MAX, PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, RESEARCH_MIN_SEARCHES, RESEARCH_REASONING_CHARS, RESEARCH_REPORT_ASK, RESEARCH_TIERS, agentAsk, agentEvidenceDigest, agentEvidenceSearches, agentFollowUpNote, agentResultNote, agentRoundsUsed, agentSources, agentSystemNote, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, normResearchAgentRounds, parseResearchPlan, planPreview, parseResearchRequest, normResearchDepth, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchDelegationAsk, researchMinAsk, researchKeepFullRounds, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAgent, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTask, type ResearchTierId } from './research'
 export { tierOf, RESEARCH_TIERS, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, normResearchAgentRounds }
 export type { ResearchState, ResearchTierId, ResearchPlan, ResearchPlanStep, ResearchAgent, ResearchQuestion, ResearchAnswer } from './research'
 import { collectMessageSources, citationCoverage, citationRule, createCiteIds, mergeSources } from './citations'
@@ -1906,7 +1906,10 @@ export const useS = create<S>()(
           // ids survive so the report's [S<n>] still resolve. Chat history is
           // trimmed oldest-first against the same context limit.
           const wireRounds = (cand: Ep, rounds: { text: string; calls: ToolResult[] }[], assistantText = '', tail: Msg[] = []) => {
-            const built: Msg = { id: mid, r: 'assistant', t: assistantText, toolRounds: compactResearchRounds(rounds) }
+            // How many rounds stay verbatim follows the tier: a Full run
+            // gathers several times the evidence, so it keeps fewer whole and
+            // lets the rest compact (ids, titles and URLs survive either way).
+            const built: Msg = { id: mid, r: 'assistant', t: assistantText, toolRounds: compactResearchRounds(rounds, researchKeepFullRounds(tier)) }
             // Trim only the chat history (oldest-first); the research message
             // and its evidence are always kept, since dropping them would
             // leave the model with nothing to search or write from.
@@ -1985,7 +1988,7 @@ export const useS = create<S>()(
                   throw Error(`Search failed (${String((err as Error)?.message ?? err).slice(0, 200)}). This attempt did not use the agent's search budget; rewrite the query or try another angle.`)
                 }
               },
-              fetch_page: async ({ url, info }: { url: string; info?: string }) => {
+              fetch_page: async ({ url, info, raw }: { url: string; info?: string; raw?: boolean }) => {
                 if (prefs.reader === false) throw Error('The page reader is off.')
                 if (r.stopped) throw Error('Research stopped.')
                 if (Date.now() > deadline) { enabled.fetch_page = false; return 'Research time limit reached. Wrap up now with the findings you have.' }
@@ -1996,7 +1999,10 @@ export const useS = create<S>()(
                   const page = await fetchPage(String(url ?? ''), { cache: true, ...fetchOptsOf(prefs) })
                   const citeId = citeIdFor(page.url || String(url ?? ''))
                   mergeAgentSources(agentId, [{ citeId, title: page.title || page.url, url: page.url || String(url ?? '') }])
-                  const summary = await summarizePage(page, (typeof info === 'string' && info.trim() ? `The answering subagent requests, from this page: ${info.trim().slice(0, 2000)}` : focus.slice(0, 1200)), prefs, log, failedSummaryModels)
+                  // `raw` skips the summary subagent and hands the model the
+                  // page's own text; it is asked for rarely (exact wording,
+                  // figures, tables, code), so the read still counts once.
+                  const summary = raw === true ? null : await summarizePage(page, (typeof info === 'string' && info.trim() ? `The answering subagent requests, from this page: ${info.trim().slice(0, 2000)}` : focus.slice(0, 1200)), prefs, log, failedSummaryModels)
                   return formatPage(summary ? { ...page, text: summary } : page, { citeId, ...(summary ? { summarized: true } : {}) })
                 } catch (err) {
                   // An unreadable page never spends a subagent's read budget.
@@ -2078,7 +2084,7 @@ export const useS = create<S>()(
                   throw Error(`Search failed (${msg}). This attempt did not use the search budget. Rewrite the query or try another angle; do not stop the research over one failed search.`)
                 }
               },
-              fetch_page: async ({ url, info }: { url: string; info?: string }) => {
+              fetch_page: async ({ url, info, raw }: { url: string; info?: string; raw?: boolean }) => {
                 if (prefs.reader === false) throw Error('The page reader is off.')
                 if (r.stopped) throw Error('Research stopped.')
                 if (Date.now() > deadline) {
@@ -2099,7 +2105,11 @@ export const useS = create<S>()(
                 try {
                   const page = await fetchPage(String(url ?? ''), { cache: true, ...fetchOptsOf(prefs) })
                   const citeId = citeIdFor(page.url || String(url ?? ''))
-                  const summary = await summarizePage(page, (typeof info === 'string' && info.trim() ? `The answering model requests, from this page: ${info.trim().slice(0, 2000)}` : query), prefs, log, failedSummaryModels)
+                  // Raw reads skip the summary subagent: the page's own text is
+                  // what reaches the model, which is why the tool asks for it
+                  // only when exact wording or figures decide a claim.
+                  if (raw === true) log.push({ n: 'Page read', m: '', detail: `Raw page text for ${page.url || url} (summary subagent skipped as requested).`, ms: 0, at: Date.now() })
+                  const summary = raw === true ? null : await summarizePage(page, (typeof info === 'string' && info.trim() ? `The answering model requests, from this page: ${info.trim().slice(0, 2000)}` : query), prefs, log, failedSummaryModels)
                   const out = formatPage(summary ? { ...page, text: summary } : page, { citeId, ...(summary ? { summarized: true } : {}) })
                   setSteps(setStep(getSteps(), id, { state: 'done' }))
                   return out
@@ -2250,7 +2260,11 @@ export const useS = create<S>()(
               const roundBase = liveRounds
               return runToolLoop(e, system, () => wireRounds(e, liveRounds, seedText, tail), enabledTools, note, ctl, o, onReasoning, (rounds) => {
                 liveRounds = [...roundBase, ...rounds]
-                edit(chatId, mid, (m) => ({ ...m, toolRounds: [...liveRounds] }))
+                // Stored rounds compact on the same window they are re-sent
+                // with: a Full run can gather megabytes of page text, and the
+                // compacted form keeps ids, titles and URLs citable while the
+                // full text stays only in this run's memory.
+                edit(chatId, mid, (m) => ({ ...m, toolRounds: compactResearchRounds(liveRounds, researchKeepFullRounds(tier)) }))
               }, maxRounds, toolHandlers, onToolDeltaCb, execTools)
             }
             let x: Awaited<ReturnType<typeof runToolLoop>>
@@ -2308,7 +2322,11 @@ export const useS = create<S>()(
             // deduped sources used to validate citations.
             const srcList = mergeSources(collectMessageSources(liveRounds), agentSources(agentsNow()))
             const validIds = srcList.map((s) => s.citeId)
-            const reportAsk = (ask: string) => withReportEvidence(ask, srcList)
+            // The evidence block scales with the model's window: a Full run
+            // gathers more sources than the default cap carries, and dropping
+            // them would leave the report unable to cite what it paid for.
+            const evidenceLimit = Math.max(24_000, Math.min(160_000, Math.round(ctxLimit * cpt * 0.25)))
+            const reportAsk = (ask: string) => withReportEvidence(ask, srcList, evidenceLimit)
             // Write the report, falling back to the other candidate endpoints
             // if the chosen one dies at the report pass: the evidence is
             // already gathered, so the run's value is never lost to one drop.
@@ -2393,7 +2411,7 @@ export const useS = create<S>()(
             txt = txtCandidate.trim()
             if (!txt) throw Error('The model returned no report text.')
             log.push({ n: e.name, m: e.model, detail: `Deep research (${tier.label}) on “${query.slice(0, 80)}”: ${usedSearches} searches, ${usedReads} reads${delegation ? `, ${agentRoundsUsed(agentsNow())} subagent round(s)` : ''}`, ms: Date.now() - t0, tin, tout, contextTin: contextTin || tin, contextTout: contextTout || tout, cacheRead, cacheWrite, cost: usageCost, at: Date.now() })
-            edit(chatId, mid, (m) => ({ ...m, t: txt, tokens: tin + tout, tokensOut: tout, took: Date.now() - t0, effort: researchEffort, toolRounds: liveRounds.length ? liveRounds : x.rounds, toolFinal: txt, sys: system, log, research: m.research ? { ...m.research, status: 'done', finishedAt: Date.now() } : m.research }))
+            edit(chatId, mid, (m) => ({ ...m, t: txt, tokens: tin + tout, tokensOut: tout, took: Date.now() - t0, effort: researchEffort, toolRounds: compactResearchRounds(liveRounds.length ? liveRounds : x.rounds, researchKeepFullRounds(tier)), toolFinal: txt, sys: system, log, research: m.research ? { ...m.research, status: 'done', finishedAt: Date.now() } : m.research }))
             celebrate(get().prefs.cues === true)
             ok = true
             break
@@ -2730,7 +2748,7 @@ export const useS = create<S>()(
                   for (const item of results) item.id = citeIds.idFor(item.url)
                   return formatSearch(data as never, { inlineCites: prefs.citeStyle !== 'off' })
                 },
-                fetch_page: async ({ url, info }: { url: string; info?: string }) => {
+                fetch_page: async ({ url, info, raw }: { url: string; info?: string; raw?: boolean }) => {
                   const prefs = normSearch(get().search)
                   if (prefs.reader === false) throw Error('The page reader is off. Enable it in Settings → Tools → Web search → Sources.')
                   if (typeof url !== 'string' || !url.trim()) throw Error('Provide a page URL, preferably a search-result URL.')
@@ -2741,7 +2759,10 @@ export const useS = create<S>()(
                   // focus is the user's own message.
                   const infoText = typeof info === 'string' ? info.trim().slice(0, 2000) : ''
                   const focus = infoText ? `The answering model requests, from this page: ${infoText}` : (um.full ?? um.t)
-                  const summary = await summarizePage(page, focus, prefs, log, failedSummaryModels)
+                  // Raw reads skip the summary subagent and keep the page's own
+                  // text; the tool description says to use it only when the exact
+                  // wording or figures matter.
+                  const summary = raw === true ? null : await summarizePage(page, focus, prefs, log, failedSummaryModels)
                   // A read page is a source like any other: give it its own id
                   // and tell the model how to cite it, so a claim taken from a
                   // page read can be attributed.

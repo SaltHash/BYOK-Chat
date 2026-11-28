@@ -2028,9 +2028,10 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           </div>
                     {/* The workspace card sits in the corner of the transcript: it
               overlays nothing the reader needs first, and collapses to a
-              single line when it would. */}
-          {cardWs && cardMsg && (
-            <div className="absolute right-6 top-3 z-20 w-[min(20rem,calc(100%_-_3rem))]">
+              single line when it would. While the files panel is open the
+              card would only repeat its header, so it steps aside. */}
+          {cardWs && cardMsg && !workspacePanel && (
+            <div className="absolute right-6 top-3 z-20 w-[min(26rem,calc(100%_-_3rem))]">
               <WorkspaceCard
                 msg={cardMsg}
                 live={liveTools[cardMsg.id]}

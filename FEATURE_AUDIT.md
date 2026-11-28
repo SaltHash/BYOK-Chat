@@ -107,7 +107,7 @@ The single highest-value product change is a **native conversation tree**. The e
 | 4.6 | **Page summaries** | Optional second model summarizes a page; exact model or playlist flow; query-aware summary. | Show summary cost separately and let the model request specific excerpts after the summary. |
 | 4.7 | **Page settings** | Timeout, chars kept, retries, retry delay, summary length, endpoint/model. | Add per-domain overrides and a “test this URL” panel. |
 | 4.8 | **Search caching** | Query/provider cache avoids repeated calls. | Show cache hits in the process log and add a clear-cache action. |
-| 4.9 | **Deep research** | Tier picker (Quick/Standard/Thorough), scoping questions, editable plan, budgeted searches/page reads, progress card, report panel, resume. | Add a dollar ceiling (backlog) and a “pause and export partial report” action. |
+| 4.9 | **Deep research** | Tier picker (Standard/Full), scoping questions, editable plan, budgeted searches/page reads, progress card, report panel, resume. | Add a dollar ceiling (backlog) and a “pause and export partial report” action. |
 | 4.10 | **Research progress** | Progress tiles for searches, reads, rounds, agents; failed calls do not consume budget. | Add a live timeline with per-source status and cancel-one-step. |
 | 4.11 | **Research agents** | Thorough runs delegate separable angles to independent subagents with run-wide citations. | Add agent comparison and duplicate-angle detection before spending budget. |
 | 4.12 | **Research plan editing** | User can edit the plan/questions before starting. | Add plan templates and “run only selected steps”. |

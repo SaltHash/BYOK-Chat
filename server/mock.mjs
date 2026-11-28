@@ -217,7 +217,7 @@ This is not real evidence. The source names, URLs and findings are fabricated by
 ## Leads for further research
 
 - Test a real question through the same flow and compare the citation coverage.
-- Try a Thorough run to see the larger search and read budgets in the research card.
+- Try a Full run to see the larger search and read budgets in the research card.
 - Inspect how contested sources are surfaced when the report cites more than one side.
 
 ## Sources

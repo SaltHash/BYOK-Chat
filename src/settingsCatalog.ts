@@ -205,7 +205,7 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'chats', anchor: 'pinned-share', title: 'Pinned reply share', keywords: 'pinned reply share percent context window budget truncate' },
   { tab: 'chats', anchor: 'temporary-chats', title: 'Temporary chats', keywords: 'temporary chats retention shown streaming finished expires disappear' },
   { tab: 'chats', anchor: 'archived-chats', title: 'Archived chats', keywords: 'archived chats retention delete days keep' },
-  { tab: 'tools', anchor: 'deep-research', title: 'Deep research default depth', keywords: 'research quick standard thorough tier' },
+  { tab: 'tools', anchor: 'deep-research', title: 'Deep research depth', keywords: 'research standard full tier depth searches reads minutes' },
   { tab: 'tools', anchor: 'search-provider', title: 'Search API provider', keywords: 'tinyfish you exa firecrawl brightdata jina provider grounding' },
   { tab: 'tools', anchor: 'search-key', title: 'Search API key', keywords: 'search key bring your own stored browser' },
   { tab: 'tools', anchor: 'search-zone', title: 'Bright Data SERP zone', keywords: 'brightdata serp zone' },

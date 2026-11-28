@@ -20,30 +20,47 @@ test('reads the deep-research wording a follow-up chip sends', () => {
 })
 
 test('tiers resolve with a safe default and budgets', () => {
-  assert.equal(r.tierOf('quick').maxSearches, 8)
+  // Standard replaced the old quick look: it is the baseline research run.
   assert.equal(r.tierOf('standard').maxSearches, 24)
-  // Thorough is a bigger budget for the same single researcher, not a team.
-  assert.equal(r.tierOf('thorough').maxSearches, 48)
-  assert.equal(r.tierOf('thorough').maxReads, 20)
-  assert.equal(r.tierOf('thorough').agentRounds, 0)
+  assert.equal(r.tierOf('standard').maxReads, 10)
+  // Full is a runaway guard rather than a budget, with a 5-60 minute window.
+  assert.equal(r.tierOf('full').maxSearches, 120)
+  assert.equal(r.tierOf('full').maxReads, 30)
+  assert.deepEqual(r.tierOf('full').minutes, [5, 60])
+  assert.equal(r.tierOf('full').timeoutMs, 60 * 60_000)
+  assert.equal(r.tierOf('full').agentRounds, 0)
+  // Retired ids keep their meaning, and an unknown id is Standard research.
+  assert.equal(r.tierOf('quick').id, 'standard')
+  assert.equal(r.tierOf('thorough').id, 'full')
+  assert.equal(r.tierOf('nonsense').id, 'standard')
+  assert.equal(r.tierOf(undefined).id, 'standard')
   // A saved subagent-rounds setting can no longer change the tier.
-  assert.equal(r.tierOf('thorough', 5).agentRounds, 0)
-  assert.equal(r.tierOf('thorough', 99).maxSearches, 48)
+  assert.equal(r.tierOf('full', 5).agentRounds, 0)
+  assert.equal(r.tierOf('full', 99).maxSearches, 120)
   assert.equal(r.normResearchAgentRounds(0), 1)
   assert.equal(r.normResearchAgentRounds(2.4), 2)
   // The depth is chosen per run, so no default preference is stored.
   assert.equal(r.normResearch, undefined)
 })
 
-test('thorough is a larger solo budget, and no tier delegates', () => {
-  assert.match(r.researchBudgetNote(r.tierOf('thorough')), /hard cap of 48 searches/)
-  assert.match(r.researchBudgetNote(r.tierOf('thorough')), /20 page reads/)
+test('full is a runaway guard, not a budget, and no tier delegates', () => {
+  const fullNote = r.researchBudgetNote(r.tierOf('full'))
+  assert.match(fullNote, /120 searches/)
+  assert.match(fullNote, /30 page reads/)
+  assert.match(fullNote, /runaway guards, not a plan/)
+  assert.match(fullNote, /basically never necessary/)
   assert.match(r.researchBudgetNote(r.tierOf('standard')), /hard cap of 24 searches/)
-  const thorough = r.researchSystemNote('fusion', r.tierOf('thorough'))
-  assert.doesNotMatch(thorough, /delegate_research/)
-  assert.match(thorough, /48 searches/)
+  assert.match(r.researchBudgetNote(r.tierOf('standard')), /inside 10 minutes/)
+  const full = r.researchSystemNote('fusion', r.tierOf('full'))
+  assert.doesNotMatch(full, /delegate_research/)
+  assert.match(full, /120 searches/)
+  // Both protocols tell the model that raw page reads are the rare exception.
+  assert.match(full, /raw: true/)
+  assert.match(full, /never as your default read/)
   const standard = r.researchSystemNote('fusion', r.tierOf('standard'))
   assert.doesNotMatch(standard, /delegate_research/)
+  assert.doesNotMatch(standard, /runaway guards/)
+  assert.match(standard, /raw: true/)
 })
 
 test('a plan can carry a few clarifying questions', () => {
@@ -64,7 +81,7 @@ test('a plan can carry a few clarifying questions', () => {
 
 test('the subagent prompt enforces a brief, a generous budget, and a dense cited report', () => {
   // Runs no longer delegate; the subagent prompt is still covered directly.
-  const tier = { ...r.tierOf('thorough'), agentRounds: 2, agentsPerRound: 3, agentSearches: 16, agentReads: 8 }
+  const tier = { ...r.tierOf('full'), agentRounds: 2, agentsPerRound: 3, agentSearches: 16, agentReads: 8 }
   const note = r.agentSystemNote('fusion', tier, { label: 'Timeline', brief: 'Map milestones since 2020.', avoid: 'Costs' })
   assert.match(note, /research subagent/)
   assert.match(note, /Map milestones since 2020/)
@@ -88,14 +105,14 @@ test('agent accounting counts only waves that did real work', () => {
   assert.deepEqual(r.agentSources(agents).map((s) => s.citeId), ['S1', 'S2'])
 })
 
-test('the usage estimate covers subagent spending in tokens, not by inflating the lead', () => {
-  const tier = r.tierOf('thorough')
+test('a full run projects more prompt tokens without projecting the guard', () => {
+  const tier = r.tierOf('full')
   const est = r.estimateResearchUsage(tier)
-  assert.ok(est.searches <= tier.maxSearches, 'lead searches stay inside the lead cap')
+  assert.ok(est.searches <= tier.maxSearches, 'projected searches stay inside the runaway guard')
+  assert.equal(est.searches, Math.round(tier.maxSearches * r.RESEARCH_FULL_ESTIMATE_SHARE))
   assert.ok(est.reads <= tier.maxReads)
-  // The team is counted where it actually costs: prompt tokens per agent.
   assert.ok(est.inputTokens > r.estimateResearchUsage(r.tierOf('standard')).inputTokens)
-  assert.ok(est.inputTokens > 1e6, 'a 3x3 team projects a large prompt-token bill')
+  assert.ok(est.inputTokens > 1e6, 'a long run projects a large prompt-token bill')
   assert.ok(est.outputTokens < est.inputTokens / 10, 'prompts dominate a research run')
 })
 
@@ -284,12 +301,16 @@ test('system note states stopping rules, source quality and evidence absence', (
   assert.match(reportAsk, /evidence is simply absent|evidence is absent|evidence simply absent/i)
 })
 
-test('tiers carry search and read budgets with hard-cap wording', () => {
-  assert.deepEqual(r.RESEARCH_TIERS.map((t) => t.maxSearches), [8, 24, 48])
-  for (const t of r.RESEARCH_TIERS) assert.match(t.blurb, /reads/)
-  assert.match(r.researchBudgetNote(r.tierOf('thorough')), /never a target|never targets/)
-  assert.match(r.researchSystemNote('fusion', r.tierOf('thorough')), /hard cap, not a quota/)
-  const note = r.researchSystemNote('fusion', r.tierOf('thorough'))
+test('tiers carry search and read budgets with explicit ceiling wording', () => {
+  assert.deepEqual(r.RESEARCH_TIERS.map((t) => t.maxSearches), [24, 120])
+  for (const t of r.RESEARCH_TIERS) assert.match(t.blurb, /page reads/)
+  // Standard keeps the classic hard-cap wording...
+  assert.match(r.researchBudgetNote(r.tierOf('standard')), /never a target/)
+  assert.match(r.researchSystemNote('fusion', r.tierOf('standard')), /hard cap, not a quota/)
+  // ...while Full names its limits for what they are: runaway guards.
+  assert.match(r.researchBudgetNote(r.tierOf('full')), /runaway guards/)
+  assert.match(r.researchSystemNote('fusion', r.tierOf('full')), /runaway guards, not a quota/)
+  const note = r.researchSystemNote('fusion', r.tierOf('standard'))
   assert.match(note, /holistic/i)
   assert.match(note, /hard cap, not a quota/)
   assert.match(note, /absolute, run-wide source IDs/)
@@ -354,19 +375,23 @@ test('sanitizeCitations removes ids with no matching source and keeps known ones
 
 test('a usage estimate scales with the tier and only costs when priced', () => {
   const std = r.estimateResearchUsage(r.tierOf('standard'))
-  const quick = r.estimateResearchUsage(r.tierOf('quick'))
-  assert.ok(std.searches > quick.searches)
-  assert.ok(std.searches < 24 + r.PLAN_SCOPE_MAX, 'the estimate leaves headroom below the cap')
-  assert.ok(std.inputTokens > quick.inputTokens)
+  // Models spend their whole standard search cap, so the estimate counts it.
+  assert.equal(std.searches, 24)
+  assert.ok(std.reads > 0 && std.reads < 10)
   assert.equal(std.costUsd, null)
-  const priced = r.estimateResearchUsage(r.tierOf('quick'), { input: 1, output: 2 })
+  const priced = r.estimateResearchUsage(r.tierOf('standard'), { input: 1, output: 2 })
   assert.ok(priced.costUsd > 0)
-  const thorough = r.estimateResearchUsage(r.tierOf('thorough'), { input: 1, output: 2 })
-  assert.ok(thorough.inputTokens > std.inputTokens, 'a team run projects more prompt tokens')
-  assert.ok(thorough.outputTokens > std.outputTokens)
+  // Full's 120 searches are a runaway guard, so they are not projected as
+  // spend — yet the tier still projects more than Standard does.
+  const full = r.estimateResearchUsage(r.tierOf('full'), { input: 1, output: 2 })
+  assert.ok(full.searches < 120, 'the full guard is not projected as spend')
+  assert.ok(full.searches > std.searches)
+  assert.ok(full.reads < 30)
+  assert.ok(full.inputTokens > std.inputTokens)
+  assert.ok(full.outputTokens > std.outputTokens)
   // The cost is the projection's own tokens at the model's price, not a
   // separate guess at dollars that can disagree with the token figures.
-  assert.ok(Math.abs(thorough.costUsd - (thorough.inputTokens * 1 + thorough.outputTokens * 2) / 1e6) < 1e-9)
+  assert.ok(Math.abs(full.costUsd - (full.inputTokens * 1 + full.outputTokens * 2) / 1e6) < 1e-9)
 })
 
 test('research progress uses the run-wide estimate and never shrinks when steps append', () => {
@@ -394,7 +419,7 @@ test('a reply that is JSON but not a plan is worth one repair pass', () => {
 })
 
 test('subagents get an explicit depth and rounds can stop after the first', () => {
-  const tier = { ...r.tierOf('thorough'), agentRounds: 2, agentsPerRound: 3, agentSearches: 16, agentReads: 8 }
+  const tier = { ...r.tierOf('full'), agentRounds: 2, agentsPerRound: 3, agentSearches: 16, agentReads: 8 }
   assert.equal(r.normResearchDepth('nonsense'), 'standard')
   assert.equal(r.normResearchDepth('deep'), 'deep')
   const note = r.agentSystemNote('fusion', tier, { label: 'Policy', brief: 'Find the rules.', depth: 'deep' })
@@ -428,6 +453,10 @@ test('older tool rounds compact while keeping citation ids citable', () => {
   assert.ok(kept[0].calls[0].result.length < search.length)
   // Keeping everything recent is a no-op.
   assert.equal(r.compactResearchRounds(rounds, 9), rounds)
+  // A Full run gathers more evidence, so it keeps fewer rounds whole.
+  assert.equal(r.researchKeepFullRounds(r.tierOf('standard')), r.RESEARCH_KEEP_FULL_ROUNDS)
+  assert.equal(r.researchKeepFullRounds(r.tierOf('full')), r.RESEARCH_KEEP_FULL_ROUNDS_LARGE)
+  assert.ok(r.RESEARCH_KEEP_FULL_ROUNDS_LARGE < r.RESEARCH_KEEP_FULL_ROUNDS)
 })
 
 test('the report spec is shared and the citation repair asks exist', () => {

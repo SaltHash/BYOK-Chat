@@ -6,7 +6,7 @@ import { citationCoverage } from './citations'
  * and fetch_page tools within the tier's budgets, then writes a long cited
  * report from the evidence gathered. */
 
-export type ResearchTierId = 'quick' | 'standard' | 'thorough'
+export type ResearchTierId = 'standard' | 'full'
 
 export type ResearchTier = {
   id: ResearchTierId
@@ -17,6 +17,8 @@ export type ResearchTier = {
   maxReads: number
   maxRounds: number
   timeoutMs: number
+  /** Wall-clock window the run may take, in minutes [min, max]. */
+  minutes: [number, number]
   /** Delegation rounds the orchestrator may open (0 = no subagents). */
   agentRounds: number
   /** Subagents one delegation call may start (a wave). */
@@ -26,7 +28,8 @@ export type ResearchTier = {
   agentReads: number
 }
 
-/** Thorough-mode delegation: rounds of parallel subagents, then follow-ups. */
+/** Legacy subagent delegation knobs: rounds of parallel agents, then follow-ups.
+ *  No shipped tier opens rounds, so these bound code that is currently inert. */
 export const RESEARCH_AGENT_ROUNDS_DEFAULT = 3
 export const RESEARCH_AGENT_ROUNDS_MIN = 1
 export const RESEARCH_AGENT_ROUNDS_MAX = 6
@@ -45,20 +48,43 @@ export const normResearchAgentRounds = (v: unknown): number =>
     : RESEARCH_AGENT_ROUNDS_DEFAULT
 
 
+/* Standard is the baseline protocol, and it is a real research run rather than
+ * a quick look: 24 searches and 10 page reads (what used to be called
+ * "standard") inside about ten minutes. Nothing smaller ships, so a normal
+ * request never has to think about depth. */
+export const RESEARCH_STANDARD_SEARCHES = 24
+export const RESEARCH_STANDARD_READS = 10
+export const RESEARCH_STANDARD_MINUTES = 10
+/* Full research permits 5 to 60 minutes of work. Its search and page-read
+ * numbers are runaway guards, not budgets: a complete Full run almost never
+ * needs more than a fraction of them, and both the prompt and the card say so
+ * in those words so the model never treats 120 as a target. */
+export const RESEARCH_FULL_SEARCHES = 120
+export const RESEARCH_FULL_READS = 30
+export const RESEARCH_FULL_MINUTES = 60
+/** Shortest window either protocol is given; the plan prompt states it. */
+export const RESEARCH_MIN_MINUTES = 5
+
 export const RESEARCH_TIERS: ResearchTier[] = [
-  { id: 'quick', label: 'Quick', blurb: '8 searches · 4 reads', maxSearches: 8, maxReads: 4, maxRounds: 14, timeoutMs: 180000, agentRounds: 0, agentsPerRound: 0, agentSearches: 0, agentReads: 0 },
-  { id: 'standard', label: 'Standard', blurb: '24 searches · 10 reads', maxSearches: 24, maxReads: 10, maxRounds: 36, timeoutMs: 480000, agentRounds: 0, agentsPerRound: 0, agentSearches: 0, agentReads: 0 },
-  /* Thorough is the same single-researcher flow with a much larger budget. The
-     subagent layer it used before cost more than it added. */
-  { id: 'thorough', label: 'Thorough', blurb: '48 searches · 20 reads', maxSearches: 48, maxReads: 20, maxRounds: 60, timeoutMs: 1800000, agentRounds: 0, agentsPerRound: 0, agentSearches: 0, agentReads: 0 },
+  { id: 'standard', label: 'Standard', blurb: '24 searches · 10 page reads · ~10 min', maxSearches: RESEARCH_STANDARD_SEARCHES, maxReads: RESEARCH_STANDARD_READS, maxRounds: 44, timeoutMs: RESEARCH_STANDARD_MINUTES * 60_000, minutes: [RESEARCH_MIN_MINUTES, RESEARCH_STANDARD_MINUTES], agentRounds: 0, agentsPerRound: 0, agentSearches: 0, agentReads: 0 },
+  /* Full is the same single-researcher flow with a runaway guard instead of a
+     budget. The subagent layer that once ran here cost more than it added. */
+  { id: 'full', label: 'Full', blurb: 'up to 120 searches · 30 page reads · 5–60 min', maxSearches: RESEARCH_FULL_SEARCHES, maxReads: RESEARCH_FULL_READS, maxRounds: 170, timeoutMs: RESEARCH_FULL_MINUTES * 60_000, minutes: [RESEARCH_MIN_MINUTES, RESEARCH_FULL_MINUTES], agentRounds: 0, agentsPerRound: 0, agentSearches: 0, agentReads: 0 },
 ]
 
 export const RESEARCH_TIER_IDS = RESEARCH_TIERS.map((t) => t.id)
 
+/** Retired depth ids still resolve, so a saved run keeps its meaning: a
+ * "quick" run is Standard research and a "thorough" run is Full. */
+const TIER_ALIASES: Record<string, ResearchTierId> = { quick: 'standard', thorough: 'full' }
+
 /** Resolve a depth id. Budgets are fixed by the tier; the old subagent-rounds
  * argument is accepted only so saved settings and older callers keep working. */
-export const tierOf = (id: unknown, _agentRounds?: unknown): ResearchTier =>
-  RESEARCH_TIERS.find((t) => t.id === String(id || '').trim().toLowerCase()) ?? RESEARCH_TIERS[1]
+export const tierOf = (id: unknown, _agentRounds?: unknown): ResearchTier => {
+  const key = String(id ?? '').trim().toLowerCase()
+  const resolved = TIER_ALIASES[key] ?? key
+  return RESEARCH_TIERS.find((t) => t.id === resolved) ?? RESEARCH_TIERS[0]
+}
 
 /* ---- Plan ---- */
 
@@ -109,9 +135,7 @@ export const PLAN_SCOPE_SYSTEM = [
 /** User turn for the planning call: the topic, the depth, today's date, and an
  * optional follow-up review (the user's feedback on an earlier plan to revise). */
 export function planUserAsk(query: string, tier: ResearchTier, now: Date = new Date(), followUp?: string, answers?: ResearchAnswer[]): string {
-  const depth = tier.agentRounds > 0
-    ? `${tier.label} (up to ${tier.agentRounds} subagent rounds of ${tier.agentsPerRound} agents, each with ${tier.agentSearches} searches and ${tier.agentReads} page reads).`
-    : `${tier.label} (up to ${tier.maxSearches} searches and ${tier.maxReads} page reads).`
+  const depth = `${tier.label} (up to ${tier.maxSearches} searches and ${tier.maxReads} page reads, within ${tier.minutes[1]} minutes).`
   const parts = [
     `Topic: ${query}`,
     `Depth: ${depth}`,
@@ -432,9 +456,9 @@ export type ResearchState = {
 
 /* ---- Budgets, freshness ---- */
 
-export const researchBudgetNote = (tier: ResearchTier) => tier.agentRounds > 0
-  ? `${tier.label} research: at most ${tier.agentRounds} subagent round${tier.agentRounds === 1 ? '' : 's'}, with up to ${tier.agentsPerRound} agents per round and ${tier.agentSearches} searches plus ${tier.agentReads} page reads per agent, and at most ${tier.maxSearches} searches and ${tier.maxReads} page reads of your own. These are ceilings, never targets — stop early once settled.`
-  : `${tier.label} research: hard cap of ${tier.maxSearches} searches and ${tier.maxReads} page reads. This is a ceiling, never a target — stop early once settled.`
+export const researchBudgetNote = (tier: ResearchTier) => tier.id === 'full'
+  ? `Full research: up to ${tier.maxSearches} searches, ${tier.maxReads} page reads and ${tier.minutes[1]} minutes of wall-clock time. Those are runaway guards, not a plan: a complete Full run almost never needs more than a fraction of them, and running this long is basically never necessary. Stop the moment the question is settled.`
+  : `${tier.label} research: hard cap of ${tier.maxSearches} searches and ${tier.maxReads} page reads, inside ${tier.minutes[1]} minutes. This is a ceiling, never a target — stop early once settled.`
 
 /** Today's date as YYYY-MM-DD, in UTC so the model researches the same
  * calendar day regardless of the user's local clock or time zone. */
@@ -478,16 +502,21 @@ function expectedActor(searches: number, reads: number, baseTokens: number, outp
   return { rounds, input: rounds * (baseTokens + evidence / 2), output: rounds * outputPerRound }
 }
 
+/** Share of Full research's runaway guard the estimate projects. */
+export const RESEARCH_FULL_ESTIMATE_SHARE = 0.35
+
 /** A token budget for a run at the given tier, shown before the user starts it.
  *  It counts what research actually consumes rather than the ceiling of every
- *  knob: agents stop once their brief is covered (about six searches each), the
- *  lead settles near half its cap plus the planning pass's context searches,
- *  and every round resends the evidence gathered so far. Measured usage
- *  replaces the projection once the run is underway, and price is only applied
- *  when the answering model has one. */
+ *  knob: every round resends the evidence gathered so far, so most of the bill
+ *  is prompt tokens. A standard run spends its whole search cap in practice,
+ *  so the estimate counts all 24 searches. Full's
+ *  120 are a runaway guard real runs never approach, so only a share of them
+ *  is projected; measured usage replaces the projection once the run is
+ *  underway, and price is only applied when the answering model has one. */
 export function estimateResearchUsage(tier: ResearchTier, price?: { input: number; output: number } | null): ResearchUsageEstimate {
-  const searches = Math.min(tier.maxSearches, Math.round(tier.maxSearches / 2) + PLAN_SCOPE_MAX)
-  const reads = Math.min(tier.maxReads, Math.round(tier.maxReads / 2) + 1)
+  const full = tier.id === 'full'
+  const searches = full ? Math.round(tier.maxSearches * RESEARCH_FULL_ESTIMATE_SHARE) : tier.maxSearches
+  const reads = full ? Math.round(tier.maxReads * RESEARCH_FULL_ESTIMATE_SHARE) : Math.min(tier.maxReads, Math.round(tier.maxReads / 2) + 1)
   const agents = Math.max(0, tier.agentRounds) * Math.max(0, tier.agentsPerRound)
   const agentSearches = agents ? Math.min(tier.agentSearches, 6) : 0
   const agentReads = agents ? Math.min(tier.agentReads, 3) : 0
@@ -578,8 +607,8 @@ export function researchSystemNote(query: string, tier: ResearchTier, now: Date 
     ``,
   ] : []
   const teamBlock = tier.agentRounds > 0 ? [researchTeamNote(tier)] : []
-  const capLine = tier.agentRounds > 0
-    ? `Treat ${tier.agentRounds} delegation round${tier.agentRounds === 1 ? '' : 's'} as a hard cap, not a quota: stop delegating once the picture is settled. A single well-covered round is a complete run; close with your abstract as soon as the evidence supports the answer. When the round cap is reached, ask follow-ups or close out with your abstract.`
+  const capLine = tier.id === 'full'
+    ? `Treat ${tier.maxSearches} searches and ${tier.minutes[1]} minutes as runaway guards, not a quota. A complete Full run almost always settles in a fraction of them, so running to either limit is a bug, not thoroughness: stop as soon as the load-bearing claims are supported and close with your abstract.`
     : `Treat ${tier.maxSearches} searches as a hard cap, not a quota: search until you have a sound understanding of the question, a bit more if it stays murky, and stop early once it is fully settled. Never pad with extra searches to reach the cap.`
   return [
     `# Task`,
@@ -590,6 +619,7 @@ export function researchSystemNote(query: string, tier: ResearchTier, now: Date 
     `2. Search in small batches, then think. Aim for two or three queries per round — never fire five or more searches in parallel — and after each batch stop and write a short progress note on what the results actually show, what they contradict, and what is still missing. Let that reasoning set the next batch.`,
     `3. Then dive into specifics, one angle at a time: write each search query yourself, refine it from what you learn, and pick which result pages are worth reading in full with fetch_page.`,
     `4. Read one page at a time — never fire several fetch_page calls in parallel. Immediately after each read, write a short note on what that page actually established, what it contradicts, and which claim it now supports, then choose the next single page or search from that. Never fetch another page until you have reasoned about the one you just read; a read you have not reasoned about yet is wasted.`,
+    `   A page read returns a briefing distilled by a helper model by default. Add \`raw: true\` only when the claim rests on the exact wording, a precise figure, a table or a piece of code that a briefing could blur; raw text lands in your context whole, so treat it as a rare exception and never as your default read.`,
     `5. Work across diverse angles, sources, and domains. Prefer primary sources, and read only pages whose snippets suggest they will settle a claim.`,
     `6. Distinguish sourced facts from inference in every note and in the final report, and keep a tight search → reflect → refine loop instead of a wide parallel burst. Do not stop after one or two searches.`,
     `7. Verify before you close: confirm each load-bearing claim against a second, independent source. If a claim stays contested or one-sided, say so in the report rather than asserting it.`,
@@ -600,7 +630,7 @@ export function researchSystemNote(query: string, tier: ResearchTier, now: Date 
     ...planBlock,
     ...answerBlock,
     ...teamBlock,
-    `# Budgets: hard caps, not goals`,
+    tier.id === 'full' ? `# Limits: runaway guards, not goals` : `# Budgets: hard caps, not goals`,
     researchBudgetNote(tier),
     capLine,
     `When a cap message says no further searches, reads, or rounds are available, close out immediately with your abstract.`,
@@ -976,6 +1006,13 @@ export function sanitizeCitations(text: string, validIds: Iterable<string>): { t
  * before they are re-sent, so a long run's transcript cannot grow without
  * bound. Citation IDs survive compaction, so the report's [S<n>] still resolve. */
 export const RESEARCH_KEEP_FULL_ROUNDS = 8
+/** A Full run gathers several times the evidence, so only its newest rounds
+ *  stay verbatim; older rounds keep their source ids, titles and URLs under
+ *  compaction, which is what the report still cites. */
+export const RESEARCH_KEEP_FULL_ROUNDS_LARGE = 3
+/** How many recent rounds of this tier's transcript to re-send untouched. */
+export const researchKeepFullRounds = (tier: Pick<ResearchTier, 'id'>): number =>
+  tier.id === 'full' ? RESEARCH_KEEP_FULL_ROUNDS_LARGE : RESEARCH_KEEP_FULL_ROUNDS
 /** Cap on the accumulated provider reasoning kept on a run's card. The most
  * recent reasoning is the most useful, so the tail is kept. */
 export const RESEARCH_REASONING_CHARS = 8000

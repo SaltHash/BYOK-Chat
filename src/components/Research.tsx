@@ -442,13 +442,13 @@ export function ResearchTierPicker({ msg }: { msg: Msg }) {
         <p className="mt-1 text-xs text-mu">Pick a depth. You&rsquo;ll review a plan before any searching starts.</p>
         <div className="mt-2"><ResearchFiles files={rs.files} msg={msg} /></div>
       </div>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2">
         {RESEARCH_TIERS.map((base) => tierOf(base.id)).map((t) => (
           <button
             key={t.id}
             disabled={busy}
             onClick={() => choose(msg.id, t.id as ResearchTierId)}
-            title={`${t.label}: up to ${t.maxSearches} searches and ${t.maxReads} page reads`}
+            title={`${t.label}: up to ${t.maxSearches} searches and ${t.maxReads} page reads in about ${t.minutes[1]} minutes`}
             className={cx('rounded-lg border px-3 py-2.5 text-left transition-colors hover:bg-hov disabled:opacity-50', rs.tier === t.id ? 'border-ac bg-ac/10' : 'border-bor')}
             aria-pressed={rs.tier === t.id}
           >
@@ -457,6 +457,7 @@ export function ResearchTierPicker({ msg }: { msg: Msg }) {
           </button>
         ))}
       </div>
+      <p className="text-xs text-mu">Standard is a full research run. Full raises the ceiling to an hour and 120 searches, but those are runaway guards rather than targets &mdash; a Full run almost always closes far sooner.</p>
       <div className="flex items-center justify-end">
         <button disabled={busy} onClick={() => stop(msg.id)} className="rounded-lg px-3 py-1.5 text-xs text-mu hover:bg-hov hover:text-tx disabled:opacity-50">Cancel</button>
       </div>
@@ -531,8 +532,8 @@ export function ResearchProgressCard({ msg }: { msg: Msg }) {
         {/* What the run has used, each against its own ceiling: measured
             tokens after every round, never a wall of figures. */}
         <div className="grid grid-cols-3 gap-2">
-          <Tile label="Searches" value={String(usedSearches)} of={String(tier.maxSearches)} pct={(usedSearches / Math.max(1, tier.maxSearches)) * 100} />
-          <Tile label="Page reads" value={String(usedReads)} of={String(tier.maxReads)} pct={(usedReads / Math.max(1, tier.maxReads)) * 100} />
+          <Tile label="Searches" value={String(usedSearches)} of={String(tier.maxSearches)} pct={(usedSearches / Math.max(1, tier.maxSearches)) * 100} hint={tier.id === 'full' ? 'runaway guard, not a target' : undefined} />
+          <Tile label="Page reads" value={String(usedReads)} of={String(tier.maxReads)} pct={(usedReads / Math.max(1, tier.maxReads)) * 100} hint={tier.id === 'full' ? `${tier.minutes[1]} min limit` : undefined} />
           <Tile
             label="Spend"
             value={spend > 0 ? fmtEstimate(spend) : '—'}

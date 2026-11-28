@@ -283,7 +283,7 @@ test('the mock drafts a plan the app can parse', async () => {
     tools: [{ type: 'function', function: { name: 'search' } }],
     messages: [
       { role: 'system', content: planSystem },
-      { role: 'user', content: 'Topic: fusion power\nDepth: Quick (up to 8 searches and 4 page reads).' },
+      { role: 'user', content: 'Topic: fusion power\nDepth: Standard (up to 24 searches and 10 page reads, within 10 minutes).' },
     ],
   })
   const plan = parseResearchPlan(replyText(result))
