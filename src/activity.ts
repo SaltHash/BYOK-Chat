@@ -81,6 +81,7 @@ const TOOL_PHRASES: Record<string, { kind: ActivityKind; present: string; past: 
   inline_poll: { kind: 'question', present: 'Preparing choices', past: 'Prepared choices' },
   prompt_chip: { kind: 'question', present: 'Preparing follow-ups', past: 'Prepared follow-ups' },
   use_skill: { kind: 'skill', present: 'Loading a skill', past: 'Loaded a skill' },
+  create_skill: { kind: 'skill', present: 'Writing a skill', past: 'Wrote a skill' },
   time: { kind: 'tool', present: 'Checking the time', past: 'Checked the time' },
   date: { kind: 'tool', present: 'Checking the date', past: 'Checked the date' },
   calc: { kind: 'tool', present: 'Calculating', past: 'Calculated' },

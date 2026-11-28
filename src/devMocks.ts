@@ -2,10 +2,17 @@
  * (`/api/mock/chat/completions`) served by the Node host in development; the
  * browser never calls a provider. These helpers are shared by the store (to
  * offer the endpoint) and the research tool loop (to return canned evidence
- * instead of calling a search provider). */
+ * instead of calling a search provider).
+ *
+ * `mock-script` plays a script instead of a canned reply: a fenced ```mock block
+ * in the message you send is the script (text, reasoning, tool calls, delays,
+ * errors, usage, raw chunks), one step per assistant turn. The mock's own reply
+ * explains the schema whenever a script is missing or malformed, so nothing has
+ * to be looked up elsewhere. The endpoint executes real app tools, so a script
+ * can call any tool that exists now or later without the mock knowing it. */
 
 export const LOCAL_MOCK_ENDPOINT_ID = 'local-test-models'
-export const LOCAL_MOCK_MODELS = ['mock-markdown', 'mock-tools', 'mock-deep-research'] as const
+export const LOCAL_MOCK_MODELS = ['mock-markdown', 'mock-tools', 'mock-deep-research', 'mock-script'] as const
 
 export const isLocalHost = (): boolean => {
   if (typeof location === 'undefined') return false
@@ -31,11 +38,27 @@ export function localMockEndpoint() {
       'mock-markdown': 'Markdown stream',
       'mock-tools': 'Tool caller',
       'mock-deep-research': 'Deep research',
+      'mock-script': 'Scripted mock',
     },
-    modelContext: { 'mock-markdown': 128000, 'mock-tools': 128000, 'mock-deep-research': 128000 },
+    modelContext: { 'mock-markdown': 128000, 'mock-tools': 128000, 'mock-deep-research': 128000, 'mock-script': 128000 },
     prices: {},
     preset: '',
     on: true,
+  }
+}
+
+/** The seeded endpoint with every current test model present. `merge` applies
+ *  this on load, so a model added to the mock appears on the next reload without
+ *  a provider refresh or a reset — and an endpoint the user edited (name, key)
+ *  keeps those edits. */
+export function withLocalMockModels<T extends { models?: string[]; modelNames?: Record<string, string>; modelContext?: Record<string, number>; model?: string }>(ep: T): T {
+  const seeded = localMockEndpoint()
+  return {
+    ...ep,
+    models: [...new Set([...(ep.models ?? []), ...LOCAL_MOCK_MODELS])],
+    modelNames: { ...seeded.modelNames, ...(ep.modelNames ?? {}) },
+    modelContext: { ...seeded.modelContext, ...(ep.modelContext ?? {}) },
+    model: ep.model || seeded.model,
   }
 }
 

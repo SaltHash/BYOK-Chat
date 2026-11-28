@@ -21,6 +21,7 @@ export const TOOL_LABELS: Record<string, string> = {
   graph: 'Graph',
   run_code: 'Code',
   use_skill: 'Skill',
+  create_skill: 'Create skill',
   prompt_chip: 'Follow-up',
   inline_poll: 'Choice',
   workspace_upsert: 'Workspace files',

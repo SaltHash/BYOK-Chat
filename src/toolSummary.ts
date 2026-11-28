@@ -109,6 +109,7 @@ function singleOther(call: TrailCall) {
     case 'inline_poll': return 'added a question card'
     case 'prompt_chip': return 'added follow-up options'
     case 'use_skill': return 'loaded a skill'
+    case 'create_skill': return 'saved a skill'
     case 'workspace_list': return 'listed the workspace'
     default: {
       const label = call.name.startsWith('mcp_') ? call.name.slice(4).replace(/_/g, ' ') : call.name.replace(/_/g, ' ')

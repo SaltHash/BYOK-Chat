@@ -16,7 +16,7 @@ import { runCodeWithSandbox, codeLanguagesOf, formatCodeResult, normCodeRun, BLA
 import type { EndpointAuth } from './endpointAuth'
 import { blobPut } from './storage/durable'
 import { normVoice, BLANK_VOICE, type VoicePrefs } from './voice'
-import { DEFAULT_SKILL_STATE, normSkills, enabledSkills, getSkillInstructions, composeSystemPrompt, SKILL_TOOL_NAME, type SkillState, type ResolvedSkill } from './skills'
+import { DEFAULT_SKILL_STATE, normSkills, enabledSkills, getSkillInstructions, composeSystemPrompt, validateCustomSkill, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState, type ResolvedSkill } from './skills'
 import { AGENT_FOLLOW_UP_READS, AGENT_FOLLOW_UP_SEARCHES, AGENT_FOLLOW_UPS_MAX, PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, RESEARCH_MIN_SEARCHES, RESEARCH_REASONING_CHARS, RESEARCH_REPORT_ASK, RESEARCH_TIERS, agentAsk, agentEvidenceDigest, agentEvidenceSearches, agentFollowUpNote, agentResultNote, agentRoundsUsed, agentSources, agentSystemNote, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, normResearchAgentRounds, parseResearchPlan, planPreview, parseResearchRequest, normResearchDepth, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchDelegationAsk, researchMinAsk, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAgent, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTask, type ResearchTierId } from './research'
 export { tierOf, RESEARCH_TIERS, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, normResearchAgentRounds }
 export type { ResearchState, ResearchTierId, ResearchPlan, ResearchPlanStep, ResearchAgent, ResearchQuestion, ResearchAnswer } from './research'
@@ -47,7 +47,7 @@ import { readUsageLedger, usageLedgerExists, writeUsageLedger } from './storage/
 import { providerPresetEntries } from './providerRegistry'
 import { accentHue, adjustThemeColors, customPalette, isHexColor, normalizeHex } from './theme'
 import { PROMPT_ARCHITECT_TEXT } from './promptArchitect'
-import { isLocalHost, isLocalMockEndpoint, localMockEndpoint, mockSearchData } from './devMocks'
+import { isLocalHost, isLocalMockEndpoint, localMockEndpoint, mockSearchData, withLocalMockModels } from './devMocks'
 import { normDensity, normSpacing, normStylePreset, type Density, type SpacingOverrides, type StylePreset } from './style'
 export { accentHue, adjustThemeColors } from './theme'
 import type { ShareRecord } from './share'
@@ -1575,7 +1575,10 @@ export const useS = create<S>()(
         const g = get()
         const prefs = normSearch(g.search)
         const base: Record<string, boolean> = { search: true, fetch_page: prefs.reader !== false }
-        if (featOn(g, 'skills') && (p.skills ?? []).length) base[SKILL_TOOL_NAME] = true
+        if (featOn(g, 'skills')) {
+          base[SKILL_CREATE_TOOL_NAME] = true
+          if ((p.skills ?? []).length) base[SKILL_TOOL_NAME] = true
+        }
         return base
       }
 
@@ -1604,6 +1607,17 @@ export const useS = create<S>()(
         const def = getSkillInstructions(String(skillId || ''), states)
         if (!def) throw Error(`Unknown or disabled skill: ${String(skillId || '').trim() || '(empty)'}. Use an id from the Available skills list.`)
         return `Skill: ${def.name}\n${def.instructions}`
+      }
+      /** The model's own skill author. Anthropic's skill-creation flow ends with a
+       *  SKILL.md; here its front matter lives in the stored fields, so what
+       *  arrives is validated and saved as an ordinary custom skill the user can
+       *  edit, disable or remove like anything they wrote. */
+      const createSkillHandler = ({ name, description, instructions, id }: { name?: string; description?: string; instructions?: string; id?: string }) => {
+        const states = normSkills(get().skills).skills
+        const skill = validateCustomSkill({ id, name, description, instructions })
+        if (states.some((s) => s.id === skill.id)) throw Error(`The skill id "${skill.id}" is already in use. Pick another name instead of overwriting the existing skill.`)
+        set({ skills: [...states, skill] })
+        return `Created the skill "${skill.name}" (id: ${skill.id}); it is enabled and saved under Settings \u2192 Skills. Load it with use_skill "${skill.id}" when it applies. Confirm it in one line and do not repeat its text in the reply.`
       }
 
       /** Expected price for a research run: the average of the priced endpoint
@@ -2220,7 +2234,10 @@ export const useS = create<S>()(
                 }
               }
             }
-            if (featOn(get(), 'skills') && (p.skills ?? []).length) toolHandlers[SKILL_TOOL_NAME] = skillHandler
+            if (featOn(get(), 'skills')) {
+              if ((p.skills ?? []).length) toolHandlers[SKILL_TOOL_NAME] = skillHandler
+              toolHandlers[SKILL_CREATE_TOOL_NAME] = createSkillHandler
+            }
             const onToolDeltaCb = (calls: ToolCall[]) => { useLive.getState().set(mid, calls.map((c) => ({ ...c }))) }
             // One page read at a time; searches in small parallel batches.
             const execTools = { serialize: ['fetch_page', 'workspace_upsert'], maxParallel: 3 }
@@ -2678,7 +2695,10 @@ export const useS = create<S>()(
                 // uncallable tool only invites the model to claim it ran code.
                 if (toolsAllowed && normCodeRun(g.codeRun).on && codeLanguagesOf(g.codeRun).length) base.run_code = true
                 // use_skill is a hidden model capability (not listed in Settings → Tools).
-                if (toolsAllowed && !p.effects.skillsOff && featOn(get(), 'skills') && (p.skills ?? []).length) base[SKILL_TOOL_NAME] = true
+                if (toolsAllowed && !p.effects.skillsOff && featOn(get(), 'skills')) {
+                  base[SKILL_CREATE_TOOL_NAME] = true
+                  if ((p.skills ?? []).length) base[SKILL_TOOL_NAME] = true
+                }
                 return base
               })(), (t) => {
                 txt += t
@@ -2696,6 +2716,7 @@ export const useS = create<S>()(
                   if (!def) throw Error(`Unknown or disabled skill: ${String(skillId || '').trim() || '(empty)'}. Use an id from the Available skills list.`)
                   return `Skill: ${def.name}\n${def.instructions}`
                 },
+                [SKILL_CREATE_TOOL_NAME]: createSkillHandler,
                 search: async ({ query, count }: { query: string; count?: number }) => {
                   const prefs = normSearch(get().search)
                   if (typeof query !== 'string') throw Error('query must be a string')
@@ -3987,7 +4008,12 @@ export const useS = create<S>()(
         // Development convenience: a real same-origin endpoint that streams
         // canned replies, calls tools and runs deep research without a key.
         // It is only offered on loopback hosts, and merge runs on every load.
-        if (isLocalHost() && !(p.eps ?? []).some((e: Ep) => isLocalMockEndpoint(e))) p.eps = [...(p.eps ?? []), localMockEndpoint()]
+        if (isLocalHost()) {
+          const at = (p.eps ?? []).findIndex((e: Ep) => isLocalMockEndpoint(e))
+          p.eps = at < 0
+            ? [...(p.eps ?? []), localMockEndpoint()]
+            : (p.eps ?? []).map((e: Ep, i: number) => (i === at ? withLocalMockModels(e) : e))
+        }
         // The Gist token used to live in its own localStorage key and so never
         // reached sync or backups. It now lives in the store: import any legacy
         // value once, then drop the old key so it cannot go stale or survive

@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, Check, Copy, ChevronRight, Download, ExternalLink, Maximize2, Minimize2, FileCode, FileJson, FileText, FileType, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, PenTool, LayoutTemplate, Sparkles, File, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, type LucideIcon } from 'lucide-react'
+import { Archive, Check, Copy, ChevronRight, ChevronDown, ChevronUp, Download, ExternalLink, Maximize2, Minimize2, FileCode, FileJson, FileText, FileType, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, PenTool, LayoutTemplate, Sparkles, File, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, type LucideIcon } from 'lucide-react'
 import { strToU8, zipSync } from 'fflate'
 import { useS, uid, type Msg } from '../store'
 import { clampWorkspaceSplit } from '../layout'
 import type { ToolCall } from '../engine'
 import { Md } from './Md'
 import { Area, Btn, Confirm, Dialog, Field, Input, Modal, Seg, Sel, Toggle, cx } from './ui'
-import { buildZipEntries, workspaceLines, workspaceSize, buildFolderTree, expandedFoldersForPath, extractWorkspaceIds, findWritingPath, groupWorkspaceVersions, sanitizePath, zipFilename, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, highlightLanguageFor, parseCsvPreview, isTruncatedContent, type Workspace, type WorkspaceRevision } from '../workspace'
+import { buildZipEntries, workspaceLines, workspaceSize, buildFolderTree, expandedFoldersForPath, extractWorkspaceIds, findWritingPath, groupWorkspaceVersions, sanitizePath, zipFilename, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, highlightLanguageFor, parseCsvPreview, isTruncatedContent, fileChangeStats, type Workspace, type WorkspaceRevision, type FileChangeStat } from '../workspace'
 
 const fence = (lang: string, code: string) => {
   const runs = code.match(/`{3,}/g)
@@ -239,10 +239,11 @@ export async function exportGist(token: string, description: string, pub: boolea
   return data.html_url
 }
 
-/* Shared folder/file tree used by both the compact tile and the side panel.
- * `variant` preserves each caller's styling; recursion + sorting live here once. */
+/* Shared folder/file tree used by both the workspace card and the side panel.
+ * `variant` preserves each caller's styling; recursion + sorting live here once.
+ * `stats` turns each changed file's line count into the diff badge beside it. */
 export function WorkspaceFileTree<T extends { path: string; content: string }>({
-  tree, expanded, selectedPath, onToggle, onSelect, variant = 'tile',
+  tree, expanded, selectedPath, onToggle, onSelect, variant = 'tile', stats,
 }: {
   tree: Record<string, { files: T[]; folders: Set<string> }>
   expanded: Record<string, boolean>
@@ -250,6 +251,7 @@ export function WorkspaceFileTree<T extends { path: string; content: string }>({
   onToggle: (path: string) => void
   onSelect: (path: string) => void
   variant?: 'tile' | 'panel'
+  stats?: Record<string, FileChangeStat>
 }) {
   const renderFolder = (path: string, depth = 0): React.ReactNode => {
     const node = tree[path]
@@ -296,7 +298,21 @@ export function WorkspaceFileTree<T extends { path: string; content: string }>({
                 >
                   <span className="shrink-0" style={{ color: FILE_ICON_COLOR }}><Icon size={variant === 'tile' ? 14 : 13} /></span>
                   <span className="min-w-0 truncate font-mono text-xs">{f.path.split('/').pop()}</span>
-                  <span className="ml-auto text-xs text-mu">{workspaceLines(f.content)} lines</span>
+                  {(() => {
+                    const stat = stats?.[f.path]
+                    if (!stat || stat.status === 'same') return null
+                    return (
+                      <span
+                        title={`${stat.status === 'added' ? 'Added' : stat.status === 'removed' ? 'Removed' : 'Changed'} since the previous revision: +${stat.added} −${stat.removed} lines`}
+                        className="ml-auto shrink-0 font-mono text-[11px] tabular-nums"
+                      >
+                        {stat.added > 0 && <span className="text-c2">+{stat.added}</span>}
+                        {stat.added > 0 && stat.removed > 0 && ' '}
+                        {stat.removed > 0 && <span className="text-er">−{stat.removed}</span>}
+                      </span>
+                    )
+                  })()}
+                  <span className={cx('shrink-0 text-xs text-mu', !stats?.[f.path] || stats[f.path].status === 'same' ? 'ml-auto' : 'ml-1.5')}>{workspaceLines(f.content)} lines</span>
                 </button>
               )
             })}
@@ -308,39 +324,77 @@ export function WorkspaceFileTree<T extends { path: string; content: string }>({
   return <>{renderFolder('/')}</>
 }
 
-/* Compact tile beneath the reply: shows workspace name, file count, revision, and file list grouped by folder. */
-export function WorkspaceTile({ msg, live, workspace, selectedRevisionId, onOpen, onSelectRevision }: {
+/* Only one workspace card may show a selected file at a time: the pick lives
+ * in one session-only cell, never in the persisted store, so choosing a file
+ * in one card clears the highlight in any other and a reload does not restore
+ * a selection the reader has moved on from. */
+let cardPick: { card: string; path: string } | null = null
+const cardPickListeners = new Set<() => void>()
+const subscribeCardPick = (fn: () => void) => { cardPickListeners.add(fn); return () => { cardPickListeners.delete(fn) } }
+const cardPickOf = () => cardPick
+function useCardPick(card: string) {
+  const pick = useSyncExternalStore(subscribeCardPick, cardPickOf, cardPickOf)
+  return {
+    picked: pick && pick.card === card ? pick.path : null,
+    pick: (path: string | null) => {
+      cardPick = path ? { card, path } : null
+      for (const fn of cardPickListeners) fn()
+    },
+  }
+}
+
+const NO_FILES: { path: string; content: string }[] = []
+
+/* The workspace card in the top right of the chat: what this chat's project
+ * holds, what the shown revision changed, and one way into the files. It reads
+ * as a change summary rather than a file manager — every changed file carries
+ * the lines it gained or lost, opening it lands on its diff, and the card
+ * collapses to a single line so it takes no more of the transcript than it
+ * must. */
+export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen, onSelectRevision, workspaces, onPickWorkspace }: {
   msg: Msg; live?: ToolCall[]; workspace: Workspace; selectedRevisionId: string | null;
-  onOpen?: (filePath?: string, view?: 'code' | 'diff') => void; onSelectRevision?: (revId: string) => void
+  onOpen?: (filePath?: string, view?: 'code' | 'diff') => void; onSelectRevision?: (revId: string) => void;
+  /* Every workspace this chat uses, when there is more than one: the header
+     then lets the reader switch instead of showing one name. */
+  workspaces?: Workspace[]; onPickWorkspace?: (id: string) => void
 }) {
   const { groups, isLive } = useWorkspaceFiles(msg, live)
-  // Guard against empty placeholder workspace objects
-  if (!groups.length && (!workspace || !workspace.id || !workspace.revisions?.length)) return null
-
-  const revision = workspace.revisions?.find(r => r.id === selectedRevisionId) ?? workspace.revisions?.[workspace.revisions.length - 1]
-  if (!revision) return null
   const writingPath = useMemo(() => findWritingPath(live, msg.toolRounds), [msg.toolRounds, live])
-
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({})
-  const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState(workspace.name)
+  /* Open where the card is a summary beside the transcript (a wide window),
+     collapsed where it would sit on top of it (a phone). */
+  const [open, setOpen] = useState(() => typeof matchMedia !== 'function' || matchMedia('(min-width: 768px)').matches)
+  /* One identity per card, so two cards never share a highlight: picking a file
+     in one clears the other. */
+  const [cardId] = useState(() => uid())
+  const { picked, pick } = useCardPick(cardId)
 
-  const revIdx = workspace.revisions.findIndex((r) => r.id === revision.id)
-  const prevRev = revIdx > 0 ? workspace.revisions[revIdx - 1] : null
-  const incompleteFiles = revision.files.filter((f) => f.truncated === true || isTruncatedContent(f.content))
+  const revisions = workspace.revisions ?? []
+  const revision = revisions.find((r) => r.id === selectedRevisionId) ?? revisions[revisions.length - 1]
+  const files = revision?.files ?? NO_FILES
+  const revIdx = revision ? revisions.findIndex((r) => r.id === revision.id) : -1
+  const prevRev = revIdx > 0 ? revisions[revIdx - 1] : null
+  const stats = useMemo(() => (prevRev ? fileChangeStats(prevRev.files, files) : {}), [prevRev, files])
   const changeStat = useMemo(() => {
-    if (!prevRev) return null
-    const prevMap = new Map(prevRev.files.map((f) => [f.path, f.content]))
-    let added = 0, removed = 0, files = 0
-    for (const f of revision.files) {
-      const old = prevMap.get(f.path)
-      if (old == null) { added += f.content.split('\n').length; files++ }
-      else if (old !== f.content) { const s = diffStat(diffLines(old, f.content)); added += s.added; removed += s.removed; files++ }
-    }
-    for (const f of prevRev.files) if (!revision.files.some((x) => x.path === f.path)) { removed += f.content.split('\n').length; files++ }
-    return added + removed > 0 ? { added, removed, files } : null
-  }, [prevRev, revision])
+    const values = Object.values(stats)
+    const added = values.reduce((n, s) => n + s.added, 0)
+    const removed = values.reduce((n, s) => n + s.removed, 0)
+    return added + removed > 0
+      ? { added, removed, files: values.filter((s) => s.status !== 'same').length }
+      : null
+  }, [stats])
+  // Build nested folder tree for expandable folders
+  const folderTree = useMemo(() => buildFolderTree(files), [files])
+  const incompleteFiles = files.filter((f) => f.truncated === true || isTruncatedContent(f.content))
+
+  // Auto-expand only folders leading to the writing file; merge like the
+  // panel so a null writingPath does not collapse what the user expanded.
+  useEffect(() => {
+    if (!writingPath) return
+    setExpandedFolders((prev) => ({ ...prev, ...expandedFoldersForPath(writingPath) }))
+  }, [writingPath])
 
   const saveName = () => {
     const name = nameDraft.trim().slice(0, 80)
@@ -351,81 +405,87 @@ export function WorkspaceTile({ msg, live, workspace, selectedRevisionId, onOpen
     setRenaming(false)
   }
 
-  // Auto-expand only folders leading to the writing file; merge like the
-  // panel so a null writingPath does not collapse what the user expanded.
-  useEffect(() => {
-    if (!writingPath) return
-    setExpandedFolders((prev) => ({ ...prev, ...expandedFoldersForPath(writingPath) }))
-  }, [writingPath])
-
-  // Build nested folder tree for expandable folders
-  const folderTree = useMemo(() => buildFolderTree(revision.files), [revision.files])
+  // Guard against empty placeholder workspace objects, after the hooks so a
+  // card whose workspace is not known yet cannot change the hook order.
+  if (!revision || (!groups.length && !workspace.id)) return null
 
   const toggleFolder = (folderPath: string) => {
     setExpandedFolders(prev => ({ ...prev, [folderPath]: !prev[folderPath] }))
   }
+  /* A changed file opens on its diff, an untouched one on its code: the badge
+     beside the name and what the click shows agree. */
+  const selectFile = (path: string) => {
+    pick(path)
+    const stat = stats[path]
+    onOpen?.(path, stat && stat.status !== 'same' ? 'diff' : 'code')
+  }
 
   return (
-    <section aria-label="Workspace files" style={{ padding: 'var(--ui-panel-pad)' }} className="space-y-2 rounded-xl border border-bor bg-surf/50">
-      {/* The tile reads as a change summary rather than a file manager: what
-          this run touched, how much, and one way into the result. The tree
-          below stays the map of the files. */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+    <section aria-label="Workspace files" className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-bor bg-surf shadow-xl">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-sm">
         <Files size={15} className="shrink-0 text-ac" />
         {renaming ? (
-          <Input autoFocus aria-label="Rename" value={nameDraft} set={setNameDraft} size="sm" tone="bg" onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setRenaming(false) }} className="min-w-32 flex-1" />
+          <Input autoFocus aria-label="Rename" value={nameDraft} set={setNameDraft} size="sm" tone="bg" onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setRenaming(false) }} className="min-w-24 flex-1" />
+        ) : workspaces && workspaces.length > 1 ? (
+          <Sel className="min-w-0 flex-1" ariaLabel="Workspace" value={workspace.id} set={(id) => onPickWorkspace?.(id)} opts={workspaces.map((w) => [w.id, w.name] as [string, string])} />
         ) : (
-          <span className="flex min-w-0 items-center gap-1">
+          <span className="flex min-w-0 flex-1 items-center gap-1">
             <span className="truncate font-medium">{workspace.name}</span>
             <button title="Rename workspace" onClick={() => { setNameDraft(workspace.name); setRenaming(true) }} className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:bg-hov hover:text-tx"><Pencil size={12} /></button>
           </span>
         )}
         <span className="shrink-0 text-xs text-mu">
-          {changeStat ? `${changeStat.files} changed file${changeStat.files === 1 ? '' : 's'}` : `${revision.files.length} file${revision.files.length === 1 ? '' : 's'}`}
+          {changeStat ? `${changeStat.files} changed` : `${files.length} file${files.length === 1 ? '' : 's'}`}
         </span>
         {changeStat && (
           <span className="shrink-0 font-mono text-xs tabular-nums" title="Changed lines vs the previous revision">
             <span className="text-c2">+{changeStat.added}</span> <span className="text-er">−{changeStat.removed}</span>
           </span>
         )}
-        <span className="ml-auto flex min-w-0 items-center gap-2">
-          {isLive && writingPath && (
-            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-mu">
-              <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-ac" />
-              <span className="truncate">Writing {writingPath}…</span>
-            </span>
-          )}
-          <Btn v="soft" compact icon={prevRev ? DiffIcon : FileCode} onClick={() => onOpen?.(undefined, prevRev ? 'diff' : 'code')} className="shrink-0">
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          <Btn v="soft" compact icon={prevRev ? DiffIcon : FileCode} onClick={() => onOpen?.(undefined, prevRev ? 'diff' : 'code')}>
             {prevRev ? 'Open diff' : 'Open files'}
           </Btn>
+          <Btn sm icon={open ? ChevronUp : ChevronDown} title={open ? 'Collapse workspace card' : 'Expand workspace card'} onClick={() => setOpen(!open)} />
         </span>
       </div>
-      {incompleteFiles.length > 0 && (
-        <p role="status" className="break-words rounded-lg bg-er/10 px-3 py-2 text-xs text-er">
-          {incompleteFiles.length === 1 ? incompleteFiles[0].path : `${incompleteFiles.length} files`} {incompleteFiles.length === 1 ? 'is' : 'are'} incomplete — cut at the per-file limit. Ask the AI to continue {incompleteFiles.length === 1 ? 'it' : 'them'} before downloading or running the project.
-        </p>
+      {open && (
+        <>
+          {isLive && writingPath && (
+            <div className="flex shrink-0 items-center gap-1.5 border-t border-bor px-3 py-1.5 text-xs text-mu">
+              <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-ac" />
+              <span className="truncate">Writing {writingPath}…</span>
+            </div>
+          )}
+          {incompleteFiles.length > 0 && (
+            <p role="status" className="mx-2 mt-2 break-words rounded-lg bg-er/10 px-2 py-1.5 text-xs text-er">
+              {incompleteFiles.length === 1 ? incompleteFiles[0].path : `${incompleteFiles.length} files`} {incompleteFiles.length === 1 ? 'is' : 'are'} incomplete — cut at the per-file limit. Ask the AI to continue {incompleteFiles.length === 1 ? 'it' : 'them'} before downloading or running the project.
+            </p>
+          )}
+          <div className="min-h-0 max-h-64 flex-1 overflow-y-auto border-t border-bor px-1 py-1">
+            <WorkspaceFileTree
+              tree={folderTree}
+              expanded={expandedFolders}
+              selectedPath={picked}
+              stats={stats}
+              onToggle={toggleFolder}
+              onSelect={selectFile}
+              variant="tile"
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 border-t border-bor px-2 py-1.5">
+            {revisions.length > 0 && (
+              <WorkspaceRevisionPicker
+                workspace={workspace}
+                selectedId={selectedRevisionId}
+                onSelect={onSelectRevision ?? (() => {})}
+                className="min-w-0 flex-1"
+              />
+            )}
+            <Btn sm icon={Archive} title="Download project" onClick={() => downloadAllFiles(files.map((f) => ({ path: f.path, versions: [{ action: 'create' as const, content: f.content }] })), {}, workspace.name)} />
+          </div>
+        </>
       )}
-      <div className="max-h-200 overflow-y-auto space-y-1 border-t border-bor pt-2 mt-1">
-        <WorkspaceFileTree
-          tree={folderTree}
-          expanded={expandedFolders}
-          selectedPath={selectedPath}
-          onToggle={toggleFolder}
-          onSelect={(p) => { setSelectedPath(p); onOpen?.(p) }}
-          variant="tile"
-        />
-      </div>
-      <div className="flex items-center gap-2 pt-1">
-        {workspace.revisions.length > 0 && (
-          <WorkspaceRevisionPicker
-            workspace={workspace}
-            selectedId={selectedRevisionId}
-            onSelect={onSelectRevision ?? (() => {})}
-            className="flex-1"
-          />
-        )}
-        <Btn v="soft" icon={Archive} onClick={() => downloadAllFiles(revision.files.map((f) => ({ path: f.path, versions: [{ action: 'create' as const, content: f.content }] })), {}, workspace.name)} className="w-auto">Download project</Btn>
-      </div>
     </section>
   )
 }
@@ -816,7 +876,7 @@ function GistModal({ workspace, revision, close }: { workspace: Workspace; revis
   )
 }
 
-/* Back-compat: old `Canvas` import still renders the compact tile. */
+/* Back-compat: old `Canvas` import still renders the workspace card. */
 export function Canvas({ msg, live }: { msg: Msg; live?: ToolCall[] }) {
-  return <WorkspaceTile msg={msg} live={live} workspace={{ id: '', name: '', revisions: [] }} selectedRevisionId={null} onOpen={() => {}} onSelectRevision={() => {}} />
+  return <WorkspaceCard msg={msg} live={live} workspace={{ id: '', name: '', revisions: [] }} selectedRevisionId={null} onOpen={() => {}} onSelectRevision={() => {}} />
 }

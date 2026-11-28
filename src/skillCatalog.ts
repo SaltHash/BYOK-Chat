@@ -1,23 +1,28 @@
-/* The online skill catalogue.
+/* The online skill catalogues.
  *
  * A skill is instruction text plus a "when to use" line, so a public folder of
  * `SKILL.md` files is already a catalogue. One small JSON index lists the
  * folders; each folder holds a `SKILL.md` whose YAML front matter carries the
  * name and the description. That is read once per session, shown in Settings →
  * Skills, and installed as an ordinary custom skill: what arrives can then be
- * edited, disabled or removed like anything the user wrote.
+ * edited, disabled or removed like anything the user wrote. Instructions are
+ * installed whole — a long skill keeps its ending.
  *
  * The browser does the fetching (`raw.githubusercontent.com` and the GitHub API
  * both send `Access-Control-Allow-Origin: *`), so this works on a static
- * deployment and no key is involved. Two index shapes are accepted — the Claude
- * Code plugin marketplace (`.claude-plugin/marketplace.json`, `plugins[].skills[]`)
- * and a plain `{ skills: [...] }` list — so a fork or a self-hosted index is one
- * `SKILL_SOURCES` entry away.
+ * deployment and no key is involved. Three index shapes are accepted — the
+ * Claude Code plugin marketplace (`.claude-plugin/marketplace.json`,
+ * `plugins[].skills[]`), a plain `{ skills: [...] }` list, and a GitHub contents
+ * listing of the folder that holds one directory per skill — so a fork, another
+ * collection, or a self-hosted index is one `SKILL_SOURCES` entry away. The
+ * shipped entries are Anthropic's agent skills, Jesse Vincent's Superpowers, and
+ * OpenAI's curated skills. A contents listing costs one unauthenticated GitHub
+ * API request per catalogue open (rate limited per IP, cached for this session).
  *
  * Only public instructions are fetched, nothing about the user or the project,
  * and only when the reader opens the catalogue.
  */
-import { BUILTIN_SKILLS, RETIRED_SKILL_IDS, SKILL_INSTRUCTIONS_MAX, slugifySkillId, validateCustomSkill, type SkillState } from './skills'
+import { BUILTIN_SKILLS, RETIRED_SKILL_IDS, slugifySkillId, validateCustomSkill, type SkillState } from './skills'
 
 export type SkillSource = {
   id: string
@@ -31,6 +36,8 @@ export type SkillSource = {
   origin: string
   /** Human page for the collection, offered as a link. */
   home: string
+  /** Collection name shown on a listing whose index does not name one. */
+  group?: string
 }
 
 export const SKILL_SOURCES: SkillSource[] = [
@@ -41,6 +48,25 @@ export const SKILL_SOURCES: SkillSource[] = [
     files: 'https://raw.githubusercontent.com/anthropics/skills/main/',
     origin: 'github.com/anthropics/skills',
     home: 'https://github.com/anthropics/skills',
+    group: 'Anthropic',
+  },
+  {
+    id: 'superpowers',
+    label: 'Superpowers',
+    index: 'https://api.github.com/repos/obra/superpowers/contents/skills',
+    files: 'https://raw.githubusercontent.com/obra/superpowers/main/',
+    origin: 'github.com/obra/superpowers',
+    home: 'https://github.com/obra/superpowers',
+    group: 'Superpowers',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI Skills',
+    index: 'https://api.github.com/repos/openai/skills/contents/skills/.curated',
+    files: 'https://raw.githubusercontent.com/openai/skills/main/',
+    origin: 'github.com/openai/skills',
+    home: 'https://github.com/openai/skills',
+    group: 'OpenAI',
   },
 ]
 
@@ -49,8 +75,9 @@ export const SKILL_DOC_TIMEOUT_MS = 15000
 /** The index changes when a repository does, not between openings of the same
  *  settings pane, so a session cache spares the network; Refresh forces it. */
 export const SKILL_CATALOG_TTL_MS = 30 * 60_000
-/** One SKILL.md bigger than this is a documentation site in disguise; it would
- *  be cut down to nothing useful at the instruction cap. */
+/** One SKILL.md bigger than this is a documentation site in disguise, not a
+ *  skill; the read is refused rather than cut, so a skill is never installed
+ *  with its ending missing. */
 export const SKILL_DOC_MAX = 400_000
 /** Parallel SKILL.md reads. Enough to finish a catalogue in one round trip. */
 const DOC_CONCURRENCY = 6
@@ -69,10 +96,8 @@ export type SkillListing = {
   url: string
   /** Human page for this one skill. */
   page: string
-  /** Body of the SKILL.md; empty when it could not be read yet. */
+  /** Body of the SKILL.md, whole; empty when it could not be read yet. */
   instructions: string
-  /** The body was longer than a skill may hold and was cut to fit. */
-  truncated: boolean
 }
 
 export type SkillCatalogResult = {
@@ -156,10 +181,13 @@ export function parseSkillIndex(body: unknown, source: SkillSource): IndexEntry[
   const push = (path: string, group: string, url?: string, name?: string, description?: string) => {
     const clean = folderOf(path)
     if (!clean) return
+    // A hidden directory is a listing's own metadata (`.curated`, `.system`),
+    // never a skill folder.
+    if ((clean.split('/').pop() ?? '').startsWith('.')) return
     const key = url ?? clean
     if (seen.has(key)) return
     seen.add(key)
-    out.push({ path: clean, ...(url ? { url } : {}), group: group || 'Skills', ...(name ? { name } : {}), ...(description ? { description } : {}) })
+    out.push({ path: clean, ...(url ? { url } : {}), group: group || source.group || 'Skills', ...(name ? { name } : {}), ...(description ? { description } : {}) })
   }
   // A plain list of skills, or of nothing but folder names.
   const list = Array.isArray(body) ? body : obj(body) && Array.isArray((body as { skills?: unknown }).skills) ? (body as { skills: unknown[] }).skills : null
@@ -167,7 +195,13 @@ export function parseSkillIndex(body: unknown, source: SkillSource): IndexEntry[
     for (const item of list) {
       if (typeof item === 'string') push(item, '', undefined)
       else if (obj(item)) {
-        const url = text(item.url ?? item.raw ?? item.href, 500)
+        // A GitHub contents listing also carries the folder's README and other
+        // files; only a directory can hold a SKILL.md.
+        if (item.type === 'file') continue
+        // A GitHub contents entry carries its API endpoint in `url`, which is a
+        // directory listing rather than a file to read: the path already names
+        // the folder, so the SKILL.md is resolved from it below.
+        const url = item.type === 'dir' ? '' : text(item.url ?? item.raw ?? item.href, 500)
         const path = text(item.path ?? item.folder ?? item.skill ?? item.id ?? '', 500)
         const withDoc = path && !/SKILL\.md$/i.test(path) ? `${path}/SKILL.md` : path
         if (url) push(url, text(item.group ?? item.collection ?? '', 80), url, text(item.name, 80), text(item.description, 500))
@@ -212,26 +246,24 @@ export function listingsFromIndex(body: unknown, source: SkillSource): SkillList
       id,
       name: entry.name || titleFromPath(entry.path),
       description: entry.description || '',
-      group: entry.group,
+      group: entry.group || source.group || 'Skills',
       origin: `${source.origin}/${folderOf(entry.path) || id}`,
       url,
       page: entry.url ? folder : source.home,
       instructions: '',
-      truncated: false,
     }]
   })
 }
 
-/** Attach a SKILL.md that has been read, cutting a body that is too long. */
+/** Attach a SKILL.md that has been read. The body is kept whole: a skill's
+ *  closing steps matter as much as its opening ones. */
 export function applyDoc(listing: SkillListing, markdown: string): SkillListing {
   const doc = parseSkillDoc(markdown)
-  const body = doc.instructions
   return {
     ...listing,
     name: doc.name || listing.name,
     description: doc.description || listing.description,
-    instructions: body.slice(0, SKILL_INSTRUCTIONS_MAX),
-    truncated: body.length > SKILL_INSTRUCTIONS_MAX,
+    instructions: doc.instructions,
   }
 }
 

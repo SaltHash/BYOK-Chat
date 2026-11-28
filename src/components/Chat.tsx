@@ -28,7 +28,7 @@ import { flairLine, thinkingLine, TEMPORARY_NOTE } from '../flair'
 import { activityOf, formatElapsed, type ActivityKind } from '../activity'
 import { useSmoothedStream } from '../useSmoothedStream'
 import { blockEnds, splitBlocks } from '../streamSplit'
-import { WorkspaceTile, WorkspacePanel } from './Workspace'
+import { WorkspaceCard, WorkspacePanel } from './Workspace'
 import { ResearchTierPicker, ResearchQuestionsCard, ResearchPlanCard, ResearchProgressCard, ResearchTile, ResearchPanel } from './Research'
 import { SourcesPanel, scrollToSource } from './Sources'
 import { claimForCitation, collectMessageSources, linkifyCitations, messageForCopy, parsePageExcerpt, parseSearchEvidence, stripCitations } from '../citations'
@@ -840,7 +840,7 @@ function ReplyEmbedView({ embed }: { embed: ReplyEmbed }) {
   return <div className={side}><GraphEmbedCard call={embed.call} /></div>
 }
 
-const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, selectedWorkspaceId, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; selectedWorkspaceId?: string | null; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
+const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
   // Granular subscriptions: a streamed chunk only changes `chats`, so these
   // slices stay referentially stable and this message does not re-render
   // unless its own `m` prop (or one of these) actually changed.
@@ -853,10 +853,6 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, selectedWo
   const bookmarked = useS((s) => s.chats.find((c) => c.id === s.chat)?.bookmarks?.includes(m.id) === true)
   const advanced = useS((s) => s.advanced)
   const features = useS((s) => s.features)
-  const workspaces = useS((s) => s.workspaces)
-  // Tile revision pickers must re-render when the selection changes even while
-  // the side panel is closed (`React.memo` would otherwise keep the stale id).
-  const selectedRevision = useS((s) => s.selectedRevision)
   const adv = featOn({ features }, 'advanced') ? advanced : undefined
   const [sysOpen, setSysOpen] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -1219,36 +1215,11 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, selectedWo
           This reply stopped when the tab closed and could not be resumed automatically. Send a message or regenerate to continue.
         </div>
       )}
-      {/* Workspace tiles for this message — shown above message controls but below content */}
       {m.research && <ResearchTierPicker msg={m} />}
       {m.research && <ResearchQuestionsCard msg={m} />}
       {m.research && <ResearchPlanCard msg={m} />}
       {m.research && <ResearchProgressCard msg={m} />}
       {m.research && <ResearchTile msg={m} onOpen={() => onOpenResearch(m.id)} />}
-      {(() => {
-        const wsIds = new Set<string>([...(m.workspaceIds ?? []), ...extractWorkspaceIds(((live ?? []) as { name: string; arguments: string; result?: string }[]))])
-        const ids = Array.from(wsIds)
-        return ids.length > 0 ? (
-          <div className="space-y-2">
-            {ids.map((wsId) => {
-              const workspace = workspaces[wsId]
-              if (!workspace) return null
-              const selectedRevId = selectedRevision?.[wsId] ?? workspace.revisions[workspace.revisions.length - 1].id
-              return (
-                <WorkspaceTile
-                  key={wsId}
-                  msg={m}
-                  live={live}
-                  workspace={workspace}
-                  selectedRevisionId={selectedRevId}
-                  onOpen={(filePath, view) => onOpenWorkspace(m.id, wsId, filePath, view)}
-                  onSelectRevision={(revId) => useS.getState().patch({ selectedRevision: { ...useS.getState().selectedRevision, [wsId]: revId } })}
-                />
-              )
-            })}
-          </div>
-        ) : null
-      })()}
       {/* The reply explains itself first. Model, effort and process sit under
           the answer as one quiet attribution line instead of a header that
           pushes the prose down. */}
@@ -1763,6 +1734,28 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   const researchMid = useS((st) => st.researchPanel?.mid ?? null)
   const researchMsg = researchMid ? c?.msgs.find((m) => m.id === researchMid && m.research) : undefined
 
+  /* ---- the workspace card ----
+   * A chat's workspace lives in one card at the top right of the transcript
+   * rather than under every reply that touched it: the newest workspace the
+   * chat used, or whichever one the reader switched to in the card's header. */
+  const chatWorkspaces = useMemo(() => {
+    const newest = new Map<string, string>()   // workspace id -> newest message using it
+    for (const m of c?.msgs ?? []) for (const id of m.workspaceIds ?? []) if (s.workspaces[id]) newest.set(id, m.id)
+    return [...newest].map(([id, mid]) => ({ id, mid }))
+  }, [c?.msgs, s.workspaces])
+  // Per chat: switching chats shows that chat's own workspace again.
+  const [wsCardPick, setWsCardPick] = useState<string | null>(null)
+  useEffect(() => { setWsCardPick(null) }, [s.chat])
+  const cardWsId = (() => {
+    if (wsCardPick && chatWorkspaces.some((w) => w.id === wsCardPick)) return wsCardPick
+    const active = activeWorkspaceForChat(s, s.chat).id
+    if (active && s.workspaces[active]) return active
+    return chatWorkspaces[chatWorkspaces.length - 1]?.id ?? null
+  })()
+  const cardWs = cardWsId ? s.workspaces[cardWsId] : undefined
+  const cardMid = chatWorkspaces.find((w) => w.id === cardWsId)?.mid
+  const cardMsg = cardMid ? c?.msgs.find((m) => m.id === cardMid) : undefined
+
   const startResize = (e: React.PointerEvent) => {
     const row = rowRef.current
     if (!row) return
@@ -1985,7 +1978,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
                 {c.msgs.slice(windowFrom).map((m, i) => {
                   const at = windowFrom + i
                   if (revertIdx < 0 || at <= revertIdx) {
-                    return <M key={m.id} m={m} cfg={cfg} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} selectedWorkspaceId={workspacePanel?.mid === m.id ? selectedRevId : null} searchQuery={findQ} searchOpen={findOpen} />
+                    return <M key={m.id} m={m} cfg={cfg} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
                   }
                   // A tint and reduced opacity, not an error colour: these
                   // messages are still there until the reverted prompt is sent.
@@ -1993,7 +1986,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
                     <div key={m.id} className="rounded-xl bg-er/5 p-1">
                       {at === revertIdx + 1 && <p className="px-1 pb-1 text-xs text-mu">Sending the reverted prompt removes this message and everything after it.</p>}
                       <div className="opacity-50">
-                        <M m={m} cfg={cfg} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} selectedWorkspaceId={workspacePanel?.mid === m.id ? selectedRevId : null} searchQuery={findQ} searchOpen={findOpen} />
+                        <M m={m} cfg={cfg} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
                       </div>
                     </div>
                   )
@@ -2021,8 +2014,25 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               </div>
             )}
           </div>
-          {/* An empty chat centers the input box, not this whole column: the
-              heading above it is measured as headroom and subtracted again. */}
+                    {/* The workspace card sits in the corner of the transcript: it
+              overlays nothing the reader needs first, and collapses to a
+              single line when it would. */}
+          {cardWs && cardMsg && (
+            <div className="absolute right-6 top-3 z-20 w-[min(20rem,calc(100%_-_3rem))]">
+              <WorkspaceCard
+                msg={cardMsg}
+                live={liveTools[cardMsg.id]}
+                workspace={cardWs}
+                selectedRevisionId={s.selectedRevision[cardWs.id] ?? cardWs.revisions[cardWs.revisions.length - 1]?.id ?? null}
+                onOpen={(filePath, view) => openWorkspace(cardMsg.id, cardWs.id, filePath, view)}
+                onSelectRevision={(revId) => s.patch({ selectedRevision: { ...s.selectedRevision, [cardWs.id]: revId } })}
+                workspaces={chatWorkspaces.length > 1 ? chatWorkspaces.map((w) => s.workspaces[w.id]) : undefined}
+                onPickWorkspace={setWsCardPick}
+              />
+            </div>
+          )}
+          {/* An empty chat centers the input box, not this whole column:
+              the heading above it is measured as headroom and subtracted again. */}
           <div ref={composerRef} style={empty ? { top: `calc(50% - ${composerBoxH / 2 + Math.max(0, composerH - composerBoxH)}px)` } : undefined} className={cx('absolute inset-x-0 z-10 flex flex-col', empty ? undefined : 'bottom-0')}>
             {!atEnd && c && c.msgs.length > 0 && (
               <button type="button" onClick={() => { stick.current = true; setAtEnd(true); followBottom.call() }} className="absolute bottom-full left-1/2 z-0 mb-2 inline-flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-bor bg-surf px-3 py-1 text-xs text-tx shadow-md transition-colors hover:bg-hov focus-visible:ring-2 focus-visible:ring-ac">

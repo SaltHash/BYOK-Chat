@@ -42,8 +42,13 @@ function sendResult(res, result) {
     const next = () => {
       if (res.destroyed) return
       if (i >= result.sseChunks.length) { res.end(); return }
-      res.write(result.sseChunks[i++])
-      timer = setTimeout(next, 12)
+      const chunk = result.sseChunks[i++]
+      // A mock script paces its own reply ({\n text, delayMs }); every other
+      // route streams strings at the default cadence.
+      const entry = typeof chunk === 'string' ? { text: chunk } : chunk ?? { text: '' }
+      res.write(entry.text)
+      const wait = Number.isFinite(entry.delayMs) ? Math.max(0, Math.min(60_000, entry.delayMs)) : 12
+      timer = setTimeout(next, wait)
       timer.unref?.()
     }
     res.on('close', () => clearTimeout(timer))

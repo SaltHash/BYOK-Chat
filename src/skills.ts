@@ -1,17 +1,24 @@
 // Skills: modular, reusable instruction packs the model itself decides to use.
 //
 // A skill is { id, name, description, instructions }. The model is given a
-// catalog of enabled skills (id + name + description) in the system prompt and
+// catalog of enabled skills (id + name, description) in the system prompt and
 // loads the full instructions on demand by calling the `use_skill` tool —
-// which is a model capability, not a user-facing tool listed in Settings.
+// which is a model capability, not a user-facing tool listed in Settings. The
+// model can also write one with `create_skill`, following the shape Anthropic's
+// own skill-creation guidance asks for: a lowercase-hyphen name, a third-person
+// description that says what the skill does and when to use it, and Markdown
+// instructions holding the SKILL.md body (front matter is stored as the fields
+// above, so it is not part of the instructions).
+//
+// Instructions are stored and loaded whole: a long skill is long because its
+// author meant it, and cutting the end silently would drop the closing steps.
+//
 // Users can enable/disable each skill, edit its description and instructions,
-// add a skill of their own, install one from the online catalogue
+// add a skill of their own, install one from the online catalogues
 // (`skillCatalog.ts`), and delete any skill: custom ones leave the list and a
 // built-in keeps a deleted marker so it can be restored. There is no keyword
 // matching.
-//
-// The catalog keeps one skill per domain. Guidance that belongs inside another
-// skill lives there rather than in a near-duplicate entry.
+
 
 export type SkillDef = {
   id: string
@@ -31,8 +38,8 @@ export type SkillState = {
   name?: string
   description?: string
   instructions?: string
-  /** Where the skill came from when it was installed from the online
-   *  catalogue (`github.com/anthropics/skills/skills/webapp-testing`). */
+  /** Where the skill came from when it was installed from an online catalogue
+   *  (`github.com/anthropics/skills/skills/webapp-testing`). */
   source?: string
 }
 
@@ -40,11 +47,12 @@ export type ResolvedSkill = SkillDef
 
 export const SKILL_TOOL_NAME = 'use_skill'
 
-/** Longest instruction body one skill may hold. It is only ever put in front of
- *  the model when that skill is loaded, so this caps a single tool result rather
- *  than the prompt: roughly 4k tokens, which keeps one skill from crowding out
- *  the conversation it is meant to guide. */
-export const SKILL_INSTRUCTIONS_MAX = 16000
+/** The capability that lets the model save a new skill. Its parameter shape,
+ *  and the guidance in the tool description, follow Anthropic's skill-creation
+ *  skill: name, a description that carries the trigger, and the SKILL.md body. */
+export const SKILL_CREATE_TOOL_NAME = 'create_skill'
+
+
 
 /** The id a name turns into: lowercase, hyphens for anything else. Also used by
  *  the catalogue, so a folder named `webapp-testing` and a typed name
@@ -59,64 +67,6 @@ export const slugifySkillId = (raw: string): string => String(raw || '')
   .replace(/-+$/, '')
 
 export const BUILTIN_SKILLS: SkillDef[] = [
-  {
-    id: 'software-engineering',
-    name: 'Software engineering',
-    description: 'Use when implementing, changing, or refactoring code in an existing project.',
-    instructions: [
-      'You are following the software-engineering skill. Apply it to this request.',
-      'Before changing anything, understand the request, the existing code, and the project conventions; inspect the relevant files first.',
-      'Preserve working behavior unless asked to change it, and make the smallest complete implementation that satisfies the request.',
-      'Follow the project\'s existing architecture, naming, and patterns instead of introducing new ones.',
-      'Prefer small, focused files with one clear responsibility over a monolith — no single HTML file with embedded CSS and JS, no giant catch-all module — unless the user explicitly asks for a single file; link or import between the files and list each file\'s role when delivering multi-file output.',
-      'Handle errors and edge cases, keep types accurate, and avoid speculative abstractions.',
-      'Make targeted edits. When the workspace tool is available, inspect first (list for the layout, search to find the code, read for the exact lines or a line range), then use patch with only the changed lines and a little surrounding context; diff shows what changed. Send a whole file only when creating it or when a rewrite is genuinely smaller than the diff. The workspace already displays the files, so do not paste a whole file into the chat reply unless the user asks to see it; summarize the change instead.',
-      'Explain important tradeoffs briefly, and report what changed plus what remains uncertain.',
-      'End with a file summary under three headings — Changed, Added, Removed — listing every file in each group. If a group is empty, state it explicitly (e.g. "No files have been removed.").',
-    ].join('\n'),
-    builtin: true,
-  },
-  {
-    id: 'debugging',
-    name: 'Debugging',
-    description: 'Use when diagnosing bugs, errors, crashes, test failures, or unexpected behavior.',
-    instructions: [
-      'You are following the debugging skill. Apply it to this request.',
-      'Reproduce the problem first: identify exact steps, inputs, and the expected versus actual behavior.',
-      'Isolate the cause by narrowing scope (recent changes, minimal case, bisection) before proposing a fix.',
-      'State your leading hypothesis and how you verified or ruled it out; do not guess silently.',
-      'Fix the root cause rather than masking symptoms, and check for the same mistake in neighboring code.',
-      'Suggest a regression check that would catch this bug if it returns.',
-    ].join('\n'),
-    builtin: true,
-  },
-  {
-    id: 'testing',
-    name: 'Testing',
-    description: 'Use when adding or running tests, checking coverage, or verifying a code change.',
-    instructions: [
-      'You are following the testing skill. Apply it to this request.',
-      'Verify changes with the project\'s existing tests, type checks, linting, and build before reporting success.',
-      'When adding tests, cover the happy path plus edge cases and failure modes; prefer deterministic tests over flaky ones.',
-      'Keep tests focused and independent; mock only at system boundaries and state what is mocked.',
-      'Run the narrowest relevant test command first, then the broader suite when it matters.',
-      'Report test results plainly, including anything not covered and why.',
-    ].join('\n'),
-    builtin: true,
-  },
-  {
-    id: 'code-review',
-    name: 'Code review',
-    description: 'Use when reviewing code for bugs, edge cases, clarity, security, or maintainability.',
-    instructions: [
-      'You are following the code-review skill. Apply it to this request.',
-      'Review for bugs, edge cases, unclear naming, and security or performance pitfalls first; style last.',
-      'List findings by severity with file and line references, and distinguish blocking issues from suggestions.',
-      'Acknowledge what is done well when it is genuinely good; do not pad with praise.',
-      'Propose concrete fixes rather than vague criticism, and keep the smallest diff that resolves each issue.',
-    ].join('\n'),
-    builtin: true,
-  },
   {
     id: 'writing',
     name: 'Creative writing',
@@ -233,10 +183,15 @@ Return the prompt as a clean, copyable block — not wrapped in commentary. Afte
 ]
 
 /** Skills this build retired. Stored state for them is dropped instead of being
- *  reinterpreted as a custom skill: frontend-design and prompt-architect were
- *  removed outright, and modular-code's guidance now lives in
- *  software-engineering. */
-export const RETIRED_SKILL_IDS = ['frontend-design', 'prompt-architect', 'modular-code']
+ *  reinterpreted as a custom skill. The general-purpose ones (software
+ *  engineering, debugging, testing, code review) went with the rest of the old
+ *  catalog: their guidance is ordinary good practice, and the online catalogues
+ *  carry deeper versions of the same craft. Only prompt writing and creative
+ *  writing ship built in, where a bundled instruction set earns its place. */
+export const RETIRED_SKILL_IDS = [
+  'software-engineering', 'debugging', 'testing', 'code-review',
+  'frontend-design', 'prompt-architect', 'modular-code',
+]
 
 export const DEFAULT_SKILL_STATE: SkillState[] = BUILTIN_SKILLS.map((s) => ({ id: s.id, enabled: true }))
 
@@ -264,7 +219,7 @@ export function normSkills(raw: unknown): { skills: SkillState[]; warnings: stri
       ...(e.deleted === true ? { deleted: true } : {}),
       ...((typeof e.name === 'string' && e.name.trim()) ? { name: e.name.trim().slice(0, 80) } : {}),
       ...((typeof e.description === 'string') ? { description: e.description.slice(0, 500) } : {}),
-      ...((typeof e.instructions === 'string') ? { instructions: e.instructions.slice(0, SKILL_INSTRUCTIONS_MAX) } : {}),
+      ...((typeof e.instructions === 'string') ? { instructions: e.instructions } : {}),
       ...((typeof e.source === 'string' && e.source.trim()) ? { source: e.source.trim().slice(0, 200) } : {}),
     })
   }
@@ -320,7 +275,7 @@ export function composeSystemPrompt(base: string, skills: ResolvedSkill[]): stri
   const trimmed = String(base || '').trim()
   if (!skills.length) return trimmed
   const list = skills.map((s) => `- ${s.id}: ${s.description || s.name}`).join('\n')
-  const section = `# Available skills\nYou decide which skills to use. Each skill below lists when it applies. When a skill applies to the current request, call the \`${SKILL_TOOL_NAME}\` tool with its id to load the full instructions, then follow them. Load every skill that applies before answering; skip skills that do not apply. Skill guidance specializes the general behavior; it does not override user instructions.\n\n${list}`
+  const section = `# Available skills\nYou decide which skills to use. Each skill below lists when it applies. When a skill applies to the current request, call the \`${SKILL_TOOL_NAME}\` tool with its id to load the full instructions, then follow them. Load every skill that applies before answering; skip skills that do not apply. Skill guidance specializes the general behavior; it does not override user instructions.\n\nWhen the user asks you to save a way of working as a skill, to turn this conversation into a skill, or to write a skill for them, call \`${SKILL_CREATE_TOOL_NAME}\` instead of writing the skill text into the reply. Give it a name, one third-person description that says what it does and when to use it, and the instructions as the skill's Markdown body.\n\n${list}`
   return `${trimmed}${trimmed ? '\n\n' : ''}${section}`
 }
 
@@ -332,9 +287,10 @@ export function validateCustomSkill(input: { id?: string; name?: string; descrip
   if (!id) throw new Error('Give the skill a name using letters, numbers, or hyphens.')
   if (RETIRED_SKILL_IDS.includes(id)) throw new Error(`"${id}" was a built-in skill this version retired, and stored skills with that id are dropped on load. Use another name.`)
   if (BUILTIN_SKILLS.some((d) => d.id === id)) throw new Error(`"${id}" is a built-in skill. Edit it instead of adding a new one.`)
+  // Kept whole, however long: a skill is only loaded when it is chosen, and a
+  // cut-off ending is worse than a large one.
   const instructions = String(input.instructions || '').trim()
   if (!instructions) throw new Error('A skill needs instructions to apply.')
-  if (instructions.length > SKILL_INSTRUCTIONS_MAX) throw new Error(`Skill instructions are too long (${SKILL_INSTRUCTIONS_MAX.toLocaleString()} character limit).`)
   const name = String(input.name || '').trim().slice(0, 80) || id
   const description = String(input.description || '').trim().slice(0, 500)
   if (!description) throw new Error('A skill needs a short description so the model knows when to use it.')

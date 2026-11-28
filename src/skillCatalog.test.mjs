@@ -6,7 +6,6 @@ const {
   listingsFromIndex, applyDoc, uniqueSkillId, searchListings, skillFromListing, loadSkillCatalog,
   clearSkillCatalogCache, installListing,
 } = await import('./skillCatalog.ts')
-const { SKILL_INSTRUCTIONS_MAX } = await import('./skills.ts')
 
 const source = SKILL_SOURCES[0]
 
@@ -72,17 +71,17 @@ test('listings carry a proposed id, a doc url and where they came from', () => {
   assert.equal(listings[0].instructions, '')
 })
 
-test('reading a document fills the listing and marks a body that had to be cut', () => {
+test('reading a document fills the listing and keeps a long body whole', () => {
   const [listing] = listingsFromIndex(index(marketplace), source)
   const filled = applyDoc(listing, doc('Webapp testing', 'Use when driving a real browser.', 'Step one.'))
   assert.equal(filled.name, 'Webapp testing')
   assert.equal(filled.description, 'Use when driving a real browser.')
   assert.equal(filled.instructions, 'Step one.')
-  assert.equal(filled.truncated, false)
 
-  const long = applyDoc(listing, `---\nname: Long\n---\n${'x'.repeat(SKILL_INSTRUCTIONS_MAX + 10)}`)
-  assert.equal(long.instructions.length, SKILL_INSTRUCTIONS_MAX)
-  assert.equal(long.truncated, true)
+  // Nothing is cut: a skill that ends with its closing steps still has them.
+  const body = `${'x'.repeat(200_000)}\n\nFinish by checking the diff.`
+  const long = applyDoc(listing, `---\nname: Long\n---\n${body}`)
+  assert.equal(long.instructions, body)
 })
 
 test('a free id is picked, skipping taken, retired and built-in names', () => {
@@ -120,6 +119,38 @@ test('search matches words across name, id, description and collection', () => {
   assert.deepEqual(searchListings(listings, 'forms pdf').map((l) => l.id), ['pdf'])
   assert.deepEqual(searchListings(listings, 'example').map((l) => l.id), ['webapp-testing', 'frontend-design'])
   assert.deepEqual(searchListings(listings, 'nothing here'), [])
+})
+
+const superpowers = SKILL_SOURCES.find((s) => s.id === 'superpowers')
+const openai = SKILL_SOURCES.find((s) => s.id === 'openai')
+
+test('every catalogue source is an HTTPS index with a raw base', () => {
+  assert.ok(SKILL_SOURCES.length >= 3)
+  assert.ok(superpowers && openai)
+  for (const s of SKILL_SOURCES) {
+    assert.match(s.index, /^https:\/\//)
+    assert.match(s.files, /^https:\/\/.+\/$/)
+    assert.ok(s.label.trim() && s.origin.trim() && s.home.startsWith('https://'), `${s.id} is incomplete`)
+  }
+})
+
+test('a GitHub contents listing is read as a folder index', () => {
+  const body = [
+    { name: 'brainstorming', path: 'skills/brainstorming', type: 'dir', url: 'https://api.github.com/repos/obra/superpowers/contents/skills/brainstorming?ref=main' },
+    { name: 'systematic-debugging', path: 'skills/systematic-debugging', type: 'dir', url: 'https://api.github.com/repos/obra/superpowers/contents/skills/systematic-debugging?ref=main' },
+    { name: 'README.md', path: 'skills/README.md', type: 'file', download_url: 'https://raw.githubusercontent.com/obra/superpowers/main/skills/README.md' },
+    { name: '.system', path: 'skills/.system', type: 'dir' },
+  ]
+  const entries = parseSkillIndex(body, superpowers)
+  assert.deepEqual(entries.map((e) => e.path), ['skills/brainstorming', 'skills/systematic-debugging'])
+  // The collection names the group when the index itself does not.
+  assert.equal(entries[0].group, 'Superpowers')
+  const listings = listingsFromIndex(body, superpowers)
+  // The API endpoint in `url` is never treated as the document.
+  assert.equal(listings[0].url, 'https://raw.githubusercontent.com/obra/superpowers/main/skills/brainstorming/SKILL.md')
+  assert.equal(listings[0].instructions, '')
+  assert.equal(listings[0].origin, 'github.com/obra/superpowers/skills/brainstorming')
+  assert.equal(listings[0].group, 'Superpowers')
 })
 
 /* A two-stage fetch: the index, then one SKILL.md per folder. */

@@ -163,7 +163,7 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'prompts', anchor: 'add-prompt', title: 'Add prompt', keywords: 'add prompt new reusable' },
 
   // Skills
-  { tab: 'skills', anchor: 'skill-catalogue', title: 'Skill catalogue', keywords: 'skill catalogue marketplace browse install download online public repository search find add anthropic' },
+  { tab: 'skills', anchor: 'skill-catalogue', title: 'Skill catalogue', keywords: 'skill catalogue marketplace browse install download online public repository search find add anthropic superpowers openai source' },
   { tab: 'skills', anchor: 'add-skill', title: 'Write a skill of your own', keywords: 'add skill custom own write new name when to use instructions' },
 
   // Playlists

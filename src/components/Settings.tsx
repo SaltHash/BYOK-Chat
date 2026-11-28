@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, ChevronLeft, ChevronRight, Eye, EyeOff, Play, ShieldCheck, Shield, Download, Upload, Check, CircleCheck, CircleX, Cpu, Route, GripVertical, Server, ListMusic, ScrollText, Terminal, Wrench, Palette, FolderOpen, PanelRight, TrendingUp, Keyboard, Search, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, FlaskConical, Library, Database, Lock, LockOpen, LayoutTemplate, Share2, Plug, Image as ImageIcon, Volume2, AudioLines, Code2, Star, TriangleAlert } from 'lucide-react'
 import { discoveredModelPatch, modelListEdit, priceText, tierAllowed } from '../models'
 import { useS, useSConfig, PRE, BLANK, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLOR_KEYS, THEME_COLOR_LABELS, THEME_COLORS, defaultCustomTheme, customThemeColors, normCustomTheme, SEARCH_PROVIDERS, READER_PROVIDERS, FEATURES, LIBRARY_ITEMS, FEATURE_TABS, FEATURE_WIDGETS, DEFAULT_LIBRARY_SHOW, DEFAULT_ADVANCED, featOn, normSearch, normAdvanced, normLogDetail, normDocs, usable, modelsOf, modelNameOf, helperRef, helperPlRef, helperFlowModelsOf, isPlaylistRef, splitHelperRef, favRef, toggleFavRef, pageSummaryEffortOf, readerSummaryModelsOf, MODEL_TIERS, TOOL_ROUNDS_DEFAULT, TOOL_ROUNDS_MIN, TOOL_ROUNDS_BASE_MAX, TOOL_ROUNDS_MAX, toolRoundLimitOf, isToolRoundsUnlimited, GENERAL_PROMPT_TEXT, STARTUP_MODES, normStartup, PROMPT_RECALL_MODES, normPromptRecall, uid, REPLY_METRICS, DEFAULT_REPLY_STATS, HELPER_TASKS, HELPER_REQUIRED, helperAutoEffort, type HelperTask, type PromptRecallMode, type ReplyMetric, type ReplyModelLabel, type Kind, type FeatureId, type DocPrefs, type ModelPrice } from '../store'
-import { normSkills, resolveSkill, validateCustomSkill, enabledSkills, slugifySkillId, RETIRED_SKILL_IDS, BUILTIN_SKILLS, SKILL_TOOL_NAME, type SkillState } from '../skills'
+import { normSkills, resolveSkill, validateCustomSkill, enabledSkills, slugifySkillId, RETIRED_SKILL_IDS, BUILTIN_SKILLS, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState } from '../skills'
 import { SKILL_SOURCES, installListing, loadSkillCatalog, searchListings, type SkillListing } from '../skillCatalog'
 import { findDuplicatePairs, mergeMemory } from '../recall'
 import { TOOL_REGISTRY, can, stream } from '../engine'
@@ -1887,12 +1887,16 @@ function Tools() {
               const spec = TOOL_REGISTRY[name]
               const live = name === SKILL_TOOL_NAME
                 ? featOn(s, 'skills') && enabledSkills(normSkills(s.skills).skills).length > 0
-                : name === 'memory'
-                  ? featOn(s, 'memory') && s.memoryPrefs.enabled
-                  : !!s.tools[name]
+                : name === SKILL_CREATE_TOOL_NAME
+                  ? featOn(s, 'skills')
+                  : name === 'memory'
+                    ? featOn(s, 'memory') && s.memoryPrefs.enabled
+                    : !!s.tools[name]
               const why = name === SKILL_TOOL_NAME
                 ? (featOn(s, 'skills') ? (enabledSkills(normSkills(s.skills).skills).length ? 'Offered while enabled skills exist' : 'Idle: no enabled skills') : 'Idle: the Skills feature is off')
-                : name === 'memory'
+                : name === SKILL_CREATE_TOOL_NAME
+                  ? (featOn(s, 'skills') ? 'Offered while the Skills feature is on: the model saves skills the user asks for' : 'Idle: the Skills feature is off')
+                  : name === 'memory'
                   ? (featOn(s, 'memory') ? (s.memoryPrefs.enabled ? 'Offered while the memory tool is enabled' : 'Idle: the memory tool is disabled in Memory settings') : 'Idle: the Memory feature is off')
                   : ''
               return (
@@ -1935,7 +1939,6 @@ function CatalogRow({ listing, installed, busy, onInstall }: { listing: SkillLis
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-sm font-medium">{label}</span>
           {!!listing.group && <span className="rounded-md bg-hov px-1.5 py-0.5 text-[11px] text-mu">{listing.group}</span>}
-          {listing.truncated && <span className="rounded-md bg-hov px-1.5 py-0.5 text-[11px] text-mu" title="Installed with the end of the instructions cut off">Long · trimmed</span>}
         </div>
         <p className="mt-0.5 text-xs leading-relaxed text-mu">{blurb || 'No description in the skill file.'}</p>
       </div>
@@ -1958,8 +1961,9 @@ function SkillsTab() {
   const on = live.filter((x) => x.enabled && resolveSkill(x)).length
   const [note, setNote] = useState('')
 
-  /* ---- install from the online catalogue ---- */
-  const source = SKILL_SOURCES[0]
+  /* ---- install from the online catalogues ---- */
+  const [srcId, setSrcId] = useState(SKILL_SOURCES[0].id)
+  const source = SKILL_SOURCES.find((x) => x.id === srcId) ?? SKILL_SOURCES[0]
   const [catOpen, setCatOpen] = useState(false)
   const [cat, setCat] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; listings: SkillListing[]; message: string }>({ status: 'idle', listings: [], message: '' })
   const [query, setQuery] = useState('')
@@ -1970,9 +1974,20 @@ function SkillsTab() {
       setCat({ status: r.error ? 'error' : 'ready', listings: r.listings, message: r.error || r.warnings[0] || '' })
     })
   }
-  // Read only once the card is open: this app asks the network nothing behind
-  // the reader's back.
-  useEffect(() => { if (catOpen && cat.status === 'idle') load(false) }, [catOpen, cat.status])
+  // Read only once the card is open, and read the newly picked collection when
+  // the source changes: this app asks the network nothing behind the reader's
+  // back, and a slow reply from a source they left is dropped.
+  useEffect(() => {
+    if (!catOpen) return
+    let live = true
+    setCat((c) => ({ ...c, status: 'loading', message: '' }))
+    void loadSkillCatalog(source).then((r) => {
+      if (!live) return
+      setCat({ status: r.error ? 'error' : 'ready', listings: r.listings, message: r.error || r.warnings[0] || '' })
+    })
+    return () => { live = false }
+    // `source` follows `srcId`, so the id is the whole dependency.
+  }, [catOpen, srcId])
   const install = async (listing: SkillListing) => {
     setBusyId(listing.id)
     setNote('')
@@ -2082,6 +2097,7 @@ function SkillsTab() {
           <Anchor id="skill-catalogue">
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
+                <Sel className="w-44 shrink-0" ariaLabel="Skill catalogue source" value={srcId} set={setSrcId} opts={SKILL_SOURCES.map((x) => [x.id, x.label] as [string, string])} />
                 <SearchInput size="sm" className="flex-1" value={query} set={setQuery} label="Search the skill catalogue" placeholder="Search skills" clear />
                 <Btn sm icon={RotateCcw} title="Reload the catalogue" aria-label="Reload the catalogue" disabled={cat.status === 'loading'} onClick={() => load(true)} />
               </div>

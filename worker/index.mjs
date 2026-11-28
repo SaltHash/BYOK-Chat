@@ -18,7 +18,9 @@ import { jsonResult } from '../server/http.mjs'
 function toResponse(result) {
   // HEAD (and any route that answers without content) must send no body at all.
   const payload = Array.isArray(result.sseChunks)
-    ? result.sseChunks.join('')
+    // The Node host honours per-chunk delays; a Worker cannot hold a request
+    // open the same way, so the same chunks are joined in order here.
+    ? result.sseChunks.map((chunk) => (typeof chunk === 'string' ? chunk : String(chunk?.text ?? ''))).join('')
     : result.body === null ? null : typeof result.body === 'string' ? result.body : JSON.stringify(result.body)
   return new Response(payload, { status: result.status, headers: result.headers })
 }

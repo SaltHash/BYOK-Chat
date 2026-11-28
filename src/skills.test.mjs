@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { BUILTIN_SKILLS, RETIRED_SKILL_IDS, DEFAULT_SKILL_STATE, normSkills, resolveSkill, enabledSkills, getSkillInstructions, composeSystemPrompt, validateCustomSkill, slugifySkillId, SKILL_INSTRUCTIONS_MAX, SKILL_TOOL_NAME } = await import('./skills.ts')
+const { BUILTIN_SKILLS, RETIRED_SKILL_IDS, DEFAULT_SKILL_STATE, normSkills, resolveSkill, enabledSkills, getSkillInstructions, composeSystemPrompt, validateCustomSkill, slugifySkillId, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME } = await import('./skills.ts')
 
-test('built-in skills cover the required domains with descriptions and instructions', () => {
+test('only prompt writing and creative writing ship built in', () => {
   const ids = BUILTIN_SKILLS.map((s) => s.id)
-  for (const id of ['software-engineering', 'debugging', 'testing', 'code-review', 'writing', 'prompt-writing']) {
+  assert.deepEqual([...ids].sort(), ['prompt-writing', 'writing'])
+  for (const id of ids) {
     assert.ok(ids.includes(id), `missing built-in skill: ${id}`)
   }
   for (const skill of BUILTIN_SKILLS) {
@@ -19,14 +20,10 @@ test('built-in skills cover the required domains with descriptions and instructi
   assert.ok(DEFAULT_SKILL_STATE.every((s) => !('auto' in s)), 'no auto/always modes')
 })
 
-test('duplicate, design and prompt-architect skills are gone from the catalog', () => {
+test('the general-purpose skills are retired, not shipped', () => {
   const ids = BUILTIN_SKILLS.map((s) => s.id)
-  assert.deepEqual([...RETIRED_SKILL_IDS].sort(), ['frontend-design', 'modular-code', 'prompt-architect'])
+  assert.deepEqual([...RETIRED_SKILL_IDS].sort(), ['code-review', 'debugging', 'frontend-design', 'modular-code', 'prompt-architect', 'software-engineering', 'testing'])
   for (const id of RETIRED_SKILL_IDS) assert.ok(!ids.includes(id), `${id} must not ship as a built-in skill`)
-  // The modular-file guidance now lives in the software-engineering skill.
-  const se = BUILTIN_SKILLS.find((s) => s.id === 'software-engineering')
-  assert.match(se.instructions, /small, focused files/)
-  assert.match(se.instructions, /unless the user explicitly asks for a single file/)
 })
 
 test('prompt-writing is the single prompt-authoring skill, and writing stays creative prose', () => {
@@ -46,31 +43,33 @@ test('prompt-writing is the single prompt-authoring skill, and writing stays cre
 test('model decides: catalog lists skills, instructions load by id', () => {
   const states = normSkills(undefined).skills
   const enabled = enabledSkills(states)
-  assert.ok(enabled.length >= 4)
+  assert.equal(enabled.length, 2)
   const sys = composeSystemPrompt('Base prompt.', enabled)
   assert.match(sys, /# Available skills/)
   assert.match(sys, new RegExp(SKILL_TOOL_NAME))
   // Only the catalog (ids + descriptions) is in the prompt, not full instructions.
-  assert.ok(!sys.includes('Reproduce the problem first'), 'full instructions must not be inlined')
-  const debugging = getSkillInstructions('debugging', states)
-  assert.ok(debugging?.instructions.includes('Reproduce the problem first'))
+  assert.ok(!sys.includes('## Definition of done'), 'full instructions must not be inlined')
+  // The model is told it can save one of its own, and how.
+  assert.match(sys, new RegExp(SKILL_CREATE_TOOL_NAME))
+  const writing = getSkillInstructions('writing', states)
+  assert.ok(writing?.instructions.includes('## Choose images over abstractions'))
   assert.equal(getSkillInstructions('nope', states), null)
-  const disabled = states.map((s) => (s.id === 'debugging' ? { ...s, enabled: false } : s))
-  assert.deepEqual(enabledSkills(disabled).filter((x) => x.id === 'debugging'), [])
-  assert.equal(getSkillInstructions('debugging', disabled), null)
+  const disabled = states.map((s) => (s.id === 'writing' ? { ...s, enabled: false } : s))
+  assert.deepEqual(enabledSkills(disabled).filter((x) => x.id === 'writing'), [])
+  assert.equal(getSkillInstructions('writing', disabled), null)
 })
 
 test('built-in skills can be deleted and restored', () => {
-  const { skills } = normSkills([{ id: 'testing', deleted: true }])
-  const testing = skills.find((s) => s.id === 'testing')
-  assert.equal(testing.deleted, true)
-  assert.equal(resolveSkill(testing), null)
-  assert.equal(getSkillInstructions('testing', skills), null)
-  assert.ok(!enabledSkills(skills).some((s) => s.id === 'testing'))
-  assert.doesNotMatch(composeSystemPrompt('Base prompt.', enabledSkills(skills)), /- testing: /)
-  const restored = normSkills([{ id: 'testing', deleted: false }]).skills
-  assert.ok(enabledSkills(restored).some((s) => s.id === 'testing'))
-  assert.equal(restored.find((s) => s.id === 'testing').deleted, undefined)
+  const { skills } = normSkills([{ id: 'writing', deleted: true }])
+  const writing = skills.find((s) => s.id === 'writing')
+  assert.equal(writing.deleted, true)
+  assert.equal(resolveSkill(writing), null)
+  assert.equal(getSkillInstructions('writing', skills), null)
+  assert.ok(!enabledSkills(skills).some((s) => s.id === 'writing'))
+  assert.doesNotMatch(composeSystemPrompt('Base prompt.', enabledSkills(skills)), /- writing: /)
+  const restored = normSkills([{ id: 'writing', deleted: false }]).skills
+  assert.ok(enabledSkills(restored).some((s) => s.id === 'writing'))
+  assert.equal(restored.find((s) => s.id === 'writing').deleted, undefined)
 })
 
 test('stored state for retired skills is dropped instead of becoming a custom skill', () => {
@@ -78,6 +77,8 @@ test('stored state for retired skills is dropped instead of becoming a custom sk
     { id: 'frontend-design', enabled: true },
     { id: 'prompt-architect', enabled: true, name: 'Prompt architect', description: 'Old skill.', instructions: 'Old text.' },
     { id: 'modular-code', enabled: true },
+    { id: 'software-engineering', enabled: true },
+    { id: 'code-review', enabled: true },
   ])
   for (const id of RETIRED_SKILL_IDS) assert.ok(!skills.some((s) => s.id === id), `${id} should be dropped`)
 })
@@ -86,14 +87,13 @@ test('malformed stored skills are skipped with useful warnings', () => {
   const { skills, warnings } = normSkills([
     null,
     { id: '' },
-    { id: 'debugging', enabled: false },
-    { id: 'debugging', enabled: true },
+    { id: 'writing', enabled: false },
+    { id: 'writing', enabled: true },
     { id: 'custom', name: 'Custom', description: 'Use for custom things.', instructions: '  Do custom things.  ' },
     { id: 'broken', enabled: true, name: 'Broken', description: 'Broken skill.', instructions: '   ' },
   ])
   assert.equal(warnings.length, 3)
-  const debugging = skills.find((s) => s.id === 'debugging')
-  assert.equal(debugging.enabled, false)
+  assert.equal(skills.find((s) => s.id === 'writing').enabled, false)
   const custom = skills.find((s) => s.id === 'custom')
   assert.equal(resolveSkill(custom)?.instructions, 'Do custom things.')
   // A skill without instructions never resolves, so it is never offered.
@@ -108,13 +108,13 @@ test('prompt composition lists the catalog instead of inlining instructions', ()
   const applied = enabledSkills(states)
   const composed = composeSystemPrompt('Base prompt.', applied)
   assert.match(composed, /^Base prompt\.\n\n# Available skills\n/)
-  assert.match(composed, /- debugging: /)
-  assert.match(composed, /- testing: /)
+  assert.match(composed, /- writing: /)
+  assert.match(composed, /- prompt-writing: /)
 })
 
 test('custom skill validation rejects bad input with useful errors', () => {
   assert.throws(() => validateCustomSkill({ id: '!!!', instructions: 'x', description: 'd' }), /letters/)
-  assert.throws(() => validateCustomSkill({ id: 'testing', instructions: 'x', description: 'd' }), /built-in/)
+  assert.throws(() => validateCustomSkill({ id: 'writing', instructions: 'x', description: 'd' }), /built-in/)
   assert.throws(() => validateCustomSkill({ id: 'frontend-design', instructions: 'x', description: 'd' }), /retired/)
   assert.throws(() => validateCustomSkill({ id: 'mine', instructions: '   ', description: 'd' }), /needs instructions/)
   assert.throws(() => validateCustomSkill({ id: 'mine', instructions: 'x', description: '  ' }), /description/)
@@ -148,10 +148,11 @@ test('a skill remembers where it was installed from', () => {
   assert.equal(resolveSkill(normSkills(undefined).skills[0]).source, undefined)
 })
 
-test('instructions are capped at the shared limit on save and on load', () => {
-  assert.throws(() => validateCustomSkill({ name: 'Long', description: 'd', instructions: 'x'.repeat(SKILL_INSTRUCTIONS_MAX + 1) }), /character limit/)
-  const ok = validateCustomSkill({ name: 'Long', description: 'd', instructions: 'x'.repeat(SKILL_INSTRUCTIONS_MAX) })
-  assert.equal(ok.instructions.length, SKILL_INSTRUCTIONS_MAX)
-  const stored = normSkills([{ id: 'long', name: 'Long', description: 'd', instructions: 'y'.repeat(SKILL_INSTRUCTIONS_MAX + 500) }]).skills
-  assert.equal(stored.find((s) => s.id === 'long').instructions.length, SKILL_INSTRUCTIONS_MAX)
+test('long instructions are kept whole, on save and on load', () => {
+  const long = `# Long skill\n\n${'step '.repeat(40000)}\n\nThe closing step must survive.`
+  const saved = validateCustomSkill({ name: 'Long', description: 'd', instructions: long })
+  assert.equal(saved.instructions, long)
+  const stored = normSkills([{ id: 'long', name: 'Long', description: 'd', instructions: long }]).skills
+  assert.equal(stored.find((s) => s.id === 'long').instructions, long)
+  assert.match(getSkillInstructions('long', stored).instructions, /The closing step must survive\.$/)
 })

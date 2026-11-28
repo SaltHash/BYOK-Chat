@@ -1,8 +1,15 @@
 /* Localhost-only test model endpoint. It speaks the OpenAI streaming shape the
  * app already parses, but every token is generated here: no provider, key or
  * network call is involved. The route refuses non-loopback hosts so a deployed
- * Worker can never expose it. */
+ * Worker can never expose it.
+ *
+ * Besides the three canned models, a request can carry a script (see
+ * `mockScript.mjs`): text, reasoning, tool calls, delays, errors, usage and raw
+ * chunks, selected by assistant turn. A script knows no tool names, so the mock
+ * stays current as tools are added — it plays whatever the script describes.
+ */
 import { jsonResult, readBodyText, requestHost } from './http.mjs'
+import { MOCK_SCRIPT_HELP, assistantTurns, fillDeep, mockFill, mockScriptFromMessages, parseMockScript, stepForTurn, stripMockScript, toolResultIndex } from './mockScript.mjs'
 
 const BODY_LIMIT = 256 * 1024
 
@@ -15,6 +22,61 @@ const sse = (payload) => `data: ${typeof payload === 'string' ? payload : JSON.s
 const delta = (content) => ({ id: 'mock', object: 'chat.completion.chunk', model: 'mock', choices: [{ index: 0, delta: { content } }] })
 const usage = (tin, tout) => ({ id: 'mock', object: 'chat.completion.chunk', model: 'mock', choices: [], usage: { prompt_tokens: tin, completion_tokens: tout, total_tokens: tin + tout } })
 const finish = (reason = 'stop') => ({ id: 'mock', object: 'chat.completion.chunk', model: 'mock', choices: [{ index: 0, delta: {}, finish_reason: reason }] })
+const deltaOf = (d) => ({ id: 'mock', object: 'chat.completion.chunk', model: 'mock', choices: [{ index: 0, delta: d }] })
+
+/** One streamed entry. The Node host honours `delayMs`, which is how a script
+ *  paces a reply the way a slow provider (or a slow tool) would. */
+const paced = (payload, delayMs = 0) => (delayMs > 0 ? { text: sse(payload), delayMs } : sse(payload))
+const pieces = (text, size = 240) => String(text ?? '').match(new RegExp(`[\\s\\S]{1,${size}}`, 'g')) ?? []
+
+const SSE_HEADERS = {
+  'content-type': 'text/event-stream; charset=utf-8',
+  'cache-control': 'private, no-store',
+  'x-accel-buffering': 'no',
+}
+const LISTED_MODELS = ['mock-markdown', 'mock-tools', 'mock-deep-research', 'mock-script']
+
+/** A plain streamed-text reply, used for the mock's own explanations. */
+const textReply = (text) => ({ status: 200, headers: SSE_HEADERS, body: null, sseChunks: streamText(text) })
+
+/** The newest user message as text (a multimodal content array is flattened). */
+function lastUserText(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m?.role !== 'user') continue
+    return typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')
+  }
+  return ''
+}
+
+/** Stream one scripted step: reasoning, text, tool calls, raw chunks, then the
+ *  finish reason and usage. Placeholders are filled from the request. */
+function scriptChunks(step, ctx) {
+  const out = []
+  let first = true
+  const push = (payload, extra = 0) => {
+    const wait = first ? Math.max(step.delay, extra) : extra
+    first = false
+    out.push(paced(payload, wait))
+  }
+  for (const part of pieces(mockFill(step.reasoning, ctx))) push(deltaOf({ reasoning_content: part }), step.chunkDelay)
+  for (const part of pieces(mockFill(step.text, ctx))) push(deltaOf({ content: part }), step.chunkDelay)
+  step.tools.forEach((tool, i) => {
+    const args = fillDeep(tool.args, ctx)
+    push(deltaOf({ tool_calls: [{ index: i, id: tool.id || `call_mock_${ctx.turn + 1}_${i + 1}`, type: 'function', function: { name: tool.name, arguments: JSON.stringify(args ?? {}) } }] }), tool.delay)
+  })
+  // A raw entry is the escape hatch: an SSE string is written as-is, an object
+  // is a chunk of any shape the app may grow to understand.
+  for (const raw of step.raw) {
+    if (typeof raw === 'string' && /^data:/.test(raw)) out.push(raw)
+    else push(typeof raw === 'string' ? sse(raw) : raw)
+  }
+  out.push(sse(finish(step.finish === 'length' ? 'length' : step.tools.length ? 'tool_calls' : 'stop')))
+  const outTokens = step.usage?.out ?? Math.max(20, Math.ceil((step.text.length + step.reasoning.length) / 4))
+  out.push(sse(usage(step.usage?.in ?? ctx.tokensIn, outTokens)))
+  out.push(sse('[DONE]'))
+  return out
+}
 
 /** Turn a piece of text into a few streamed SSE chunks. */
 function streamText(text) {
@@ -135,7 +197,7 @@ export async function apiMock(req, env = process.env) {
   if (!isLoopbackHost(requestHost(req))) return jsonResult(404, { error: 'Not found' })
   const pathname = (() => { try { return new URL(req.url ?? '', 'http://localhost').pathname } catch { return '' } })()
   if (req.method === 'GET' && /\/models\/?$/.test(pathname)) {
-    return jsonResult(200, { object: 'list', data: ['mock-markdown', 'mock-tools', 'mock-deep-research'].map((id) => ({ id, object: 'model', owned_by: 'local-test-models' })) })
+    return jsonResult(200, { object: 'list', data: LISTED_MODELS.map((id) => ({ id, object: 'model', owned_by: 'local-test-models' })) })
   }
   if (req.method !== 'POST') return jsonResult(405, { error: 'Method not allowed' }, { allow: 'POST' })
   const raw = await readBodyText(req, BODY_LIMIT)
@@ -147,6 +209,35 @@ export async function apiMock(req, env = process.env) {
   const tools = Array.isArray(body?.tools) ? body.tools : []
   const system = messages.filter((m) => m?.role === 'system').map((m) => String(m.content ?? '')).join('\n\n')
   const prompt = messages.filter((m) => m?.role === 'user').map((m) => String(m.content ?? '')).join('\n\n')
+  const tokensIn = Math.max(40, Math.ceil(raw.length / 4))
+
+  /* A script replaces the canned reply. It arrives either on the request (for a
+   * test that calls the route directly) or in the newest user message — which is
+   * what makes one endpoint behave like whatever agent the prompt describes. */
+  const scriptSource = body?.mockScript ?? mockScriptFromMessages(messages)
+  if (scriptSource) {
+    const parsed = parseMockScript(scriptSource)
+    if (parsed.error) return textReply(`### Mock script error\n\n${parsed.error}\n\n${MOCK_SCRIPT_HELP}`)
+    const turn = assistantTurns(messages)
+    const step = stepForTurn(parsed.script, turn)
+    if (!step) {
+      return textReply(`### Mock script finished\n\nThis conversation is on assistant turn ${turn + 1}, and the script has ${parsed.script.steps.length} step${parsed.script.steps.length === 1 ? '' : 's'}. Send another message with a new \`\`\`mock block, or set \`"loop": true\` in the script.`)
+    }
+    if (step.error) return jsonResult(step.error.status, { error: { message: step.error.message, type: 'mock_error' } })
+    const ctx = {
+      // The script itself is plumbing: `{{user}}` is what the user actually asked.
+      user: stripMockScript(lastUserText(messages)),
+      system,
+      tools: tools.map((t) => String(t?.function?.name ?? '')).filter(Boolean),
+      turn,
+      model,
+      steps: parsed.script.steps.length,
+      tokensIn,
+      toolResult: toolResultIndex(messages),
+    }
+    return { status: 200, headers: SSE_HEADERS, body: null, sseChunks: scriptChunks(step, ctx) }
+  }
+
   let chunks
 
   if (model === 'mock-tools') {
@@ -172,14 +263,5 @@ export async function apiMock(req, env = process.env) {
     chunks = streamText(markdownReply())
   }
 
-  return {
-    status: 200,
-    headers: {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'private, no-store',
-      'x-accel-buffering': 'no',
-    },
-    body: null,
-    sseChunks: chunks,
-  }
+  return { status: 200, headers: SSE_HEADERS, body: null, sseChunks: chunks }
 }

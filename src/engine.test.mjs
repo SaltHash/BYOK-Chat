@@ -495,6 +495,18 @@ test('the workspace tool schema offers no batch argument', async () => {
   assert.match(spec.description, /one call per file/i)
 })
 
+test('the create_skill tool takes the fields a SKILL.md needs, minus the front matter', async () => {
+  const { TOOL_REGISTRY, toolsFor } = await import('./engine.ts')
+  const spec = TOOL_REGISTRY.create_skill
+  assert.deepEqual(spec.parameters.required, ['name', 'description', 'instructions'])
+  assert.equal(spec.parameters.properties.instructions.type, 'string')
+  // A hidden capability: callable by name, never a Settings → Tools row.
+  assert.deepEqual(toolsFor({ create_skill: true }, 'openai').map((x) => x.function.name), ['create_skill'])
+  // The description carries the authoring rules the model needs.
+  assert.match(spec.description, /third-person/)
+  assert.match(spec.description, /front matter/)
+})
+
 test('streaming tool deltas fire per chunk with the accumulated workspace arguments', async () => {
   const original = globalThis.fetch
   globalThis.fetch = async () => new Response([

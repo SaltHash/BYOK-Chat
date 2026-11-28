@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, parseCsvPreview, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, WORKSPACE_READ_MAX_LINES } = await import('./workspace.ts')
+const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, parseCsvPreview, fileChangeStats, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, WORKSPACE_READ_MAX_LINES } = await import('./workspace.ts')
 
 test('workspace edits require the file to have been read in the same reply', () => {
   const uid = (() => { let n = 0; return () => `id-${++n}` })()
@@ -246,6 +246,16 @@ test('changedFilesBetween classifies added, removed, modified and same', () => {
     { path: 'keep.py', status: 'same' },
     { path: 'new.py', status: 'added' },
   ])
+})
+
+test('fileChangeStats counts the lines each file gained and lost', () => {
+  const prev = [{ path: 'a.js', content: 'one\ntwo\nthree' }, { path: 'gone.md', content: 'bye' }]
+  const next = [{ path: 'a.js', content: 'one\nTWO\nthree' }, { path: 'new.css', content: 'x\ny' }]
+  const stats = fileChangeStats(prev, next)
+  assert.equal(stats['a.js'].status, 'modified')
+  assert.deepEqual([stats['a.js'].added, stats['a.js'].removed], [1, 1])
+  assert.deepEqual(stats['new.css'], { status: 'added', added: 2, removed: 0 })
+  assert.deepEqual(stats['gone.md'], { status: 'removed', added: 0, removed: 1 })
 })
 
 test('sanitizeHtmlPreview strips scripts, handlers and javascript urls', () => {

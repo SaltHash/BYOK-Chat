@@ -638,6 +638,31 @@ export const diffStat = (lines: DiffLine[]): { added: number; removed: number } 
 
 export type FileChange = { path: string; status: 'added' | 'removed' | 'modified' | 'same' }
 
+/** A file's change between two revisions, with the lines it gained and lost,
+ *  for the badges shown beside each file name. Pure. */
+export type FileChangeStat = { status: FileChange['status']; added: number; removed: number }
+
+const contentLines = (content: string) => (content ? content.split('\n').length : 0)
+
+/** Per-file line counts between two revisions' file sets. Files absent from
+ *  `next` are reported as removed so a summary can count them. Pure. */
+export function fileChangeStats(
+  prev: { path: string; content: string }[],
+  next: { path: string; content: string }[],
+): Record<string, FileChangeStat> {
+  const before = new Map(prev.map((f) => [f.path, f.content]))
+  const after = new Map(next.map((f) => [f.path, f.content]))
+  const out: Record<string, FileChangeStat> = {}
+  for (const [path, content] of after) {
+    const old = before.get(path)
+    if (old === undefined) out[path] = { status: 'added', added: contentLines(content), removed: 0 }
+    else if (old === content) out[path] = { status: 'same', added: 0, removed: 0 }
+    else out[path] = { status: 'modified', ...diffStat(diffLines(old, content)) }
+  }
+  for (const [path, content] of before) if (!after.has(path)) out[path] = { status: 'removed', added: 0, removed: contentLines(content) }
+  return out
+}
+
 /** Per-path change list between two revisions' file sets. Pure. */
 export function changedFilesBetween(prev: { path: string; content: string }[], next: { path: string; content: string }[]): FileChange[] {
   const a = new Map(prev.map((f) => [f.path, f.content]))
