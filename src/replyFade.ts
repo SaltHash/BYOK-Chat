@@ -38,6 +38,22 @@ export function segmentFade(previous: number | undefined, isLast: boolean, fadeM
   return isLast && fresh ? fadeMs : 0
 }
 
+/** Whether a piece that is being seen for the first time holds new writing.
+ *
+ *  `drawing` says the pieces were already on screen in the previous render.
+ *  When they were not, this render is the one that replaced the paced body
+ *  with pieces around a tool round, so whatever text they hold is prose that
+ *  body was already showing: fading it takes readable text back to transparent.
+ *  Once the pieces are the live body, a piece with no remembered duration is
+ *  one that has just appeared — the answer the model writes after a tool round
+ *  — and its text is new even though it already has words in it. Judging by
+ *  text alone got that wrong: a piece is only ever observed after its first
+ *  chunk has landed, so every post-tool answer was latched to no fade and
+ *  appeared at once. */
+export function pieceIsFresh(drawing: boolean, text: string): boolean {
+  return drawing ? true : !text
+}
+
 /** Duration of the single whole-body fade a just-finished reply gets, or 0 when
  *  it should not fade as a unit: it is still streaming, or its words already
  *  faded in on screen. */

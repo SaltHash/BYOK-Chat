@@ -7,7 +7,7 @@ import { focusComposer, startPointerDrag } from '../hooks'
 import { useProcessLogEpoch } from '../uiSignals'
 import { followStep, stickAfterScroll } from '../throttle'
 import { fadeCutoff, splitFadeUnits } from '../streamFade'
-import { arrivalFadeMs, fadeMsOf, segmentFade } from '../replyFade'
+import { arrivalFadeMs, fadeMsOf, pieceIsFresh, segmentFade } from '../replyFade'
 import { CI, fmtDuration } from '../meta'
 import { toolLabel } from '../toolLabels'
 import { summarizeToolCalls, splitToolTrail, type ToolKind, type TrailCall } from '../toolSummary'
@@ -863,6 +863,12 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
   const togglePayload = (k: string) => setExpanded((v) => ({ ...v, [k]: !v[k] }))
   const live = useLive((s) => s.tools[m.id])
   const liveChunks = useLive((s) => s.chunks[m.id])
+  /* The pieces around the tool rounds are derived here rather than beside the
+   * render below, so the fade decision can consult them on every render that
+   * draws them (see `segTrail`). */
+  const streamText = liveChunks?.length ? liveChunks.join('') : ''
+  const streamingSegments = liveChunks?.length ? splitToolTrail(streamText, m.toolRounds) : null
+  const streamingTrail = !!streamingSegments?.some((s) => s.calls.length)
   /* The fade setting in the units the renderer takes. A reply whose prose
    * streamed around tool calls renders its pieces directly (there is no paced
    * live body for them); without this their words appeared with no fade at
@@ -873,13 +879,22 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
    * animation that starts over takes words the reader already read back to
    * transparent. The answer is remembered so it never changes. */
   const segFades = useRef<number[]>([])
+  /* Whether the pieces were already the live body in the previous render. The
+   * render that first draws them replaces the paced body, so its text has been
+   * on screen; a piece appearing after that is the model writing again after a
+   * tool round. Set from a layout effect, so the first piece render still
+   * counts as new. */
+  const segTrail = useRef(false)
+  useLayoutEffect(() => { segTrail.current = streamingTrail }, [streamingTrail])
   const liveSegFade = (i: number, count: number, text: string) => {
-    /* A segment that already carries text the first time it is seen is prose
+    /* A piece that already carries text when the pieces first appear is prose
      * that has been on screen — the opening piece the paced body was showing,
      * or a whole reply remounted while it streamed (a chat switch) — so it must
      * not fade: taking readable text back to transparent is the flash this is
-     * meant to prevent. A segment that appears empty is new writing. */
-    const fresh = !text
+     * meant to prevent. New writing is a piece that appears later (the answer
+     * after a tool round), which already carries its first words by the time it
+     * is seen, and an empty piece, which is new by definition. */
+    const fresh = pieceIsFresh(segTrail.current, text)
     const fade = segmentFade(segFades.current[i], i === count - 1, liveFadeMs, fresh)
     segFades.current[i] = fade
     // Text sitting on screen with no fade span of its own still counts as
@@ -1109,9 +1124,6 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
           const knownCallIds = new Set((m.toolRounds ?? []).flatMap((r) => r.calls.map((c) => c.id)))
           const pendingCalls = ((live ?? []) as { id?: string; name?: string; arguments?: string; result?: string; error?: boolean }[])
             .filter((c) => !!c.name && (!c.id || !knownCallIds.has(c.id)))
-          const streamText = liveChunks?.length ? liveChunks.join('') : ''
-          const streamingSegments = liveChunks?.length ? splitToolTrail(streamText, m.toolRounds) : null
-          const streamingTrail = !!streamingSegments?.some((s) => s.calls.length)
           // The indicator describes only what is happening now: a call that is
           // still running, the file being written, or the model thinking before
           // its next token. A finished round already has its trail in the text,

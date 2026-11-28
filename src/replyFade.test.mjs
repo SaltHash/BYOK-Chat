@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { arrivalFadeMs, fadeMsOf, releaseTo, segmentFade, wordCount } = await import('./replyFade.ts')
+const { arrivalFadeMs, fadeMsOf, pieceIsFresh, releaseTo, segmentFade, wordCount } = await import('./replyFade.ts')
 
 test('the reply fade setting becomes a duration in milliseconds', () => {
   assert.equal(fadeMsOf(0.3), 300)
@@ -33,6 +33,44 @@ test('a piece that already carried text does not fade again', () => {
   // is mounted again while it streams (a chat switch): the text that piece
   // holds has been readable for a while and must not go back to transparent.
   assert.equal(segmentFade(undefined, true, 300, false), 0)
+})
+
+test('a piece that appears after the tool rounds is new writing, even with text', () => {
+  // The answer after a tool round is first observed once its opening chunk has
+  // landed, so "has text" cannot mean "was on screen": treating it that way
+  // latched it to no fade and the whole answer appeared at once.
+  assert.equal(pieceIsFresh(true, 'The answer so far'), true)
+  assert.equal(pieceIsFresh(true, ''), true)
+  // The render that replaces the paced body with pieces holds prose the reader
+  // has already seen, so it must not fade.
+  assert.equal(pieceIsFresh(false, 'Prose the paced body showed'), false)
+  assert.equal(pieceIsFresh(false, ''), true)
+  // Composed with the latch: the post-tool answer fades, the opening piece stays.
+  assert.equal(segmentFade(undefined, true, 300, pieceIsFresh(true, 'Answer')), 300)
+  assert.equal(segmentFade(undefined, true, 300, pieceIsFresh(false, 'Shown prose')), 0)
+})
+
+test('the answer written after a tool round fades like any other stream', async () => {
+  // The renderer's sequence, with the real splitter: the paced body streams the
+  // words before the call, the round commits and the body becomes pieces, then
+  // the model writes its answer. Only the answer is new writing, and it must
+  // keep a fade for as long as it streams.
+  const { splitToolTrail } = await import('./toolSummary.ts')
+  const round = { text: 'Let me check that.', calls: [{ name: 'search', result: '[Source S1] x' }] }
+
+  const opening = splitToolTrail('Let me check that.', [round])
+  assert.equal(opening.length, 1)
+  // First pieces render: its text was already on screen, so no fade.
+  const openingFade = segmentFade(undefined, true, 300, pieceIsFresh(false, opening[0].text))
+  assert.equal(openingFade, 0)
+
+  const answer = splitToolTrail('Let me check that.\n\nThe answer starts', [round])
+  assert.deepEqual(answer.map((s) => s.calls.length), [1, 0])
+  // Pieces are already drawn, so the new piece is new writing even though it
+  // already carries its opening words.
+  const firstFade = segmentFade(undefined, true, 300, pieceIsFresh(true, answer[1].text))
+  assert.equal(firstFade, 300)
+  assert.equal(segmentFade(firstFade, true, 300, pieceIsFresh(true, `${answer[1].text} and more`)), 300)
 })
 
 test('a reply that faded its words does not fade as a whole afterwards', () => {
