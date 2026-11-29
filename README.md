@@ -12,7 +12,7 @@ directly.
 
 For the feature inventory and maturity review see [FEATURE_AUDIT.md](FEATURE_AUDIT.md);
 for the roadmap see [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md); for the rules that
-bite when changing code see [agents.md](agents.md).
+bite when changing code see [AGENTS.md](AGENTS.md).
 
 ## Why this app
 

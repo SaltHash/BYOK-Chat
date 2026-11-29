@@ -54,7 +54,9 @@ export function ArenaTab() {
     const contestants = arena.contestants.map((ref) => epOf(s.eps, ref)).filter((e): e is Ep => !!e)
     if (contestants.length < 2) return setStatus('Pick at least two contestant models.')
     const prefs = normSearch(s.search)
-    ctl.current = new AbortController()
+    const ac = new AbortController()
+    ctl.current = ac
+    const stopped = () => ac.signal.aborted
     setRun(null)
     setBusy(true)
     try {
@@ -75,32 +77,39 @@ export function ArenaTab() {
       } else {
         task = generalTask(arena.history.length)
       }
+      // The page and search fetches take no signal, so a Stop pressed while the
+      // material loads is honoured here instead of asking every model anyway.
+      if (stopped()) { setStatus('Stopped.'); return }
       setStatus(`Asking ${contestants.length} model${contestants.length === 1 ? '' : 's'} the same task…`)
       const answers: ArenaAnswer[] = await Promise.all(contestants.map(async (ep, i) => {
         const label = contestantLabel(i)
         const name = `${ep.name} · ${modelNameOf(ep, ep.model)}`
         const t0 = Date.now()
         try {
-          const out = await stream(ep, task.system, [{ role: 'user', content: task.prompt }], () => {}, ctl.current ?? new AbortController(), { cap: 1600 })
+          const out = await stream(ep, task.system, [{ role: 'user', content: task.prompt }], () => {}, ac, { cap: 1600 })
           return { label, ref: helperRef(ep.id, ep.model), name, text: out.text.trim(), ms: Date.now() - t0, tokens: out.tout }
         } catch (err) {
           return { label, ref: helperRef(ep.id, ep.model), name, text: '', error: msgOf(err), ms: Date.now() - t0 }
         }
       }))
+      // Aborted contestant calls arrive as per-model errors, so a Stop must end
+      // the run here instead of judging them and saving a run of fake failures.
+      if (stopped()) { setStatus('Stopped.'); return }
       setStatus('Judging the answers…')
       let verdict
       try {
-        const out = await stream(judge, ARENA_JUDGE_SYSTEM, [{ role: 'user', content: judgeAsk(task, answers) }], () => {}, ctl.current ?? new AbortController(), { cap: 1400 })
+        const out = await stream(judge, ARENA_JUDGE_SYSTEM, [{ role: 'user', content: judgeAsk(task, answers) }], () => {}, ac, { cap: 1400 })
         verdict = parseVerdict(out.text, answers.map((a) => a.label))
       } catch (err) {
         verdict = { scores: [], ranking: [], verdict: '', error: msgOf(err) }
       }
+      if (stopped()) { setStatus('Stopped.'); return }
       const entry: ArenaRun = { id: uid(), at: Date.now(), benchmark: arena.benchmark, prompt: task.prompt.slice(0, 4000), answers, verdict }
       setRun(entry)
       set({ history: [entry, ...arena.history].slice(0, ARENA_HISTORY_MAX) })
       setStatus('')
     } catch (err) {
-      setStatus(`The run stopped: ${msgOf(err)}`)
+      setStatus(stopped() ? 'Stopped.' : `The run stopped: ${msgOf(err)}`)
     } finally {
       ctl.current = null
       setBusy(false)
