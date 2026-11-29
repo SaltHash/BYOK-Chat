@@ -1563,7 +1563,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   const workspacePrefs = useS((st) => st.workspacePrefs ?? { defaultView: 'latest', autoOpen: true, autoFollow: true })
   /* `focus` counts explicit file requests so the panel can re-apply the same
      path when the user asks for it twice. */
-  const [workspacePanel, setWorkspacePanel] = useState<{ mid: string; workspaceId: string; initialFilePath?: string; initialView?: 'code' | 'diff'; focus?: number } | null>(null)
+  const [workspacePanel, setWorkspacePanel] = useState<{ mid: string; workspaceId: string; initialFilePath?: string; initialView?: 'code' | 'diff' | 'preview'; focus?: number } | null>(null)
   const prevBusy = useRef(busy)
   /* The user closed the panel: it must stay closed while the current reply
      runs, and open again with the next one. */
@@ -1722,7 +1722,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
 
   // Stable callback identities so memoized message rows do not re-render when
   // the list re-renders for an unrelated (streamed) chunk.
-  const openWorkspace = useCallback((mid: string, wsId: string, filePath?: string, view?: 'code' | 'diff') => setWorkspacePanel((prev) => ({ mid, workspaceId: wsId, initialFilePath: filePath, initialView: view, focus: (prev?.focus ?? 0) + 1 })), [])
+  const openWorkspace = useCallback((mid: string, wsId: string, filePath?: string, view?: 'code' | 'diff' | 'preview') => setWorkspacePanel((prev) => ({ mid, workspaceId: wsId, initialFilePath: filePath, initialView: view, focus: (prev?.focus ?? 0) + 1 })), [])
   const openResearch = useCallback((mid: string) => { useS.getState().patch({ researchPanel: { mid } }) }, [])
 
   const workspaceMsg = workspacePanel ? c?.msgs.find((m) => m.id === workspacePanel.mid) : undefined  /* The panel id can be a workspace that does not exist yet (a brand new

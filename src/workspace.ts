@@ -568,6 +568,40 @@ export function activeWorkspaceId(msgs: { workspaceIds?: string[] }[]): string |
   return undefined
 }
 
+const titleWord = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b\p{L}/gu, (c) => c.toUpperCase())
+
+/**
+ * A name for a workspace the model did not name. Models routinely omit
+ * workspaceName, and every such project arrived as "Workspace", so the card
+ * and the switcher could not tell two of them apart. Fall back to what the
+ * reader already knows the project as: the template it scaffolded, the chat
+ * title, or the first file written.
+ */
+export function workspaceFallbackName(input: { template?: string; chatTitle?: string; path?: string }): string {
+  const tpl = input.template ? templateById(input.template) : null
+  if (tpl) return tpl.name.slice(0, 80)
+  const title = String(input.chatTitle ?? '').replace(/\s+/g, ' ').trim().replace(/[.!?,;:]+$/, '')
+  if (title && !/^(new chat|temporary chat|untitled chat)$/i.test(title)) return title.slice(0, 60)
+  const parts = sanitizePath(input.path ?? '').split('/').filter(Boolean)
+  const stem = parts.length > 1 ? parts[0] : (parts[0] ?? '').replace(/\.[^.]+$/, '')
+  const named = titleWord(stem)
+  return named && named !== 'Index' && named !== 'File' ? named.slice(0, 80) : 'Workspace'
+}
+
+/**
+ * Rename a workspace the model left as the generic default ("Workspace",
+ * "Workspace 2") once a real name is known: an unnamed project written before
+ * fallback naming would otherwise stay unnameable. Returns null when the name
+ * should stay as it is.
+ */
+export function improveWorkspaceName(current: string | undefined, fallback: string | undefined): string | null {
+  const cur = String(current ?? '').trim()
+  const next = String(fallback ?? '').trim()
+  if (!next || /^workspace$/i.test(next)) return null
+  if (!/^workspace( \d+)?$/i.test(cur)) return null
+  return next.slice(0, 80)
+}
+
 /**
  * Decide which workspace a workspace_upsert call targets.
  * - A known workspaceId wins.
@@ -580,20 +614,21 @@ export function activeWorkspaceId(msgs: { workspaceIds?: string[] }[]): string |
  */
 export function resolveWorkspaceTarget(
   input: WorkspaceTargetInput,
-  ctx: { workspaces: Record<string, Workspace>; activeId?: string },
+  ctx: { workspaces: Record<string, Workspace>; activeId?: string; /** Used when the model names no workspace (see workspaceFallbackName). */ fallbackName?: string },
 ): WorkspaceTarget {
   const name = String(input.workspaceName ?? '').trim().slice(0, 80)
+  const unnamed = String(ctx.fallbackName ?? '').trim().slice(0, 80) || 'Workspace'
   const active = ctx.activeId ? ctx.workspaces[ctx.activeId] : undefined
   if (input.createNew) {
     if (active && name && name.toLowerCase() === String(active.name ?? '').trim().toLowerCase()) {
       return { workspaceId: active.id, fallback: 'active' }
     }
-    return { createNew: true, workspaceName: name || 'Workspace' }
+    return { createNew: true, workspaceName: name || unnamed }
   }
   const wanted = String(input.workspaceId ?? '').trim()
   if (wanted && ctx.workspaces[wanted]) return { workspaceId: wanted }
   if (active) return { workspaceId: active.id, fallback: 'active' }
-  return { createNew: true, workspaceName: name || 'Workspace', fallback: 'new' }
+  return { createNew: true, workspaceName: name || unnamed, fallback: 'new' }
 }
 
 /* ============================================================================

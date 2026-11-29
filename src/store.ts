@@ -33,7 +33,7 @@ let workspaceWritesPending = false
 const sendPause = new Set<string>()
 import { usable, modelsOf, modelNameOf } from './models'
 import { splitEntry, playlistEntries, applyCommandTemplate, composeFullInput, planRequest } from './chatPlan'
-import { migrateLegacyCanvasGroups, applyWorkspaceCall, activeWorkspaceId, resolveWorkspaceTarget, extractWorkspaceIds, isWorkspaceReadAction, workspaceTree, WORKSPACE_RESULT_FILES, type Workspace, type WorkspaceRevision } from './workspace'
+import { migrateLegacyCanvasGroups, applyWorkspaceCall, activeWorkspaceId, resolveWorkspaceTarget, workspaceFallbackName, improveWorkspaceName, extractWorkspaceIds, isWorkspaceReadAction, workspaceTree, WORKSPACE_RESULT_FILES, type Workspace, type WorkspaceRevision } from './workspace'
 import { BLANK_DOCS, normDocs, type DocPrefs } from './docs'
 export { BLANK_DOCS, normDocs, type DocPrefs }
 import { rankMemories, mergeMemory, RouteCache, orderEndpoints, recordRoute, type RouteStat, type RoutingMode } from './recall'
@@ -2869,9 +2869,13 @@ export const useS = create<S>()(
                 // workspace falls back to the project's shared workspace when
                 // this chat has not used one yet and the project shares
                 // workspaces.
+                // The model often leaves workspaceName out. Naming it after the
+                // chat (or the template, or the first file) keeps it out of the
+                // pile of workspaces all called "Workspace".
+                const fallbackName = workspaceFallbackName({ template, chatTitle: st.chats.find((c) => c.id === id)?.title, path })
                 const target = resolveWorkspaceTarget(
                   { workspaceId, createNew, workspaceName },
-                  { workspaces: st.workspaces, activeId: activeWorkspaceForChat(st, id).id },
+                  { workspaces: st.workspaces, activeId: activeWorkspaceForChat(st, id).id, fallbackName },
                 )
                 // Inspections (and a dry-run patch, which only previews a
                 // change) never create or commit a workspace just because the
@@ -2889,8 +2893,13 @@ export const useS = create<S>()(
                 )
                 const wid = result.workspaceId
                 if (!inspection) {
+                  // A workspace still carrying the old generic name takes the
+                  // real one as soon as this chat can supply it.
+                  const stored = workspaces[wid]
+                  const renamed = stored ? improveWorkspaceName(stored.name, fallbackName) : null
+                  const commit = renamed ? { ...stored, name: renamed } : stored
                   set((s) => ({
-                    workspaces: { ...s.workspaces, [wid]: workspaces[wid] },
+                    workspaces: { ...s.workspaces, [wid]: commit },
                     selectedRevision: { ...s.selectedRevision, [wid]: selectedRevisionId },
                   }))
                   // Record the workspace on the message straight away: the side

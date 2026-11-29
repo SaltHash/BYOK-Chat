@@ -938,7 +938,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             )
           }}>{(close) => <ModelMenu close={close} cfg={cfg} />}</Pop>
           {featOn(s, 'prompts') && <Pop up trigger={(o) => (
-            <button className={chip} title={normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length ? `${normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length} qualities on` : undefined}><ScrollText size={16} /><span className="max-w-20 truncate sm:max-w-32">{pr ? pr.name : 'No prompt'}</span>{(() => { const n = normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length; return n ? <span className="inline-flex items-center gap-0.5 text-xs text-mu"><Star size={11} />{n}</span> : null })()}<ChevronRight size={14} className={cx('transition-transform', o && 'rotate-90')} /></button>
+            <button className={chip} title={normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length ? `${normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length} qualities on` : undefined}><ScrollText size={16} /><span className="max-w-20 truncate sm:max-w-32">{pr ? pr.name : 'No prompt'}</span><ChevronRight size={14} className={cx('transition-transform', o && 'rotate-90')} /></button>
           )}>
             {(close) => {
               const g = s.globalPrompt ?? { on: false, text: '', qualities: [] }

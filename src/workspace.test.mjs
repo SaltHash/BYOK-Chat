@@ -713,6 +713,38 @@ test('resolveWorkspaceTarget keeps the files in the workspace the user is lookin
   assert.deepEqual(resolveWorkspaceTarget({ createNew: true, workspaceName: 'habit tracker' }, { workspaces, activeId: 'ws1' }), { workspaceId: 'ws1', fallback: 'active' })
 })
 
+test('an unnamed workspace takes the chat title instead of the word Workspace', async () => {
+  const { resolveWorkspaceTarget, workspaceFallbackName } = await import('./workspace.ts')
+  // The reader's own words, minus a trailing full stop.
+  assert.equal(workspaceFallbackName({ chatTitle: 'Habit tracker for the team.' }), 'Habit tracker for the team')
+  // A scaffolded template names the project better than the chat does.
+  assert.equal(workspaceFallbackName({ template: 'static-site', chatTitle: 'Anything' }), 'Static site')
+  // Placeholder titles are not names; the first folder or file is.
+  assert.equal(workspaceFallbackName({ path: 'src/App.tsx', chatTitle: 'New chat' }), 'Src')
+  assert.equal(workspaceFallbackName({ path: 'budget_app.py', chatTitle: 'Temporary chat' }), 'Budget App')
+  assert.equal(workspaceFallbackName({ path: 'index.html', chatTitle: 'New chat' }), 'Workspace')
+  // The resolved target carries the name, and the model's own name still wins.
+  assert.deepEqual(
+    resolveWorkspaceTarget({ createNew: true }, { workspaces: {}, fallbackName: 'Budget app' }),
+    { createNew: true, workspaceName: 'Budget app' },
+  )
+  assert.deepEqual(
+    resolveWorkspaceTarget({ createNew: true, workspaceName: 'Mine' }, { workspaces: {}, fallbackName: 'Budget app' }),
+    { createNew: true, workspaceName: 'Mine' },
+  )
+})
+
+test('a workspace stuck on the generic name is renamed once a real one exists', async () => {
+  const { improveWorkspaceName } = await import('./workspace.ts')
+  assert.equal(improveWorkspaceName('Workspace', 'Habit tracker'), 'Habit tracker')
+  assert.equal(improveWorkspaceName('Workspace 2', 'Habit tracker'), 'Habit tracker')
+  // A name the model or the reader chose is never overwritten.
+  assert.equal(improveWorkspaceName('Habit Tracker', 'Other project'), null)
+  // Nothing better to offer: leave it alone.
+  assert.equal(improveWorkspaceName('Workspace', 'Workspace'), null)
+  assert.equal(improveWorkspaceName('Workspace', ''), null)
+})
+
 /* ---- Inspection actions: ranged reads, grep, tree, diff, move ---------- */
 
 test('grouping ignores inspections and treats move as a write', () => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Copy, ChevronRight, ChevronDown, ChevronUp, Download, ExternalLink, Maximize2, Minimize2, FileCode, FileJson, FileText, FileType, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, PenTool, LayoutTemplate, Sparkles, File, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, type LucideIcon } from 'lucide-react'
+import { Check, Copy, ChevronRight, ChevronDown, ChevronUp, Download, ExternalLink, Eye, Maximize2, Minimize2, FileCode, FileJson, FileText, FileType, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, PenTool, LayoutTemplate, Sparkles, File, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, type LucideIcon } from 'lucide-react'
 import { strToU8, zipSync } from 'fflate'
 import { useS, uid, type Msg } from '../store'
 import { clampWorkspaceSplit } from '../layout'
@@ -360,7 +360,7 @@ const CARD_ROW_REM = 1.75
  * must. */
 export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen, onSelectRevision, workspaces, onPickWorkspace }: {
   msg: Msg; live?: ToolCall[]; workspace: Workspace; selectedRevisionId: string | null;
-  onOpen?: (filePath?: string, view?: 'code' | 'diff') => void; onSelectRevision?: (revId: string) => void;
+  onOpen?: (filePath?: string, view?: 'code' | 'diff' | 'preview') => void; onSelectRevision?: (revId: string) => void;
   /* Every workspace this chat uses, when there is more than one: the header
      then lets the reader switch instead of showing one name. */
   workspaces?: Workspace[]; onPickWorkspace?: (id: string) => void
@@ -395,6 +395,15 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
   // Build nested folder tree for expandable folders
   const folderTree = useMemo(() => buildFolderTree(files), [files])
   const incompleteFiles = files.filter((f) => f.truncated === true || isTruncatedContent(f.content))
+  /* What "Preview" opens: the page a static project is built around when there
+     is one, else the newest file with any preview at all, else the newest
+     file (the panel falls back to its code view for those). */
+  const previewPath = useMemo(() => {
+    const html = files.find((f) => previewKindFor(f.path, f.language) === 'html')
+    const any = [...files].reverse().find((f) => previewKindFor(f.path, f.language) !== 'code')
+    return (html ?? any ?? files[files.length - 1])?.path
+  }, [files])
+  const download = () => downloadAllFiles(files.map((f) => ({ path: f.path, versions: [{ action: 'create' as const, content: f.content }] })), {}, workspace.name)
 
   // Auto-expand only folders leading to the writing file; merge like the
   // panel so a null writingPath does not collapse what the user expanded.
@@ -461,7 +470,6 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
             <Btn v="soft" compact icon={prevRev ? DiffIcon : FileCode} onClick={() => onOpen?.(undefined, prevRev ? 'diff' : 'code')}>
               {prevRev ? 'Open diff' : 'Open files'}
             </Btn>
-            <Btn sm icon={Download} title="Download project" onClick={() => downloadAllFiles(files.map((f) => ({ path: f.path, versions: [{ action: 'create' as const, content: f.content }] })), {}, workspace.name)} />
             <Btn sm icon={open ? ChevronUp : ChevronDown} title={open ? 'Collapse workspace card' : 'Expand workspace card'} onClick={() => setOpen(!open)} />
           </span>
         </div>
@@ -488,6 +496,12 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
                 onSelect={selectFile}
                 variant="tile"
               />
+            </div>
+            {/* The card's own actions live in a bar of their own, so the
+                header stays a summary and the row never moves with the files. */}
+            <div className="flex shrink-0 items-center gap-1.5 border-t border-bor px-2 py-1.5">
+              <Btn v="soft" compact icon={Eye} disabled={!previewPath} title="Open this project's page in a preview" onClick={() => previewPath && onOpen?.(previewPath, 'preview')}>Preview</Btn>
+              <Btn v="soft" compact icon={Download} className="ml-auto" title="Download project" onClick={download}>Download</Btn>
             </div>
           </>
         )}
@@ -524,7 +538,7 @@ function WorkspaceRevisionPicker({ workspace, selectedId, onSelect, className }:
 /* Full file viewer rendered in the resizable splitscreen on the right. */
 export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSelectedRevisionId, onClose, initialFilePath, initialView, focus = 0, sharedOf }: {
   msg: Msg; live?: ToolCall[]; workspace: Workspace; selectedRevisionId: string | null;
-  setSelectedRevisionId: (id: string) => void; onClose: () => void; initialFilePath?: string; initialView?: 'code' | 'diff'; focus?: number; sharedOf?: string
+  setSelectedRevisionId: (id: string) => void; onClose: () => void; initialFilePath?: string; initialView?: 'code' | 'diff' | 'preview'; focus?: number; sharedOf?: string
 }) {
   const send = useS((s) => s.send)
   const busy = useS((s) => s.busyChats?.[s.chat] === true)
