@@ -874,6 +874,10 @@ test('a literal search that looks like a pattern says regex mode exists', () => 
   assert.equal(searchWorkspaceFiles(files, 'player.x += lvl.vx').hint, undefined)
   assert.equal(searchWorkspaceFiles(files, 'arr[0]').hint, undefined)
   assert.equal(searchWorkspaceFiles(files, 'function foo(').hint, undefined)
+  // A filter that matched no files searched no text, so regex mode cannot help.
+  const none = searchWorkspaceFiles(files, 'const .* = 2', { path: 'docs' })
+  assert.equal(none.filesSearched, 0)
+  assert.equal(none.hint, undefined)
 })
 
 test('a search cut off by its time limit does not claim there are no matches', () => {

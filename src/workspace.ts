@@ -914,9 +914,10 @@ export function searchWorkspaceFiles(
   // literally finds nothing and reads as "the text is not there". Name the
   // switch that would read it as a pattern instead of leaving the model to
   // guess, which is what made a whole run search the same file blindly.
-  // A search that stopped at its time limit read only part of the workspace,
-  // so "no matches" there would be a claim the search cannot make.
-  const hint = !opts.regex && !timedOut && totalMatches === 0 && PATTERN_MARKER.test(needle)
+  // A search that stopped at its time limit, or whose path/glob filter matched
+  // no files at all, read none of the text it would search, so "no matches"
+  // there would be a claim it cannot make.
+  const hint = !opts.regex && !timedOut && included.length > 0 && totalMatches === 0 && PATTERN_MARKER.test(needle)
     ? 'No literal matches. Pass regex:true to read the query as a regular expression (for example ^, $, \\d, or .*).'
     : undefined
   return {
