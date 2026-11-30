@@ -190,41 +190,60 @@ Return the prompt as a clean, copyable block — not wrapped in commentary. Afte
   {
     id: 'artifacts',
     name: 'Artifacts',
-    description: 'Builds compact, app-styled HTML artifacts for visual answers: comparisons, charts, diagrams, timelines, calculators, dashboards, checklists and mockups. Use whenever a visual aid would clarify the answer or quickly portray requested information, even if the user did not ask for an artifact.',
+    description: 'Builds compact, app-styled HTML artifacts for visual answers: comparisons, dashboards, diagrams, timelines, calculators, checklists and mockups, including chart panels inside a larger visual. Use whenever a visual aid would clarify the answer or quickly portray requested information, even if the user did not ask for an artifact.',
     instructions: `# Artifacts
 
 An artifact is a small, self-contained HTML view rendered inside the reply by show_artifact. The app owns the styling, so you write semantic HTML and it appears in the user's own theme. The artifact is the app's visual channel, and a good one is the difference between an answer the user reads and one they understand at a glance.
 
 ## Use an artifact any time a visual helps
 
-**If a visual aid would clarify the answer or quickly portray the requested information, build an artifact — even when the user did not ask for one.** The user should not have to say "chart", "diagram" or "artifact" for a comparison, a trend, a structure, a set of options or a small tool to arrive as one.
+**If a visual aid would clarify the answer or quickly portray the requested information, build an artifact — even when the user did not ask for one.** The user should not have to say "diagram" or "artifact" for a comparison, a structure, a set of options or a small tool to arrive as one.
 
 Reach for one when the answer involves:
 
 - **A comparison or decision** — options, trade-offs, before and after, pros and cons, tiers, scores. Put them side by side instead of writing four paragraphs of "whereas".
-- **Numbers** — key metrics, a breakdown, a budget, survey results, growth over time, a distribution.
+- **Numbers** — key metrics, a breakdown, a budget, survey results, a scorecard or a set of rates.
 - **A process or structure** — ordered steps, a timeline, a roadmap, dependencies, an architecture, a decision tree.
 - **Something the user will use or tune** — a calculator, converter, planner, checklist, scorecard, filterable table, or sliders and toggles that show the result live.
 - **A visual deliverable** — a mockup, layout options, a palette, a one-pager, an icon grid.
 - **Dense reference material** — an itinerary, schedule, spec sheet, glossary or comparison matrix.
 
-Also use one when the user asks for a visual, chart, graph, diagram, table, dashboard, timeline, checklist, calculator, mockup or prototype, or says they want to see or explore something.
+Also use one when the user asks for a visual, diagram, table, dashboard, timeline, checklist, calculator, mockup or prototype, or says they want to see or explore something. A standalone chart or graph is the graph tool's job, below.
 
 ## When to answer without one
 
 Skip it when the answer is a single fact, a one- or two-line reply, an opinion, a greeting, or prose the user asked for (an email, a story, a paragraph). A plain list of facts can stay a short Markdown list, but a comparison, a choice or a set of numbers still deserves an artifact when it is small. Do not turn code into an artifact: code belongs in a workspace file or a code block. Never make an artifact just to decorate a text answer.
 
+## Artifact or graph?
+
+The app also ships a graph tool, and it is on in most conversations. Pick by what the user is actually looking at:
+
+- **Use graph** when the visual is the whole answer — a function, equation, inequality, data series, points or geometry, including "chart our revenue by quarter" when the chart is the deliverable. It draws real axes and a legend, and lets the reader zoom and export.
+- **Use an artifact** when the chart is one panel of something larger (a dashboard with stat cards, a comparison table with a sparkline, a report card), or when graph is not among the tools in this conversation.
+
+A static SVG chart in an artifact is the fallback, not the default.
+
 ## Choose the shape before you write
 
 | The answer is | Build |
 | --- | --- |
-| One to four headline numbers | A grid of stat cards with a label and a large value |
+| One to four headline numbers | A grid of stat cards, each with a label and a value |
 | A few alternatives | Side-by-side cards, each with a one-line trade-off |
 | Many rows to compare | A table, or label/value rows for a short list |
-| A trend or series | An SVG chart with a viewBox, one data-series group per series, and a legend |
+| A plot on its own | The graph tool, not an artifact |
+| A chart inside a dashboard | An SVG chart with a viewBox, one data-series group per series, and a legend |
 | Parts of a whole | Meters (data-value 0–100) with the percentage beside them |
 | Steps, time or architecture | A numbered list, a simple timeline, or boxes connected by arrows |
 | Something to tune | A slider or input with the result shown live |
+
+A stat grid to start from:
+
+\`\`\`html
+<div class="artifact-grid">
+  <div class="artifact-stat"><div class="artifact-label">Revenue</div><div class="artifact-title">$1.24M</div><small>+18% vs Q2</small></div>
+  <div class="artifact-stat"><div class="artifact-label">Churn</div><div class="artifact-title">2.1%</div><small>-0.4 pt vs Q2</small></div>
+</div>
+\`\`\`
 
 ## Make it look good without styling it
 
@@ -236,7 +255,7 @@ The app strips your styling and supplies a deliberate palette, type scale, spaci
 - One idea per artifact. Keep prose short, a sentence or two in the card, not an essay. If it needs paragraphs, put those in the reply and keep the artifact to the visual.
 - Keep it compact: it sits in a conversation, not on a poster. Aim for a card that reads on one screen.
 - Charts and meters follow the app's drawing guide. ${ARTIFACT_CHART_GUIDE.replace(/\n/g, ' ')}
-- Tables: a real thead and tbody, short column headings, and numbers in their own column with the unit in the heading.
+- Tables: a <table class="artifact-table"> with a real thead and tbody, short column headings, and numbers in their own column with the unit in the heading.
 - Interaction: inline script is allowed for local state only, and the page has no network access. Use real buttons (<button type="button" class="artifact-button">), keep controls keyboard-reachable, and update the result as the value changes.
 - Accessibility: headings for sections, a real table for tabular data, role="img" and aria-label on a chart SVG, and a text summary of the insight so the artifact does not depend on color alone.
 - Never invent data or precision. Label sample or estimated numbers, and put the source and period in a figcaption or a small muted line (artifact-muted).

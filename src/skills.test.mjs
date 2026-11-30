@@ -135,6 +135,14 @@ test('the artifacts skill ships on and teaches when and how to use artifacts', (
   assert.match(skill.instructions, /data-series/)
   assert.match(skill.instructions, /data-value/)
   assert.match(skill.instructions, /artifact-chart/)
+  // A standalone plot belongs to the graph tool, so the skill routes to it
+  // instead of teaching a competing chart default.
+  assert.match(skill.instructions, /## Artifact or graph\?/)
+  assert.match(skill.instructions, /Use graph\*\* when the visual is the whole answer/)
+  assert.match(skill.instructions, /fallback, not the default/)
+  assert.doesNotMatch(skill.description, /\bcharts\b/i)
+  // The table instruction names the class that actually styles a table.
+  assert.match(skill.instructions, /<table class="artifact-table">/)
   // It still answers when the artifact tool is switched off.
   assert.match(skill.instructions, /not among the tools/)
   assert.match(skill.instructions, /closest Markdown version/)
