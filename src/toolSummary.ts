@@ -26,13 +26,17 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 const baseName = (path: string) => path.replace(/\\/g, '/').split('/').filter(Boolean).pop() || path
 
-/** Files named in a write/delete call, without duplicates. */
+/** Files named in a write/delete call, without duplicates. A refused or failed
+ *  call changed nothing, and a dry-run patch only previewed a change, so
+ *  neither may read as a write in the collapsed line. */
 const pathsOf = (calls: TrailCall[], actions: string[]) => {
   const seen = new Set<string>()
   for (const call of calls) {
+    if (call.error) continue
     const a = argsOf(call.arguments)
     const action = str(a.action) || 'create'
     if (!actions.includes(action)) continue
+    if (action === 'patch' && a.dryRun === true) continue
     const path = str(a.path)
     if (path) seen.add(path)
   }
@@ -58,11 +62,11 @@ export function summarizeToolCalls(calls: TrailCall[], opts: { /** Sites one sea
     return Math.max(1, Math.round(Number(raw) || 1))
   }
 
-  const searches = list.filter((c) => c.name === 'search')
+  // A failed search fetched nothing, so it is not a website searched.
+  const searches = list.filter((c) => c.name === 'search' && !c.error)
   if (searches.length) {
     let sources = 0
     for (const c of searches) {
-      if (c.error) continue
       const found = (c.result ?? '').match(/\[Source [^\]]+\]/g)?.length ?? 0
       sources += found || (c.result ? 0 : sitesOf(c))
     }
@@ -70,7 +74,7 @@ export function summarizeToolCalls(calls: TrailCall[], opts: { /** Sites one sea
     clauses.push({ kind: 'search', count: n, text: `searched ${plural(n, 'website')}` })
   }
 
-  const pages = list.filter((c) => c.name === 'fetch_page')
+  const pages = list.filter((c) => c.name === 'fetch_page' && !c.error)
   if (pages.length) clauses.push({ kind: 'page', count: pages.length, text: `read ${plural(pages.length, 'page')}` })
 
   const writes = pathsOf(list.filter((c) => c.name === 'workspace_upsert'), ['create', 'update', 'patch', 'continue', 'move', 'rename'])
@@ -79,7 +83,10 @@ export function summarizeToolCalls(calls: TrailCall[], opts: { /** Sites one sea
   const deletes = pathsOf(list.filter((c) => c.name === 'workspace_upsert'), ['delete'])
   if (deletes.length) clauses.push({ kind: 'delete', count: deletes.length, text: fileList(deletes, 'deleted') })
 
-  const reads = list.filter((c) => c.name === 'workspace_upsert' && (str(argsOf(c.arguments).action) || 'create') === 'read')
+  // Reads are pages of one file, not one file each: five windows of
+  // index.html read as "read 1 workspace file", the way writes already name
+  // distinct paths instead of counting calls.
+  const reads = pathsOf(list.filter((c) => c.name === 'workspace_upsert' && (str(argsOf(c.arguments).action) || 'create') === 'read'), ['read'])
   if (reads.length) clauses.push({ kind: 'read', count: reads.length, text: `read ${plural(reads.length, 'workspace file')}` })
 
   const other = list.filter((c) => !['search', 'fetch_page', 'workspace_upsert'].includes(c.name))

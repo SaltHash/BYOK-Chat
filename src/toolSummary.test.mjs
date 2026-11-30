@@ -41,6 +41,30 @@ test('reads and deletes stay distinct from writes', () => {
   assert.equal(out.title, 'Deleted old.txt, read 1 workspace file')
 })
 
+test('refused, failed and dry-run file calls never read as writes', () => {
+  const refused = { ...write('index.html', 'update'), error: true }
+  const read = call('workspace_upsert', { action: 'read', path: 'index.html' })
+  assert.equal(summarizeToolCalls([refused, read]).title, 'Read 1 workspace file')
+  // A failed delete changed nothing either.
+  assert.equal(summarizeToolCalls([{ ...write('old.txt', 'delete'), error: true }]).title, 'Used 1 tool')
+  // A dry-run patch shows a diff without saving it.
+  assert.equal(summarizeToolCalls([call('workspace_upsert', { action: 'patch', path: 'index.html', dryRun: true })]).title, 'Used 1 tool')
+  // Failed page reads are not pages that were read.
+  const pages = [call('fetch_page', { url: 'https://a.test' }, JSON.stringify({ title: 'A', url: 'https://a.test' })), { ...call('fetch_page', { url: 'https://b.test' }), error: true }]
+  assert.equal(summarizeToolCalls(pages).title, 'Read 1 page')
+})
+
+test('reads count distinct files, and failed searches count nothing', () => {
+  const read = (path, startLine) => call('workspace_upsert', { action: 'read', path, ...(startLine ? { startLine } : {}) })
+  // Paging through one file is one file read, not one per window.
+  assert.equal(summarizeToolCalls([read('index.html', 1), read('index.html', 401), read('index.html', 60)]).title, 'Read 1 workspace file')
+  assert.equal(summarizeToolCalls([read('a.txt'), read('b.txt')]).title, 'Read 2 workspace files')
+  // A search that errored (rate limit, timeout) fetched no website.
+  const failed = { ...call('search', { query: 'x' }), error: true }
+  assert.equal(summarizeToolCalls([failed]).title, 'Used 1 tool')
+  assert.equal(summarizeToolCalls([failed, call('search', { query: 'y' }, sources(2))]).title, 'Searched 2 websites')
+})
+
 test('other tools read as actions, not tool ids', () => {
   assert.equal(summarizeToolCalls([call('run_code', { language: 'python', code: 'print(1)' })]).title, 'Ran code')
   assert.equal(summarizeToolCalls([call('run_code', {}), call('generate_image', {})]).title, 'Used 2 tools')

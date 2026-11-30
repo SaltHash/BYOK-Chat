@@ -821,10 +821,44 @@ export type WorkspaceSearchResult = {
   filesMatched: number
   filesSearched: number
   truncated: boolean
+  /** Set when a literal search found nothing but the query carries regex
+   *  syntax, so the caller can say which switch reads it as a pattern. */
+  hint?: string
 }
 
-/** Grep across workspace files. Literal by default; `regex` switches to a
- *  pattern. Always bounded, so a broad query cannot fill the context. */
+/** Regex metacharacters escaped, so text searched literally stays literal. */
+const escapeSearchText = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Sequences that only mean something as a regular expression. A dotted
+ *  identifier (`player.x`) or a plain parenthesis is ordinary code, so a
+ *  literal miss there must not be told to "try regex": regex mode would match
+ *  unrelated lines instead. */
+const PATTERN_MARKER = /^\^|\$$|\.\*|\.\+|\\[dwsb]|\[|\(\?:/
+
+/** Source for a literal search. A bare `|` separates alternatives the way
+ *  people write "this or that" in a grep box: `foo|bar` finds either word
+ *  without turning the whole query into a regex. `\|` searches for a pipe,
+ *  and a query with an empty alternative (`a || b`, `x |`) stays fully
+ *  literal, because an empty branch would match every line. */
+function literalSearchSource(query: string): string {
+  const parts: string[] = []
+  let part = ''
+  let alternates = false
+  for (let i = 0; i < query.length; i++) {
+    const char = query[i]
+    if (char === '\\' && query[i + 1] === '|') { part += '|'; i++; continue }
+    if (char === '|') { alternates = true; parts.push(part); part = ''; continue }
+    part += char
+  }
+  parts.push(part)
+  const alternatives = parts.map((p) => p.trim())
+  if (!alternates || alternatives.some((p) => !p)) return escapeSearchText(query.replace(/\\\|/g, '|'))
+  return alternatives.map(escapeSearchText).join('|')
+}
+
+/** Grep across workspace files. Literal by default, with a bare `|` as OR
+ *  between alternatives; `regex` switches to a full pattern. Always bounded,
+ *  so a broad query cannot fill the context. */
 export function searchWorkspaceFiles(
   files: { path: string; content: string }[],
   query: string,
@@ -841,7 +875,7 @@ export function searchWorkspaceFiles(
   const flags = opts.caseSensitive ? '' : 'i'
   let matcher: RegExp
   try {
-    matcher = new RegExp(opts.regex ? needle : needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags)
+    matcher = new RegExp(opts.regex ? needle : literalSearchSource(needle), flags)
   } catch (error) {
     throw Error(`Invalid regular expression: ${(error as Error).message}`)
   }
@@ -876,6 +910,13 @@ export function searchWorkspaceFiles(
       })
     }
   }
+  // A query written like a pattern (`^`, `$`, `.*`, `\d`) but searched
+  // literally finds nothing and reads as "the text is not there". Name the
+  // switch that would read it as a pattern instead of leaving the model to
+  // guess, which is what made a whole run search the same file blindly.
+  const hint = !opts.regex && totalMatches === 0 && PATTERN_MARKER.test(needle)
+    ? 'No literal matches. Pass regex:true to read the query as a regular expression (for example ^, $, \\d, or .*).'
+    : undefined
   return {
     query: needle,
     matches,
@@ -884,6 +925,7 @@ export function searchWorkspaceFiles(
     filesMatched: matchedFiles.size,
     filesSearched: included.length,
     truncated: totalMatches > matches.length || timedOut,
+    ...(hint ? { hint } : {}),
   }
 }
 
@@ -1593,6 +1635,8 @@ export type WorkspaceCallResult = {
   totalMatches?: number
   filesMatched?: number
   filesSearched?: number
+  /** The query looked like a regex but was searched literally and missed. */
+  hint?: string
   /** diff */
   diff?: string
   added?: number
@@ -1740,6 +1784,7 @@ export function applyWorkspaceCall(
           totalMatches: found.totalMatches,
           filesMatched: found.filesMatched,
           filesSearched: found.filesSearched,
+          ...(found.hint ? { hint: found.hint } : {}),
           ...(found.truncated ? { truncated: true } : {}),
         },
       }

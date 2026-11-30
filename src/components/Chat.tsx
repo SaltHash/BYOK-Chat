@@ -98,7 +98,7 @@ function toolStep(name: string, rawArgs: string, result?: string) {
       return `Workspace file · move ${clip(path || 'file', 50)} → ${clip(to || 'missing path', 50)}${wsLabel}`
     }
     if (action === 'patch' && args.dryRun === true) return `Workspace preview · ${clip(path || 'file', 80)}${wsLabel}`
-    return `Workspace file · ${action}: ${clip(path || 'file', 80)}${wsLabel}`
+    return `Workspace file · ${action}: ${clip(path || 'missing path', 80)}${wsLabel}`
   }
   if (name === 'search') {
     const responses = result?.match(/\[Source [^\]]+\]/g)?.length

@@ -839,6 +839,42 @@ test('searchWorkspaceFiles greps literally and by regex with path, glob and caps
   assert.equal(capped.truncated, true)
 })
 
+test('searchWorkspaceFiles reads a bare | as alternatives and keeps literals literal', () => {
+  const files = [
+    { path: 'game.html', content: 'const addCoinArc = 1\nconst addCoinRow = 2\nconst CoinLine = 3\nconst other = 4\n' },
+    { path: 'js/app.js', content: 'if (a || b) run()\nconst cmd = "grep x | sort"\nconst lone = a\n' },
+  ]
+  // `A|B` means either name, the way a model writes a search.
+  assert.deepEqual(searchWorkspaceFiles(files, 'addCoinArc|CoinLine').matches.map((m) => m.text), ['const addCoinArc = 1', 'const CoinLine = 3'])
+  // Spaces around the separator are ignored.
+  assert.equal(searchWorkspaceFiles(files, 'addCoinRow | other').totalMatches, 2)
+  // Alternatives are still literal: `.` does not become any character.
+  assert.equal(searchWorkspaceFiles(files, 'addCoinRow|addCo.nRow').totalMatches, 1)
+  // An empty branch (`a || b`, a trailing separator) keeps the query literal
+  // instead of matching every line.
+  assert.equal(searchWorkspaceFiles(files, 'a || b').totalMatches, 1)
+  assert.equal(searchWorkspaceFiles(files, 'other |').totalMatches, 0)
+  // A literal pipe is escaped, and regex:true still uses full pattern syntax.
+  assert.equal(searchWorkspaceFiles(files, 'grep x \\| sort').totalMatches, 1)
+  assert.equal(searchWorkspaceFiles(files, '^(const|let) ', { regex: true }).totalMatches, 6)
+})
+
+test('a literal search that looks like a pattern says regex mode exists', () => {
+  const files = [{ path: 'a.js', content: 'const total = 1\n' }]
+  const missed = searchWorkspaceFiles(files, 'const .* = 2')
+  assert.equal(missed.totalMatches, 0)
+  assert.match(missed.hint, /regex:true/)
+  // Plain words stay quiet, as do searches that found something.
+  assert.equal(searchWorkspaceFiles(files, 'missing').hint, undefined)
+  assert.equal(searchWorkspaceFiles(files, 'total').hint, undefined)
+  // A supported alternation is not a regex hint.
+  assert.equal(searchWorkspaceFiles(files, 'missing|absent').hint, undefined)
+  // A dotted identifier is ordinary code: regex mode would match other lines,
+  // so a literal miss must stay quiet.
+  assert.equal(searchWorkspaceFiles(files, 'player.x += lvl.vx').hint, undefined)
+  assert.equal(searchWorkspaceFiles(files, 'function foo(').hint, undefined)
+})
+
 test('workspaceTree groups folders and collapses dependency directories', () => {
   const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n')
   const files = [
@@ -920,6 +956,12 @@ test('applyWorkspaceCall supports list, search, diff, move and dry-run patches',
   assert.deepEqual(searched.result.matches, [{ path: 'src/b.txt', line: 2, text: 'beta' }])
   assert.equal(searched.result.filesSearched, 2)
   assert.equal(searched.workspaces[wsId].revisions.length, 2)
+  // A bare | is OR, and a pattern-looking query that missed names regex mode.
+  const either = applyWorkspaceCall(withB.workspaces, { workspaceId: wsId, action: 'search', query: 'beta|one' }, { msgId: 'm2', uid })
+  assert.equal(either.result.totalMatches, 2)
+  const hinted = applyWorkspaceCall(withB.workspaces, { workspaceId: wsId, action: 'search', query: '^beta.*$' }, { msgId: 'm2', uid })
+  assert.equal(hinted.result.totalMatches, 0)
+  assert.match(hinted.result.hint, /regex:true/)
 
   // diff against the previous revision, another file and proposed content.
   const updated = applyWorkspaceCall(withB.workspaces, {
