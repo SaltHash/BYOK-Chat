@@ -26,9 +26,10 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 const baseName = (path: string) => path.replace(/\\/g, '/').split('/').filter(Boolean).pop() || path
 
-/** Files named in a write/delete call, without duplicates. A refused or failed
- *  call changed nothing, and a dry-run patch only previewed a change, so
- *  neither may read as a write in the collapsed line. */
+/** Distinct paths named by workspace calls of the given actions, so a run of
+ *  pages through one file counts once. A refused or failed call changed
+ *  nothing, and a dry-run patch only previewed a change, so neither may read
+ *  as a write in the collapsed line. */
 const pathsOf = (calls: TrailCall[], actions: string[]) => {
   const seen = new Set<string>()
   for (const call of calls) {

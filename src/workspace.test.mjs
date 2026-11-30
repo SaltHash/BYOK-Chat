@@ -869,10 +869,27 @@ test('a literal search that looks like a pattern says regex mode exists', () => 
   assert.equal(searchWorkspaceFiles(files, 'total').hint, undefined)
   // A supported alternation is not a regex hint.
   assert.equal(searchWorkspaceFiles(files, 'missing|absent').hint, undefined)
-  // A dotted identifier is ordinary code: regex mode would match other lines,
-  // so a literal miss must stay quiet.
+  // A dotted identifier, an index or a plain parenthesis is ordinary code:
+  // regex mode would match other lines, so a literal miss must stay quiet.
   assert.equal(searchWorkspaceFiles(files, 'player.x += lvl.vx').hint, undefined)
+  assert.equal(searchWorkspaceFiles(files, 'arr[0]').hint, undefined)
   assert.equal(searchWorkspaceFiles(files, 'function foo(').hint, undefined)
+})
+
+test('a search cut off by its time limit does not claim there are no matches', () => {
+  const files = [{ path: 'a.js', content: 'const total = 1\n' }]
+  const real = performance.now
+  try {
+    let calls = 0
+    // The deadline is set on the first call; the loop then starts already late.
+    performance.now = () => (++calls === 1 ? 1000 : 1_000_000)
+    const cut = searchWorkspaceFiles(files, 'const .* = 2')
+    assert.equal(cut.truncated, true)
+    assert.equal(cut.totalMatches, 0)
+    assert.equal(cut.hint, undefined)
+  } finally {
+    performance.now = real
+  }
 })
 
 test('workspaceTree groups folders and collapses dependency directories', () => {

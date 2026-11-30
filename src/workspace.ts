@@ -830,10 +830,10 @@ export type WorkspaceSearchResult = {
 const escapeSearchText = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Sequences that only mean something as a regular expression. A dotted
- *  identifier (`player.x`) or a plain parenthesis is ordinary code, so a
- *  literal miss there must not be told to "try regex": regex mode would match
- *  unrelated lines instead. */
-const PATTERN_MARKER = /^\^|\$$|\.\*|\.\+|\\[dwsb]|\[|\(\?:/
+ *  identifier (`player.x`), an index (`arr[0]`) or a plain parenthesis is
+ *  ordinary code, so a literal miss there must not be told to "try regex":
+ *  regex mode would match unrelated lines instead. */
+const PATTERN_MARKER = /^\^|\$$|\.\*|\.\+|\\[dwsb]|\(\?:/
 
 /** Source for a literal search. A bare `|` separates alternatives the way
  *  people write "this or that" in a grep box: `foo|bar` finds either word
@@ -914,7 +914,9 @@ export function searchWorkspaceFiles(
   // literally finds nothing and reads as "the text is not there". Name the
   // switch that would read it as a pattern instead of leaving the model to
   // guess, which is what made a whole run search the same file blindly.
-  const hint = !opts.regex && totalMatches === 0 && PATTERN_MARKER.test(needle)
+  // A search that stopped at its time limit read only part of the workspace,
+  // so "no matches" there would be a claim the search cannot make.
+  const hint = !opts.regex && !timedOut && totalMatches === 0 && PATTERN_MARKER.test(needle)
     ? 'No literal matches. Pass regex:true to read the query as a regular expression (for example ^, $, \\d, or .*).'
     : undefined
   return {

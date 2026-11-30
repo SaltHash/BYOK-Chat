@@ -86,18 +86,18 @@ function toolStep(name: string, rawArgs: string, result?: string) {
         : from != null && to != null && from === to
           ? ` (line ${from})`
           : ` (lines ${from ?? 1}–${to ?? 'end'})`
-      return `Workspace read · ${clip(path || 'file', 80)}${range}${wsLabel}`
+      return `Workspace read · ${clip(path || 'missing path', 80)}${range}${wsLabel}`
     }
     if (action === 'diff') {
       const added = num('added'), removed = num('removed')
       const stat = added == null && removed == null ? '' : ` (+${added ?? 0} −${removed ?? 0})`
-      return `Workspace diff · ${clip(path || 'file', 70)}${stat}${wsLabel}`
+      return `Workspace diff · ${clip(path || 'missing path', 70)}${stat}${wsLabel}`
     }
     if (action === 'move') {
       const to = typeof args.to === 'string' ? args.to : ''
-      return `Workspace file · move ${clip(path || 'file', 50)} → ${clip(to || 'missing path', 50)}${wsLabel}`
+      return `Workspace file · move ${clip(path || 'missing path', 50)} → ${clip(to || 'missing path', 50)}${wsLabel}`
     }
-    if (action === 'patch' && args.dryRun === true) return `Workspace preview · ${clip(path || 'file', 80)}${wsLabel}`
+    if (action === 'patch' && args.dryRun === true) return `Workspace preview · ${clip(path || 'missing path', 80)}${wsLabel}`
     return `Workspace file · ${action}: ${clip(path || 'missing path', 80)}${wsLabel}`
   }
   if (name === 'search') {
