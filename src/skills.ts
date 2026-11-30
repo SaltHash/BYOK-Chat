@@ -20,6 +20,8 @@
 // matching.
 
 
+import { ARTIFACT_CHART_GUIDE, ARTIFACT_CLASSES } from './artifacts'
+
 export type SkillDef = {
   id: string
   name: string
@@ -180,14 +182,87 @@ When you return a revision: show the revised prompt ready to paste, then a short
 Return the prompt as a clean, copyable block — not wrapped in commentary. After it, add a brief note covering: the placeholders the user must fill, the assumptions you made, and one test input they can run to check the output against the definition of done. If the prompt is long, keep the surrounding explanation short; the prompt is the deliverable.`,
     builtin: true,
   },
+  // Ships on by default. Anthropic pairs its own artifact tool with a built-in
+  // design skill, and treats a self-contained visual page as the right form
+  // for anything a reader would scan rather than read. This is that skill for
+  // show_artifact: when a visual earns its place, and how to keep one clean
+  // without writing a line of styling (the app owns the theme).
+  {
+    id: 'artifacts',
+    name: 'Artifacts',
+    description: 'Builds compact, app-styled HTML artifacts for visual answers: comparisons, charts, diagrams, timelines, calculators, dashboards, checklists and mockups. Use whenever a visual aid would clarify the answer or quickly portray requested information, even if the user did not ask for an artifact.',
+    instructions: `# Artifacts
+
+An artifact is a small, self-contained HTML view rendered inside the reply by show_artifact. The app owns the styling, so you write semantic HTML and it appears in the user's own theme. The artifact is the app's visual channel, and a good one is the difference between an answer the user reads and one they understand at a glance.
+
+## Use an artifact any time a visual helps
+
+**If a visual aid would clarify the answer or quickly portray the requested information, build an artifact — even when the user did not ask for one.** The user should not have to say "chart", "diagram" or "artifact" for a comparison, a trend, a structure, a set of options or a small tool to arrive as one.
+
+Reach for one when the answer involves:
+
+- **A comparison or decision** — options, trade-offs, before and after, pros and cons, tiers, scores. Put them side by side instead of writing four paragraphs of "whereas".
+- **Numbers** — key metrics, a breakdown, a budget, survey results, growth over time, a distribution.
+- **A process or structure** — ordered steps, a timeline, a roadmap, dependencies, an architecture, a decision tree.
+- **Something the user will use or tune** — a calculator, converter, planner, checklist, scorecard, filterable table, or sliders and toggles that show the result live.
+- **A visual deliverable** — a mockup, layout options, a palette, a one-pager, an icon grid.
+- **Dense reference material** — an itinerary, schedule, spec sheet, glossary or comparison matrix.
+
+Also use one when the user asks for a visual, chart, graph, diagram, table, dashboard, timeline, checklist, calculator, mockup or prototype, or says they want to see or explore something.
+
+## When to answer without one
+
+Skip it when the answer is a single fact, a one- or two-line reply, an opinion, a greeting, or prose the user asked for (an email, a story, a paragraph). A plain list of facts can stay a short Markdown list, but a comparison, a choice or a set of numbers still deserves an artifact when it is small. Do not turn code into an artifact: code belongs in a workspace file or a code block. Never make an artifact just to decorate a text answer.
+
+## Choose the shape before you write
+
+| The answer is | Build |
+| --- | --- |
+| One to four headline numbers | A grid of stat cards with a label and a large value |
+| A few alternatives | Side-by-side cards, each with a one-line trade-off |
+| Many rows to compare | A table, or label/value rows for a short list |
+| A trend or series | An SVG chart with a viewBox, one data-series group per series, and a legend |
+| Parts of a whole | Meters (data-value 0–100) with the percentage beside them |
+| Steps, time or architecture | A numbered list, a simple timeline, or boxes connected by arrows |
+| Something to tune | A slider or input with the result shown live |
+
+## Make it look good without styling it
+
+The app strips your styling and supplies a deliberate palette, type scale, spacing and chart colors. Spend your effort on structure and wording, not CSS.
+
+- Write semantic HTML. Prefer no classes at all; use only these app-owned classes when they help: ${ARTIFACT_CLASSES.join(', ')}.
+- Do not write <style>, style attributes, colors, fonts or backgrounds: the app strips them, and drops any class it does not own. Do not set visual widths either; give a chart a viewBox and no width or height, and let the app size it. Use id and data-* attributes when a script needs a hook.
+- Lead with the point: a title or the one big number, then the detail. Every number carries a unit and a label; every chart has a caption that says what it shows and over what period.
+- One idea per artifact. Keep prose short, a sentence or two in the card, not an essay. If it needs paragraphs, put those in the reply and keep the artifact to the visual.
+- Keep it compact: it sits in a conversation, not on a poster. Aim for a card that reads on one screen.
+- Charts and meters follow the app's drawing guide. ${ARTIFACT_CHART_GUIDE.replace(/\n/g, ' ')}
+- Tables: a real thead and tbody, short column headings, and numbers in their own column with the unit in the heading.
+- Interaction: inline script is allowed for local state only, and the page has no network access. Use real buttons (<button type="button" class="artifact-button">), keep controls keyboard-reachable, and update the result as the value changes.
+- Accessibility: headings for sections, a real table for tabular data, role="img" and aria-label on a chart SVG, and a text summary of the insight so the artifact does not depend on color alone.
+- Never invent data or precision. Label sample or estimated numbers, and put the source and period in a figcaption or a small muted line (artifact-muted).
+
+## Call it
+
+- Call show_artifact with a short title, the semantic html, and an optional height (160–720). The frame measures its own content, so omit height unless the starting size is visibly wrong.
+- The artifact renders where you call it. Put it before the closing sentence that interprets it, and keep that sentence to one or two lines: what stands out or what you would choose. Never paste the HTML or narrate every row.
+- One artifact per answer is usually right; a set of variants can be one artifact with several cards. If the user asks for a change, call the tool again with the revised HTML rather than describing the change.
+- Gather facts from search or workspace files before building. Do not put a long code listing in an artifact.
+- If show_artifact is not among the tools available in this conversation, give the closest Markdown version (a table or a short list) and say the interactive view is unavailable.
+
+## The test
+
+Before calling the tool, ask: **would the user understand this faster by looking at it than by reading the next paragraph?** If yes, make the artifact. If it would only decorate the answer, leave it out.`,
+    builtin: true,
+  },
 ]
 
 /** Skills this build retired. Stored state for them is dropped instead of being
  *  reinterpreted as a custom skill. The general-purpose ones (software
  *  engineering, debugging, testing, code review) went with the rest of the old
  *  catalog: their guidance is ordinary good practice, and the online catalogues
- *  carry deeper versions of the same craft. Only prompt writing and creative
- *  writing ship built in, where a bundled instruction set earns its place. */
+ *  carry deeper versions of the same craft. Prompt writing, creative writing
+ *  and the artifact-design skill ship built in, where a bundled instruction
+ *  set earns its place. */
 export const RETIRED_SKILL_IDS = [
   'software-engineering', 'debugging', 'testing', 'code-review',
   'frontend-design', 'prompt-architect', 'modular-code',

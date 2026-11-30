@@ -2,13 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const { BUILTIN_SKILLS, RETIRED_SKILL_IDS, DEFAULT_SKILL_STATE, normSkills, resolveSkill, enabledSkills, getSkillInstructions, composeSystemPrompt, validateCustomSkill, slugifySkillId, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME } = await import('./skills.ts')
+const { ARTIFACT_CLASSES } = await import('./artifacts.ts')
 
-test('only prompt writing and creative writing ship built in', () => {
+test('prompt writing, creative writing and artifacts ship built in', () => {
   const ids = BUILTIN_SKILLS.map((s) => s.id)
-  assert.deepEqual([...ids].sort(), ['prompt-writing', 'writing'])
-  for (const id of ids) {
-    assert.ok(ids.includes(id), `missing built-in skill: ${id}`)
-  }
+  assert.deepEqual([...ids].sort(), ['artifacts', 'prompt-writing', 'writing'])
   for (const skill of BUILTIN_SKILLS) {
     assert.ok(skill.name.trim(), `${skill.id} needs a name`)
     assert.ok(skill.description.trim(), `${skill.id} needs a description`)
@@ -43,7 +41,7 @@ test('prompt-writing is the single prompt-authoring skill, and writing stays cre
 test('model decides: catalog lists skills, instructions load by id', () => {
   const states = normSkills(undefined).skills
   const enabled = enabledSkills(states)
-  assert.equal(enabled.length, 2)
+  assert.equal(enabled.length, 3)
   const sys = composeSystemPrompt('Base prompt.', enabled)
   assert.match(sys, /# Available skills/)
   assert.match(sys, new RegExp(SKILL_TOOL_NAME))
@@ -110,6 +108,42 @@ test('prompt composition lists the catalog instead of inlining instructions', ()
   assert.match(composed, /^Base prompt\.\n\n# Available skills\n/)
   assert.match(composed, /- writing: /)
   assert.match(composed, /- prompt-writing: /)
+  assert.match(composed, /- artifacts: /)
+})
+
+test('the artifacts skill ships on and teaches when and how to use artifacts', () => {
+  const skill = BUILTIN_SKILLS.find((s) => s.id === 'artifacts')
+  assert.ok(skill)
+  assert.equal(skill.name, 'Artifacts')
+  // The description is a third-person trigger, not an offer.
+  assert.match(skill.description, /visual aid/i)
+  assert.match(skill.description, /even if the user did not ask/i)
+  assert.doesNotMatch(skill.description, /\bI can\b|\byou can\b/i)
+  assert.match(skill.instructions, /^# Artifacts\n/)
+  // The user's rule, stated as an instruction rather than a preference.
+  assert.match(skill.instructions, /build an artifact — even when the user did not ask/i)
+  assert.match(skill.instructions, /show_artifact/)
+  // It teaches the app's markup vocabulary without allowing styling.
+  assert.match(skill.instructions, /artifact-table/)
+  assert.match(skill.instructions, /data-series/)
+  assert.match(skill.instructions, /Do not write <style>/)
+  assert.match(skill.instructions, /no network access/)
+  // The class vocabulary comes from the app's own list, so it cannot drift.
+  const named = [...new Set([...skill.instructions.matchAll(/\bartifact-[a-z-]+\b/g)].map((m) => m[0]))]
+  assert.ok(named.length >= 10)
+  for (const token of named) assert.ok(ARTIFACT_CLASSES.includes(token), `${token} is not an app-owned artifact class`)
+  assert.match(skill.instructions, /data-series/)
+  assert.match(skill.instructions, /data-value/)
+  assert.match(skill.instructions, /artifact-chart/)
+  // It still answers when the artifact tool is switched off.
+  assert.match(skill.instructions, /not among the tools/)
+  assert.match(skill.instructions, /closest Markdown version/)
+  // Enabled for a new store and for an existing one that never saw the id.
+  assert.ok(DEFAULT_SKILL_STATE.some((s) => s.id === 'artifacts' && s.enabled))
+  const states = normSkills([{ id: 'writing', enabled: true }]).skills
+  assert.ok(enabledSkills(states).some((s) => s.id === 'artifacts'))
+  assert.match(getSkillInstructions('artifacts', states).instructions, /show_artifact/)
+  assert.equal(getSkillInstructions('artifacts', [{ id: 'artifacts', enabled: false }]), null)
 })
 
 test('custom skill validation rejects bad input with useful errors', () => {
