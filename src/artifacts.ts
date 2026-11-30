@@ -168,6 +168,9 @@ figcaption{font-size:.76rem;color:${t.mu};margin-top:.45em}
 .artifact-button:active{transform:translateY(1px)}
 .artifact-button[data-secondary]{background:transparent;color:${t.ac}}
 .artifact-button:focus-visible{outline:2px solid ${t.ac};outline-offset:2px}
+input,select,textarea,progress{font:inherit;color:inherit;accent-color:${t.ac}}
+input[type=range]{width:100%}
+input[type=text],input[type=number],input[type=search],select,textarea{background:${t.bg};color:${t.tx};border:1px solid ${t.bor};border-radius:8px;padding:.3em .5em}
 /* Charts: the app owns sizing, palette and axis type. The model supplies one
  * SVG with a viewBox; every fill and stroke is currentColor, so data-series is
  * all it takes to color a series. */

@@ -46,6 +46,9 @@ test('artifact document carries the app theme and a no-network sandbox policy', 
   assert.match(doc, /byok-artifact/)
   assert.match(doc, /\[data-series="2"\]\{color:#112233\}/)
   assert.match(doc, /\.artifact-chart svg\{/)
+  // Sliders and inputs the skill recommends take the app's accent color.
+  assert.match(doc, /accent-color:#abcdef/)
+  assert.match(doc, /input\[type=range\]\{width:100%\}/)
 })
 
 test('report artifact fences are removed from markdown and returned as specs', () => {

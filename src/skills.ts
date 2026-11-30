@@ -190,7 +190,7 @@ Return the prompt as a clean, copyable block — not wrapped in commentary. Afte
   {
     id: 'artifacts',
     name: 'Artifacts',
-    description: 'Builds compact, app-styled HTML artifacts for visual answers: comparisons, dashboards, diagrams, timelines, calculators, checklists and mockups, including chart panels inside a larger visual. Use whenever a visual aid would clarify the answer or quickly portray requested information, even if the user did not ask for an artifact.',
+    description: 'Builds compact, app-styled HTML artifacts for visual answers: comparisons, dashboards, diagrams, timelines, calculators, checklists and mockups, including chart panels inside a larger visual or a chart when the graph tool is off. Use whenever a visual aid would clarify the answer or quickly portray requested information, even if the user did not ask for an artifact.',
     instructions: `# Artifacts
 
 An artifact is a small, self-contained HTML view rendered inside the reply by show_artifact. The app owns the styling, so you write semantic HTML and it appears in the user's own theme. The artifact is the app's visual channel, and a good one is the difference between an answer the user reads and one they understand at a glance.
@@ -218,10 +218,10 @@ Skip it when the answer is a single fact, a one- or two-line reply, an opinion, 
 
 The app also ships a graph tool, and it is on in most conversations. Pick by what the user is actually looking at:
 
-- **Use graph** when the visual is the whole answer — a function, equation, inequality, data series, points or geometry, including "chart our revenue by quarter" when the chart is the deliverable. It draws real axes, a legend when there is more than one series, and lets the reader zoom and export.
+- **Use graph** when the visual is the whole answer — a function, equation, inequality, data series, points or geometry, including "chart our revenue by quarter" when the chart is the deliverable. It draws real axes, a legend when there is more than one curve or series, and lets the reader zoom and export.
 - **Use an artifact** when the chart is one panel of something larger (a dashboard with stat cards, a comparison table with a sparkline, a report card), or when graph is not among the tools in this conversation.
 
-A static SVG chart in an artifact is the fallback, not the default, and one view gets one tool: do not draw the same series in both.
+For a standalone plot, a static SVG chart in an artifact is the fallback, not the default, and one view gets one tool: do not draw the same series in both.
 
 ## Choose the shape before you write
 

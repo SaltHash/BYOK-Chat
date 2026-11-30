@@ -139,6 +139,8 @@ test('the artifacts skill ships on and teaches when and how to use artifacts', (
   // instead of teaching a competing chart default.
   assert.match(skill.instructions, /## Artifact or graph\?/)
   assert.match(skill.instructions, /Use graph\*\* when the visual is the whole answer/)
+  assert.match(skill.instructions, /more than one curve or series/)
+  assert.match(skill.instructions, /For a standalone plot, a static SVG chart in an artifact is the fallback/)
   assert.match(skill.instructions, /fallback, not the default/)
   assert.match(skill.instructions, /graph is not among the tools/)
   assert.match(skill.instructions, /do not draw the same series in both/)
