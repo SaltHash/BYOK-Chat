@@ -140,6 +140,8 @@ test('the artifacts skill ships on and teaches when and how to use artifacts', (
   assert.match(skill.instructions, /## Artifact or graph\?/)
   assert.match(skill.instructions, /Use graph\*\* when the visual is the whole answer/)
   assert.match(skill.instructions, /fallback, not the default/)
+  assert.match(skill.instructions, /graph is not among the tools/)
+  assert.match(skill.instructions, /do not draw the same series in both/)
   assert.doesNotMatch(skill.description, /\bcharts\b/i)
   // The table instruction names the class that actually styles a table.
   assert.match(skill.instructions, /<table class="artifact-table">/)
