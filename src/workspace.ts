@@ -2,6 +2,7 @@
    free so the logic stays unit-testable from src/workspace.test.mjs. */
 
 import { utf8Bytes } from './storage/bytes'
+import { clampInt } from './clamp'
 
 export const WORKSPACE_TOOL = 'workspace_upsert'
 export const WORKSPACE_MAX_CONTENT = 200000
@@ -716,12 +717,6 @@ export function changedFilesBetween(prev: { path: string; content: string }[], n
  * All pure and DOM-free, so every one of them is unit-testable and safe to use
  * from the request planner.
  * -------------------------------------------------------------------------- */
-
-const clampInt = (value: unknown, min: number, max: number, fallback: number): number => {
-  const n = Math.floor(Number(value))
-  if (!Number.isFinite(n)) return fallback
-  return Math.max(min, Math.min(max, n))
-}
 
 /** Normalize a folder prefix the model passed ("src", "/src/", "") to `src`. */
 export function folderPrefix(raw: unknown): string {

@@ -30,7 +30,7 @@
 import { buildSyncPayload, checkSyncCompat, decryptSyncDelta, decryptSyncPayload, encryptSyncDelta, encryptSyncPayload, parseSyncToken, type SyncPayload } from './sync'
 import { chatChangesToDelta, chatPushFitsOneRequest, encryptChatPush, encryptChatPushChunks, type SyncChatPush } from './chatSync'
 import { mergeSyncData, type SyncData } from './syncMerge'
-import { applyDeltaToBaseline, applySyncDelta, baselineFromData, baselineMatches, computeSyncDelta, emptyBaseline, settingsOnlyDelta, type SyncBaseline, type SyncDelta } from './syncDelta'
+import { applyDeltaToBaseline, applySyncDelta, baselineAfterPush, baselineFromData, baselineMatches, computeSyncDelta, emptyBaseline, settingsOnlyDelta, type SyncBaseline, type SyncDelta } from './syncDelta'
 import { detectChatConflicts, recordSyncConflicts } from './syncConflicts'
 import { shapeSyncData, type SyncShapeOptions } from './syncShaping'
 import { syncPull, syncPush, type SyncPullResult } from './syncClient'
@@ -731,7 +731,10 @@ async function pushNowUnlocked(token: string): Promise<{ updatedAt: number; back
         at: delta.at,
       })
       const seq = Number(r.seq) || 0
-      setBaseline(baselineFromData(data, tokenIdFor(token), seq))
+      // The delta just landed, so the new baseline is the old one advanced by
+      // it. Rebuilding it from the whole store rehashed every message for no
+      // new information (PERF-03).
+      setBaseline(baselineAfterPush(base, delta, tokenIdFor(token), seq))
       setLastSync(r.updatedAt)
       settleUnsynced()
       // The log is full. Replace it with one complete snapshot now, so a new

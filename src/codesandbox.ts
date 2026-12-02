@@ -19,6 +19,7 @@
  */
 
 import { BLANK_SANDBOX, availableCodeLanguages, normSandbox, runRemoteCode, type SandboxPrefs } from './sandbox'
+import { clampInt } from './clamp'
 
 export type CodeLang = 'javascript' | 'python'
 
@@ -58,11 +59,6 @@ export const BLANK_CODE_RUN: CodeRunPrefs = {
   pyodideUrl: PYODIDE_DEFAULT_URL,
   pyPackages: false,
   sandbox: BLANK_SANDBOX,
-}
-
-const clampInt = (v: unknown, min: number, max: number, fallback: number): number => {
-  const n = Number(v)
-  return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback
 }
 
 /** Base URL for Pyodide. Accepts a directory, a trailing-slash URL, or a full

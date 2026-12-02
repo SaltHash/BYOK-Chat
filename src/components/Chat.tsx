@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen } from 'lucide-react'
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
@@ -18,7 +18,7 @@ import { Composer } from './Composer'
 import { ProjectOverview } from './ProjectOverview'
 import { Header } from './Header'
 import { MessageActions } from './ReplyActions'
-import { GraphEmbedCard } from './Graph'
+import { loadChunk } from '../chunkLoad'
 import { ArtifactList } from './Artifact'
 import { replyBlocks, type ReplyEmbed } from '../replyLayout'
 import { PathSwitch } from './PathSwitch'
@@ -29,7 +29,20 @@ import { activityOf, formatElapsed, type ActivityKind } from '../activity'
 import { useSmoothedStream } from '../useSmoothedStream'
 import { blockEnds, splitBlocks } from '../streamSplit'
 import { WorkspaceCard, WorkspacePanel } from './Workspace'
-import { ResearchTierPicker, ResearchQuestionsCard, ResearchPlanCard, ResearchProgressCard, ResearchTile, ResearchPanel } from './Research'
+/* A reply's figure and its research cards exist only when that reply has one.
+ * They used to be part of the entry chunk, so every fresh chat downloaded and
+ * parsed them before the composer could take a keystroke: 94 kB minified
+ * (about 25 kB gzipped) for a surface a new conversation never draws. They now
+ * load on first use through the same chunk-recovery path as the markdown
+ * renderer; a chunk that cannot be fetched leaves the reply readable without
+ * the figure or the cards instead of failing the conversation. */
+const GraphEmbedCard = lazy(() => loadChunk(() => import('./Graph')).then((m) => ({ default: m.GraphEmbedCard })))
+const ResearchTierPicker = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchTierPicker })))
+const ResearchQuestionsCard = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchQuestionsCard })))
+const ResearchPlanCard = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchPlanCard })))
+const ResearchProgressCard = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchProgressCard })))
+const ResearchTile = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchTile })))
+const ResearchPanel = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchPanel })))
 import { SourcesPanel, scrollToSource } from './Sources'
 import { claimForCitation, collectMessageSources, linkifyCitations, messageForCopy, parsePageExcerpt, parseSearchEvidence, stripCitations } from '../citations'
 import { findWritingPath, extractWorkspaceIds, type WorkspaceCallLike } from '../workspace'
@@ -837,7 +850,7 @@ function ReplyEmbedView({ embed }: { embed: ReplyEmbed }) {
   const side = embed.call.placement === 'left' ? 'float-left mb-3 w-full sm:mr-5 sm:w-[min(52%,23rem)]'
     : embed.call.placement === 'right' ? 'float-right mb-3 w-full sm:ml-5 sm:w-[min(52%,23rem)]'
       : 'clear-both mt-3'
-  return <div className={side}><GraphEmbedCard call={embed.call} /></div>
+  return <div className={side}><Suspense fallback={null}><GraphEmbedCard call={embed.call} /></Suspense></div>
 }
 
 const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
@@ -1226,11 +1239,13 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
           This reply stopped when the tab closed and could not be resumed automatically. Send a message or regenerate to continue.
         </div>
       )}
-      {m.research && <ResearchTierPicker msg={m} />}
-      {m.research && <ResearchQuestionsCard msg={m} />}
-      {m.research && <ResearchPlanCard msg={m} />}
-      {m.research && <ResearchProgressCard msg={m} />}
-      {m.research && <ResearchTile msg={m} onOpen={() => onOpenResearch(m.id)} />}
+      {m.research && <Suspense fallback={null}>
+        <ResearchTierPicker msg={m} />
+        <ResearchQuestionsCard msg={m} />
+        <ResearchPlanCard msg={m} />
+        <ResearchProgressCard msg={m} />
+        <ResearchTile msg={m} onOpen={() => onOpenResearch(m.id)} />
+      </Suspense>}
       {/* The reply explains itself first. Model, effort and process sit under
           the answer as one quiet attribution line instead of a header that
           pushes the prose down. */}
@@ -2082,7 +2097,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           <>
             <div role="separator" aria-orientation="vertical" aria-label="Resize research panel" onPointerDown={startResize} className="hidden w-4 shrink-0 cursor-col-resize sm:block" />
             <aside aria-label="Research side panel" style={wide ? { flex: `0 0 ${workspaceFrac * 100}%`, maxWidth: '70%', minWidth: '15%' } : { height: '45dvh', width: '100%' }} className="panel-shell flex min-h-0 shrink-0 flex-col border-t border-bor bg-surf/40 sm:border-l sm:border-t-0">
-              <ResearchPanel key={`${researchMsg.id}:${researchMsg.research?.finishedAt ?? 0}`} msg={researchMsg} onClose={() => s.patch({ researchPanel: null })} />
+              <Suspense fallback={null}><ResearchPanel key={`${researchMsg.id}:${researchMsg.research?.finishedAt ?? 0}`} msg={researchMsg} onClose={() => s.patch({ researchPanel: null })} /></Suspense>
             </aside>
           </>
         )}
