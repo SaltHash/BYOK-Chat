@@ -34,6 +34,22 @@ test('artifact markup keeps svg geometry and series hooks for native charts', ()
   assert.doesNotMatch(body, /#123456|#fff/)
 })
 
+test('artifact containment is pinned: one sandbox flag, no same-origin, bounded height', () => {
+  assert.equal(a.ARTIFACT_SANDBOX, 'allow-scripts')
+  assert.doesNotMatch(a.ARTIFACT_SANDBOX, /allow-same-origin|allow-top-navigation|allow-popups|allow-modals/)
+  assert.equal(a.ARTIFACT_MAX_HEIGHT, 20000)
+  assert.equal(a.artifactHeight(999999), 20000)
+  assert.equal(a.artifactHeight(1), 32)
+  assert.equal(a.artifactHeight(127.6), 128)
+  const doc = a.artifactDocument({ title: 'T', html: '<p>x</p>' })
+  // Inline scripts are the artifact feature; containment is the opaque origin
+  // plus the absent network origins, not script-src.
+  assert.match(doc, /script-src 'unsafe-inline'/)
+  assert.match(doc, /connect-src 'none'/)
+  assert.match(doc, /form-action 'none'/)
+  assert.match(doc, /base-uri 'none'/) // no <base> rewrite of relative URLs
+})
+
 test('artifact document carries the app theme and a no-network sandbox policy', () => {
   const doc = a.artifactDocument({ title: 'T', html: '<button class="artifact-button">Go</button>' }, {
     bg: '#101010', surf: '#202020', tx: '#eeeeee', mu: '#999999', bor: '#333333', hov: '#444444', ac: '#abcdef', acx: '#ffffff', er: '#ff0000',
