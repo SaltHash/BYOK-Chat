@@ -64,6 +64,9 @@ export function SyncBox() {
     void linkAndMerge(t, mode, data, seq)
       .then((r) => {
         setSyncToken(t); setAutoSync(true); setToken(t); setAuto(true); startSyncRuntime(); setLinked(null)
+        // Linking can adopt the slot's conversation policy; refresh the
+        // checkboxes so they show what the next push will actually send.
+        setChats(getSyncChats()); setKeys(getSyncKeys())
         const when = new Date(r.updatedAt).toLocaleTimeString()
         setStatus(mode === 'remote'
           ? `Linked at ${when}. This device now follows the other device. Automatic sync is on.`
@@ -85,7 +88,10 @@ export function SyncBox() {
   const pull = () => {
     if (!token) { setStatus('Paste the token from your other device first.'); return }
     setBusy(true); setStatus('Pulling and merging…')
-    void pullAndMerge(token).then((r) => setStatus(`Pulled and merged ${new Date(r.updatedAt).toLocaleTimeString()} via ${r.backend}.`))
+    void pullAndMerge(token).then((r) => {
+      setChats(getSyncChats()); setKeys(getSyncKeys())
+      setStatus(`Pulled and merged ${new Date(r.updatedAt).toLocaleTimeString()} via ${r.backend}.`)
+    })
       .catch((e) => setStatus(`Pull failed: ${(e as Error).message}`)).finally(() => setBusy(false))
   }
 

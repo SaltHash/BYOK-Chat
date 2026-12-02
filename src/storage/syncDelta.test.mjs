@@ -314,3 +314,91 @@ test('a pulled message keeps a local attempt log until its text changes', () => 
   const full = { v: 1, at: 2000, chats: { ops: [{ id: 'c1', full: chat('c1', 'T', [{ id: 'a1', r: 'assistant', t: 'answer', at: 1000 }]) }] } }
   assert.equal(applySyncDelta(local, full).chats[0].msgs[0].log, log)
 })
+
+test('a delete pulled with newer unrelated rows is judged by its own timestamp', () => {
+  // One pull can carry a chat tombstone written at 100 and an unrelated
+  // message row written at 200. A row-derived delta used to take the newest
+  // row as its clock, so the delete inherited a time it never had.
+  const local = { ...empty(), chats: [chat('c1', 'A', [msg('m1', 'edited after the delete', 150)])] }
+  const pulled = { v: 1, at: 200, chats: { del: ['c1'], delAt: { c1: 100 } } }
+  assert.deepEqual(applySyncDelta(local, pulled).chats.map((c) => c.id), ['c1'])
+
+  // A tombstone written after the local edit still wins.
+  assert.deepEqual(applySyncDelta(local, { v: 1, at: 200, chats: { del: ['c1'], delAt: { c1: 160 } } }).chats, [])
+
+  // Without a per-tombstone time the delta's own clock still applies, as it
+  // does for a pushed delta.
+  const legacy = applySyncDelta(local, { v: 1, at: 100, chats: { del: ['c1'] } })
+  assert.deepEqual(legacy.chats.map((c) => c.id), ['c1'])
+})
+
+test('a settings delete cannot erase a value edited after the delete was based on', () => {
+  const data = { ...empty(), settings: { themeMode: 'dark', snips: ['a'] } }
+  const base = baselineFromData(data, token, 1)
+  // Device A deletes `snips`; the delta carries the hash of the value it saw.
+  const delta = computeSyncDelta(base, { ...data, settings: { themeMode: 'dark' } })
+  assert.deepEqual(delta.settings.del, ['snips'])
+  assert.equal(typeof delta.settings.delH.snips, 'string')
+
+  // Device B edited snips after that baseline: the pull must not erase it, and
+  // its next push still sees the change (the delete converges as an update).
+  const edited = { ...data, settings: { themeMode: 'dark', snips: ['a', 'b'] } }
+  const applied = applySyncDelta(edited, delta)
+  assert.deepEqual(applied.settings.snips, ['a', 'b'])
+  assert.deepEqual(computeSyncDelta(applyDeltaToBaseline(base, delta), applied).settings.set.snips, ['a', 'b'])
+
+  // A device that still holds the deleted value applies the delete.
+  assert.equal('snips' in applySyncDelta(data, delta).settings, false)
+
+  // A delta from an older build carries no hash and keeps its old behaviour.
+  assert.equal('snips' in applySyncDelta(data, { v: 1, at: 5, settings: { del: ['snips'] } }).settings, false)
+})
+
+test('a delete of a reshaped settings key is judged on the uploaded shape', () => {
+  // `search` is uploaded with its keys blanked, so the deleter's hash is over
+  // the shaped value. Comparing the raw local value here never matches and the
+  // delete would silently never apply.
+  const local = { ...empty(), settings: { search: { provider: 'exa', keys: { exa: 'sk-local' }, readerKey: 'rk' } } }
+  const hash = baselineFromData({ ...local, settings: { search: { provider: 'exa', keys: {}, readerKey: '' } } }, token, 1).settings.search
+  const delta = { v: 1, at: 5, settings: { del: ['search'], delH: { search: hash } } }
+  assert.equal('search' in applySyncDelta(local, delta).settings, false)
+
+  // A change the upload can see (a different provider) survives the delete.
+  const edited = { ...local, settings: { search: { provider: 'duck', keys: { exa: 'sk-other' } } } }
+  assert.equal(applySyncDelta(edited, delta).settings.search.provider, 'duck')
+  // Limitation: an edit confined to a stripped field (an API key) is invisible
+  // in the uploaded projection, so the delete cannot tell it from "unchanged"
+  // and wins. Hashing the raw secret would leak a verifier for it.
+})
+
+test('a partial order from a message edit cannot move existing messages', () => {
+  const local = { ...empty(), chats: [chat('c1', 'A', [msg('m1', 'one', 1), msg('m2', 'two', 2), msg('m3', 'three', 3)])] }
+  // A message-only edit used to arrive as `{ add: [m2], order: [m2] }`: the
+  // order listed only the message it carried, and the rest were appended after
+  // it, so an edit jumped to the top of the conversation.
+  const delta = { v: 1, at: 5, chats: { ops: [{ id: 'c1', add: [msg('m2', 'two edited', 2)], order: ['m2'] }] } }
+  const applied = applySyncDelta(local, delta)
+  assert.deepEqual(applied.chats[0].msgs.map((m) => m.id), ['m1', 'm2', 'm3'])
+  assert.equal(applied.chats[0].msgs[1].t, 'two edited')
+
+  // The baseline must agree with the store: taking the partial order there
+  // would leave one id beside a three-message chat, so the next push would
+  // re-add the two messages the order omitted.
+  const advanced = applyDeltaToBaseline(baselineFromData(local, token, 1), delta)
+  assert.deepEqual(advanced.chats.c1.m, ['m1', 'm2', 'm3'])
+  assert.equal(computeSyncDelta(advanced, applied), null)
+
+  // A full order still reorders the chat.
+  const full = { v: 1, at: 6, chats: { ops: [{ id: 'c1', order: ['m3', 'm1', 'm2'] }] } }
+  assert.deepEqual(applySyncDelta(local, full).chats[0].msgs.map((m) => m.id), ['m3', 'm1', 'm2'])
+  assert.deepEqual(applyDeltaToBaseline(baselineFromData(local, token, 1), full).chats.c1.m, ['m3', 'm1', 'm2'])
+})
+
+test('the baseline drops the chat a per-tombstone delete removed', () => {
+  const data = { ...empty(), chats: [chat('c1', 'A', [msg('m1', 'hi', 1)])] }
+  const advanced = applyDeltaToBaseline(baselineFromData(data, token, 1), { v: 1, at: 5, chats: { del: ['c1'], delAt: { c1: 5 } } })
+  assert.deepEqual(Object.keys(advanced.chats), [])
+  // The local chat is still there, so the next push re-creates it instead of
+  // leaving a phantom baseline entry behind.
+  assert.ok(computeSyncDelta(advanced, data)?.chats?.ops?.some((op) => op.id === 'c1'))
+})

@@ -19,8 +19,9 @@
  * This module also re-applies the "no heavy payloads" rule server-side, so a
  * client that forgets to shape its data still never stores file bytes, tool
  * arguments or tool results. */
-import { sha256Hex, safeEqual } from './syncStore.mjs'
+import { sha256Hex, safeEqual, SYNC_MAX_CHAT_OPS, SYNC_MAX_MESSAGES_PER_PUSH } from './syncStore.mjs'
 import { bearerToken, readBodyText } from './http.mjs'
+import { isObj, sanitizePayload, cleanChatOps, pullPage, pageSeq, pageRows } from './syncShape.mjs'
 
 const TOKEN_RE = /^byok1-([A-Za-z0-9_-]{16})-([A-Za-z0-9_-]{40,50})$/
 export const SYNC_MAX_BYTES = 8_000_000
@@ -33,11 +34,10 @@ export const SYNC_ROW_TTL_MS = 30 * 24 * 60 * 60 * 1000
  *  they are keyed by id and hold the latest revision of each message. */
 export const SYNC_DELTA_MAX = 120
 /** Upper bound on one push. Exceeding it is an error, never a silent cut: a
- *  truncated push would leave the client believing its save is stored. */
-export const SYNC_MAX_CHAT_OPS = 5000
-export const SYNC_MAX_MESSAGES_PER_PUSH = 20_000
-const MAX_TEXT = 400_000
-const MAX_TOOL_TEXT = 4000
+ *  truncated push would leave the client believing its save is stored. The
+ *  same numbers bound a pull page: every row one push wrote shares a sequence,
+ *  and a page never splits a sequence. */
+export { SYNC_MAX_CHAT_OPS, SYNC_MAX_MESSAGES_PER_PUSH }
 
 export function parseToken(raw) {
   const m = TOKEN_RE.exec(String(raw || '').trim())
@@ -54,8 +54,17 @@ async function readJson(req, max = SYNC_MAX_BYTES) {
 }
 
 const asSeq = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : fallback)
-const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
-const clip = (v, n) => (typeof v === 'string' && v.length > n ? `${v.slice(0, n)}…` : v)
+
+/* A lost compare-and-set means another writer moved the slot. Report the
+ *  sequence it actually holds, not the one this push read before losing: the
+ *  409 tells the client where to resume. Best effort — a failed re-read falls
+ *  back to the sequence this request started from. */
+async function conflictAt(backend, id, fallback) {
+  try {
+    const latest = await backend.meta(id)
+    return conflict(asSeq(latest?.seq, fallback))
+  } catch { return conflict(fallback) }
+}
 
 const conflict = (seq) => {
   const e = Error('Another device changed this sync slot. Pull the missing changes and retry.')
@@ -105,128 +114,6 @@ async function withSyncLock(id, fn) {
   }
 }
 
-/* ---- what is allowed to be stored ---- */
-
-const cleanAttachment = (value) => {
-  if (!isObj(value)) return null
-  // File bytes and extracted text are the single largest thing a message can
-  // carry. They stay on the device that attached them, always.
-  const { data, text, ...rest } = value
-  return rest
-}
-
-const cleanCall = (value) => {
-  if (!isObj(value)) return null
-  // Keep the indicator (which tool ran, whether it failed, how long it took),
-  // never its input or output.
-  const { arguments: _args, result: _result, ...rest } = value
-  return rest
-}
-
-const cleanResearch = (value) => {
-  if (!isObj(value)) return value
-  const out = {
-    id: value.id, query: clip(value.query, 2000), tier: value.tier, status: value.status,
-    startedAt: value.startedAt, finishedAt: value.finishedAt,
-    summary: clip(value.summary, 8000),
-    note: clip(value.note, 4000),
-    reasoning: clip(value.reasoning, 4000),
-    steer: clip(value.steer, 800),
-    plan: isObj(value.plan) ? {
-      title: clip(value.plan.title, 400), intro: clip(value.plan.intro, 1200),
-      steps: Array.isArray(value.plan.steps) ? value.plan.steps.slice(0, 12).map((step) => isObj(step) ? { id: step.id, label: clip(step.label, 400), state: step.state, items: Array.isArray(step.items) ? step.items.slice(0, 12).map((item) => clip(item, 400)) : undefined } : null) : undefined,
-    } : undefined,
-    steps: Array.isArray(value.steps) ? value.steps.slice(-120).map((step) => isObj(step) ? {
-      id: step.id, kind: step.kind, label: clip(step.label, 400), state: step.state,
-      lead: clip(step.lead, 2000), queries: Array.isArray(step.queries) ? step.queries.slice(0, 12).map((q) => clip(q, 400)) : undefined,
-    } : null) : undefined,
-  }
-  return out
-}
-
-/** Keep only the reader-facing conversation: text, identity, timings, tool
- *  indicators and research narration. Pure and idempotent. */
-export function cleanMessage(value) {
-  if (!isObj(value)) return null
-  const out = { ...value }
-  for (const key of ['full', 'sys', 'log', 'fx', 'ctx', 'alts', 'historyTokens', 'explicitTokens']) delete out[key]
-  if (typeof out.t === 'string') out.t = clip(out.t, MAX_TEXT)
-  if (typeof out.toolFinal === 'string') out.toolFinal = clip(out.toolFinal, MAX_TEXT)
-  if (out.toolFinal === out.t) delete out.toolFinal
-  if (typeof out.reasoning === 'string') out.reasoning = clip(out.reasoning, MAX_TOOL_TEXT)
-  if (Array.isArray(out.att)) out.att = out.att.map(cleanAttachment).filter(Boolean)
-  if (Array.isArray(out.toolRounds)) {
-    out.toolRounds = out.toolRounds.slice(0, 64).map((round) => isObj(round)
-      ? { ...round, text: clip(round.text, MAX_TOOL_TEXT), calls: Array.isArray(round.calls) ? round.calls.map(cleanCall).filter(Boolean) : [] }
-      : null).filter(Boolean)
-  }
-  if (isObj(out.research)) out.research = cleanResearch(out.research)
-  if (isObj(out.fork)) {
-    out.fork = {
-      ai: typeof out.fork.ai === 'number' ? out.fork.ai : 0,
-      paths: Array.isArray(out.fork.paths) ? out.fork.paths.slice(0, 32).map((path) => (Array.isArray(path) ? path.slice(0, 500).map(cleanMessage).filter(Boolean) : [])) : [],
-    }
-  }
-  return out
-}
-
-export function cleanChatMeta(value) {
-  if (!isObj(value)) return {}
-  const out = { ...value }
-  delete out.msgs
-  for (const key of ['title', 'name']) if (typeof out[key] === 'string') out[key] = clip(out[key], 400)
-  return out
-}
-
-/** Strip chat data from a plaintext snapshot unless the slot opted in. */
-export function sanitizePayload(payload, chatStore) {
-  if (!isObj(payload) || typeof payload.encrypted === 'string') return payload
-  const out = { ...payload }
-  if (!chatStore) { out.chats = []; out.workspaces = {}; out.selectedRevision = {}; return out }
-  if (Array.isArray(out.chats)) out.chats = out.chats.map((chat) => isObj(chat) ? { ...chat, msgs: Array.isArray(chat.msgs) ? chat.msgs.map(cleanMessage).filter(Boolean) : [] } : null).filter(Boolean)
-  return out
-}
-
-const tooLarge = (message) => {
-  const e = Error(message)
-  e.code = 'too_large'
-  e.status = 413
-  return e
-}
-
-const cleanChatOps = (chats, chatStore) => {
-  if (!chatStore || !isObj(chats)) return null
-  const del = Array.isArray(chats.del) ? chats.del.filter((id) => typeof id === 'string') : []
-  const rawOps = Array.isArray(chats.ops) ? chats.ops.filter((op) => isObj(op) && typeof op.id === 'string') : []
-  if (rawOps.length > SYNC_MAX_CHAT_OPS) throw tooLarge('This sync change touches too many chats for one request. Try again after the chat store finishes its first sync.')
-  const ops = []
-  let messageCount = 0
-  for (const raw of rawOps) {
-    // `order` is null when the client only edited an existing message: the
-    // server keeps the stored order and the message's position instead of
-    // overwriting them with an empty list.
-    const order = Array.isArray(raw.order) ? raw.order.filter((id) => typeof id === 'string') : null
-    const ordOf = new Map((order ?? []).map((id, index) => [id, index]))
-    const messages = []
-    for (const entry of [...(Array.isArray(raw.update) ? raw.update : []), ...(Array.isArray(raw.add) ? raw.add : [])]) {
-      if (!isObj(entry)) continue
-      // New clients send `{ id, body }`; the body is a sealed envelope the
-      // server must store verbatim. Older clients send the message object
-      // itself, which is cleaned before storage.
-      const sealed = isObj(entry.body) && typeof entry.body.encrypted === 'string'
-      const body = sealed ? entry.body : cleanMessage(isObj(entry.body) ? entry.body : entry)
-      const id = typeof entry.id === 'string' ? entry.id : (isObj(body) && typeof body.id === 'string' ? body.id : '')
-      if (!body || !id) continue
-      messageCount++
-      if (messageCount > SYNC_MAX_MESSAGES_PER_PUSH) throw tooLarge('This sync change carries too many messages for one request.')
-      messages.push({ id, body, ...(order ? { ord: ordOf.get(id) ?? 0 } : {}) })
-    }
-    const removed = Array.isArray(raw.del) ? raw.del.filter((id) => typeof id === 'string') : []
-    ops.push({ id: raw.id, meta: raw.meta !== undefined ? cleanChatMeta(raw.meta) : null, order, messages, removed })
-  }
-  return { ops, del }
-}
-
 async function applyChatOps(backend, id, chats, seq, at) {
   const deletes = [...(chats.del ?? [])]
   const putChats = []
@@ -269,6 +156,11 @@ async function pushLocked(body, id, secret, backend) {
   // An older client that does not know the flag must not wipe a slot another
   // (newer) device filled.
   const chatsDisabled = body.chatStore === false
+  // Three states: true/false are the push's own statement, absent means "keep
+  // whatever the slot decided". A no-intent device must not flip a policy just
+  // because it linked or compacted.
+  const policy = typeof body.chatStore === 'boolean' ? body.chatStore : undefined
+  const effectiveChatStore = policy ?? (existing?.chatStore === true)
   const at = Number.isFinite(body.at) ? Number(body.at) : Date.now()
   const delta = body.delta
   const chatOps = cleanChatOps(body.chats, chatStore)
@@ -288,17 +180,23 @@ async function pushLocked(body, id, secret, backend) {
     if (existing && requestedBase != null && requestedBase !== currentSeq) throw conflict(currentSeq)
 
     const nextSeq = currentSeq + 1
-    await backend.putFull({
+    const written = await backend.putFull({
       id,
       secretHash,
-      payload: sanitizePayload(payload, chatStore),
+      payload: sanitizePayload(payload, effectiveChatStore),
       storeVersion,
       exportVersion,
       seq: nextSeq,
       baseSeq: nextSeq,
       keepChats: !chatsDisabled,
-      chatStore,
+      // `undefined` keeps the stored policy; a new slot defaults to off.
+      chatStore: policy,
+      // The sequence claim is checked inside the write itself. A legacy client
+      // that did not name its base keeps the old whole-slot overwrite; one
+      // that did can never overwrite a change that landed after it read.
+      expectSeq: requestedBase,
     })
+    if (!written) throw await conflictAt(backend, id, currentSeq)
     if (chatStore && chatOps) await applyChatOps(backend, id, chatOps, nextSeq, at)
     return {
       ok: true,
@@ -309,7 +207,9 @@ async function pushLocked(body, id, secret, backend) {
       backend: backend.kind,
       seq: nextSeq,
       compact: false,
-      chatStore,
+      // The policy the slot now has, which is the stored one when this push
+      // stated none. The client adopts this value.
+      chatStore: effectiveChatStore,
     }
   }
 
@@ -344,14 +244,24 @@ async function pushLocked(body, id, secret, backend) {
   // A client that still packs chats inside its delta (rather than in `chats`)
   // has them extracted into per-message rows too, so both shapes converge on
   // the same store instead of one of them being dropped.
-  const embeddedChats = chatStore && isObj(delta) && isObj(delta.chats) ? cleanChatOps(delta.chats, true) : null
+  // The same policy applies to a legacy client that packs chats inside the
+  // delta: with the store off it is refused, not stored inside the envelope.
+  const embeddedChats = isObj(delta) && isObj(delta.chats) ? cleanChatOps(delta.chats, chatStore) : null
   const storesSettingsDelta = Object.keys(deltaToStore).some((key) => key !== 'v' && key !== 'at')
   // `at` is the client's change timestamp (used for delete tombstones). The
   // row's updatedAt is server time, so a client with a skewed clock can never
   // make its own slot look expired.
+  // The push's own statement records the conversation policy when it states
+  // one, so turning chats off is visible to every later pull instead of only
+  // erasing the rows once.
   const deltaCount = storesSettingsDelta
-    ? await backend.putDelta(id, nextSeq, deltaToStore, { storeVersion, exportVersion })
-    : await backend.bump(id, nextSeq, { storeVersion, exportVersion })
+    ? await backend.putDelta(id, nextSeq, deltaToStore, { storeVersion, exportVersion, chatStore: policy }, requestedBase)
+    : await backend.bump(id, nextSeq, { storeVersion, exportVersion, chatStore: policy }, requestedBase)
+  // The claim is re-checked inside the write: another process (a second
+  // Worker isolate, a second Node process) can move the slot between our read
+  // and our write, and silently replacing its change would lose that device's
+  // work while both callers saw a success.
+  if (deltaCount == null) throw await conflictAt(backend, id, currentSeq)
   const chatChanges = chatOps ?? embeddedChats
   if (chatChanges) await applyChatOps(backend, id, chatChanges, nextSeq, at)
   // Turning the chat store off removes every stored conversation immediately.
@@ -368,7 +278,7 @@ async function pushLocked(body, id, secret, backend) {
     // ask the client to send one full snapshot now so the legacy payload and
     // its (possibly chat-bearing) log leave the database immediately.
     compact: deltaCount >= SYNC_DELTA_MAX || !(await backend.hasSnapshot?.(id) ?? true),
-    chatStore,
+    chatStore: effectiveChatStore,
   }
 }
 
@@ -422,6 +332,10 @@ export async function handleSyncPull(req, backend) {
     exportVersion: row.exportVersion,
     updatedAt: row.updatedAt,
     backend: backend.kind,
+    // The slot's conversation policy is shared state, not a per-device default:
+    // a device that links to a slot which stores chats must be able to adopt
+    // that policy instead of pushing its own default (off) and erasing them.
+    chatStore: row.chatStore === true,
   }
 
   // The common idle poll: nothing but this small metadata body.
@@ -443,21 +357,23 @@ export async function handleSyncPull(req, backend) {
     // it is missing.
     const entitySince = since != null && since > 0 && since < baseSeq ? since : 0
     const changes = await backend.changes(id, baseSeq, entitySince)
+    const page = pullPage(changes)
     return {
       ...common,
+      // A capped page stops at what it delivered, never at the slot's newest
+      // sequence; `more` says to keep pulling from there.
+      seq: pageSeq(page, seq),
       full: true,
       payload,
-      ...(changes.deltas.length ? { deltas: changes.deltas } : {}),
-      ...(changes.chats.length ? { chats: changes.chats } : {}),
-      ...(changes.messages.length ? { messages: changes.messages } : {}),
+      ...pageRows(page),
     }
   }
 
   const changes = await backend.changes(id, since)
+  const page = pullPage(changes)
   return {
     ...common,
-    ...(changes.deltas.length ? { deltas: changes.deltas } : {}),
-    ...(changes.chats.length ? { chats: changes.chats } : {}),
-    ...(changes.messages.length ? { messages: changes.messages } : {}),
+    seq: pageSeq(page, seq),
+    ...pageRows(page),
   }
 }

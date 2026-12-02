@@ -34,6 +34,21 @@ const MEM_MAX_ROWS = 200
 const MEM_MAX_BYTES = 64_000_000
 let memBytes = 0
 
+/* One pull page, per row kind. The protocol layer (sync.mjs) trims every page
+ * to these soft caps and then stops the page at the last sequence it fully
+ * delivers, so a capped read can never make a client believe it is caught up.
+ * `changes()` must return whole sequences, so it reads `SYNC_MAX_* + 1` rows
+ * for chats and messages (the bound one push can write at one seq) and one
+ * extra delta. */
+export const SYNC_PULL_MAX_DELTAS = 500
+export const SYNC_PULL_MAX_CHATS = 2000
+export const SYNC_PULL_MAX_MESSAGES = 5000
+/** Upper bound on one push, enforced by the protocol layer. A pull read must
+ *  be able to fetch every row one push wrote at a single sequence, because a
+ *  page never splits a sequence: these bound that read. */
+export const SYNC_MAX_CHAT_OPS = 5000
+export const SYNC_MAX_MESSAGES_PER_PUSH = 20_000
+
 function jsonBytes(value) {
   try { return JSON.stringify(value ?? {}).length } catch { return 0 }
 }
@@ -68,6 +83,22 @@ function newRecord(fields) {
 }
 
 const msgKey = (chatId, id) => `${chatId}\u0000${id}`
+
+/** Bounded fan-out for row writes. A chunked first sync can carry thousands of
+ *  rows; firing one statement per row through `Promise.all` is a burst the
+ *  serverless driver's pool cannot serve (and hits its own query limits), so at
+ *  most `SYNC_WRITE_CONCURRENCY` statements are in flight. */
+export const SYNC_WRITE_CONCURRENCY = 16
+async function mapLimit(items, fn, limit = SYNC_WRITE_CONCURRENCY) {
+  const width = Math.max(1, Math.min(limit, items.length))
+  let next = 0
+  await Promise.all(Array.from({ length: width }, async () => {
+    while (next < items.length) {
+      const index = next++
+      await fn(items[index], index)
+    }
+  }))
+}
 
 export function memStore() {
   return {
@@ -124,8 +155,16 @@ export function memStore() {
       while (mem.size > MEM_MAX_ROWS || (memBytes > MEM_MAX_BYTES && mem.size > 1)) forget(mem.keys().next().value)
       return next
     },
-    async putFull({ id, secretHash, payload, storeVersion, exportVersion, seq, baseSeq, keepChats, chatStore }) {
+    async putFull({ id, secretHash, payload, storeVersion, exportVersion, seq, baseSeq, keepChats, chatStore, expectSeq = null }) {
       const previous = mem.get(id)?.row
+      // Compare-and-set: a full push built on a sequence another device already
+      // moved past must lose, never overwrite the newer work. `null` means the
+      // claim failed and is reported as a conflict by the protocol layer.
+      // Only an existing row can lose the claim: a missing row is a first push
+      // (or a re-seed after the slot expired) and is created whatever base it
+      // names, exactly like Neon's guarded upsert. Rejecting it turned a
+      // stale-base re-seed into a permanent 409 the client could not resolve.
+      if (expectSeq != null && previous && previous.seq !== expectSeq) return null
       const next = newRecord({
         id,
         secretHash,
@@ -134,7 +173,8 @@ export function memStore() {
         exportVersion,
         seq,
         baseSeq,
-        chatStore: chatStore === true,
+        // A push that states no policy keeps the slot's; a new slot starts off.
+        chatStore: typeof chatStore === 'boolean' ? chatStore : previous?.chatStore === true,
         updatedAt: Date.now(),
         deltas: [],
         chats: keepChats ? (previous?.chats ?? new Map()) : new Map(),
@@ -146,13 +186,15 @@ export function memStore() {
       while (mem.size > MEM_MAX_ROWS || (memBytes > MEM_MAX_BYTES && mem.size > 1)) forget(mem.keys().next().value)
       return next
     },
-    async putDelta(id, seq, delta, meta = {}) {
+    async putDelta(id, seq, delta, meta = {}, expectSeq = null) {
       const entry = mem.get(id)
-      if (!entry) return 0
+      if (!entry) return null
+      if (expectSeq != null && entry.row.seq !== expectSeq) return null
       entry.row.deltas.push({ seq, delta })
       entry.row.seq = seq
       if (meta.storeVersion != null) entry.row.storeVersion = meta.storeVersion
       if (meta.exportVersion != null) entry.row.exportVersion = meta.exportVersion
+      if (typeof meta.chatStore === 'boolean') entry.row.chatStore = meta.chatStore
       entry.row.updatedAt = meta.updatedAt ?? Date.now()
       memBytes -= entry.bytes
       entry.bytes = recordBytes(entry.row)
@@ -160,12 +202,14 @@ export function memStore() {
       return entry.row.deltas.length
     },
     /** Chat-only push: advance the slot sequence without a settings delta. */
-    async bump(id, seq, meta = {}) {
+    async bump(id, seq, meta = {}, expectSeq = null) {
       const entry = mem.get(id)
-      if (!entry) return 0
+      if (!entry) return null
+      if (expectSeq != null && entry.row.seq !== expectSeq) return null
       entry.row.seq = seq
       if (meta.storeVersion != null) entry.row.storeVersion = meta.storeVersion
       if (meta.exportVersion != null) entry.row.exportVersion = meta.exportVersion
+      if (typeof meta.chatStore === 'boolean') entry.row.chatStore = meta.chatStore
       entry.row.updatedAt = meta.updatedAt ?? Date.now()
       return entry.row.deltas.length
     },
@@ -256,11 +300,20 @@ export function redact(text, limit = 300) {
 }
 
 let neonClient = null
-async function neonStore(env = process.env) {
-  if (!env.DATABASE_URL) return null
-  if (neonClient) return neonClient
-  const { neon } = await import('@neondatabase/serverless')
-  const sql = neon(env.DATABASE_URL)
+/** Build the Neon backend over a SQL driver. `sqlFn` is the driver seam the
+ *  tests use (a recording fake), so the guarded writes' control flow is proven
+ *  without a database; production passes nothing and the driver is created from
+ *  DATABASE_URL once per process. */
+export async function neonStore(env = process.env, sqlFn = null) {
+  if (!sqlFn) {
+    if (!env.DATABASE_URL) return null
+    if (neonClient) return neonClient
+  }
+  let sql = sqlFn
+  if (!sql) {
+    const { neon } = await import('@neondatabase/serverless')
+    sql = neon(env.DATABASE_URL)
+  }
   let ready = null
   /* Create-on-first-use keeps a fresh deployment working without a manual
    * migration step. The original single-row table is upgraded in place: its
@@ -302,7 +355,7 @@ async function neonStore(env = process.env) {
     chatStore: r.chat_store === true,
   } : null
 
-  neonClient = {
+  const client = {
     kind: 'neon',
     async get(id) {
       await ensure()
@@ -346,11 +399,11 @@ async function neonStore(env = process.env) {
       const deltaFrom = since == null ? 0 : Number(since)
       const entityFrom = entitySince == null ? 0 : Number(entitySince)
       const [deltas, legacyRow, chats, messages] = await Promise.all([
-        sql`select seq, delta from sync_deltas where id = ${id} and seq > ${deltaFrom} order by seq asc limit 500`,
+        sql`select seq, delta from sync_deltas where id = ${id} and seq > ${deltaFrom} order by seq asc limit ${SYNC_PULL_MAX_DELTAS + 1}`,
         // A slot written before the split keeps its log in the metadata row.
         sql`select deltas from sync_states where id = ${id} limit 1`,
-        sql`select chat_id, meta, ord, seq, at, deleted from sync_chats where id = ${id} and seq > ${entityFrom} order by seq asc limit 2000`,
-        sql`select chat_id, msg_id, body, ord, seq, at, deleted from sync_messages where id = ${id} and seq > ${entityFrom} order by seq asc limit 5000`,
+        sql`select chat_id, meta, ord, seq, at, deleted from sync_chats where id = ${id} and seq > ${entityFrom} order by seq asc limit ${SYNC_MAX_CHAT_OPS + 1}`,
+        sql`select chat_id, msg_id, body, ord, seq, at, deleted from sync_messages where id = ${id} and seq > ${entityFrom} order by seq asc limit ${SYNC_MAX_MESSAGES_PER_PUSH + 1}`,
       ])
       let legacy = legacyRow[0]?.deltas
       if (typeof legacy === 'string') { try { legacy = JSON.parse(legacy) } catch { legacy = [] } }
@@ -366,14 +419,23 @@ async function neonStore(env = process.env) {
         messages: messages.map((r) => ({ chatId: r.chat_id, id: r.msg_id, body: r.body ?? {}, ord: Number(r.ord) || 0, seq: Number(r.seq) || 0, at: Number(r.at) || 0, deleted: r.deleted === true })),
       }
     },
-    async putFull({ id, secretHash, payload, storeVersion, exportVersion, seq, baseSeq, keepChats, chatStore }) {
+    async putFull({ id, secretHash, payload, storeVersion, exportVersion, seq, baseSeq, keepChats, chatStore, expectSeq = null }) {
       await ensure()
-      await sql`insert into sync_states (id, secret_hash, payload, store_version, export_version, seq, base_seq, deltas, chat_store, updated_at)
+      // `expectSeq` makes the sequence claim a compare-and-set inside the same
+      // statement that moves it, so two workers cannot both win from one base
+      // sequence. An empty result means another writer got there first; the
+      // caller reports a conflict and writes nothing else.
+      const expect = expectSeq == null ? null : Number(expectSeq)
+      const claimed = await sql`insert into sync_states (id, secret_hash, payload, store_version, export_version, seq, base_seq, deltas, chat_store, updated_at)
         values (${id}, ${secretHash}, '{}'::jsonb, ${storeVersion ?? 18}, ${exportVersion ?? 4}, ${seq ?? 0}, ${baseSeq ?? seq ?? 0}, '[]'::jsonb, ${chatStore === true}, now())
         on conflict (id) do update set secret_hash = excluded.secret_hash, payload = '{}'::jsonb,
           store_version = excluded.store_version, export_version = excluded.export_version,
           seq = excluded.seq, base_seq = excluded.base_seq, deltas = '[]'::jsonb,
-          chat_store = excluded.chat_store, updated_at = now()`
+          chat_store = coalesce(${typeof chatStore === 'boolean' ? chatStore : null}::boolean, sync_states.chat_store),
+          updated_at = now()
+        where ${expect}::bigint is null or sync_states.seq = ${expect}::bigint
+        returning seq`
+      if (!claimed.length) return null
       await sql`insert into sync_snapshots (id, payload) values (${id}, ${JSON.stringify(payload ?? {})}::jsonb)
         on conflict (id) do update set payload = excluded.payload`
       await sql`delete from sync_deltas where id = ${id}`
@@ -383,28 +445,48 @@ async function neonStore(env = process.env) {
       }
       return { id, seq, baseSeq: baseSeq ?? seq ?? 0 }
     },
-    async putDelta(id, seq, delta, meta = {}) {
+    async putDelta(id, seq, delta, meta = {}, expectSeq = null) {
       await ensure()
-      await sql`insert into sync_deltas (id, seq, delta) values (${id}, ${seq}, ${JSON.stringify(delta)}::jsonb)
-        on conflict (id, seq) do update set delta = excluded.delta`
-      const rows = await sql`update sync_states set seq = ${seq}, updated_at = now(),
-        store_version = ${meta.storeVersion ?? 18}, export_version = ${meta.exportVersion ?? 4}
-        where id = ${id} returning (select count(*) from sync_deltas d where d.id = ${id}) as delta_count`
+      // Claiming the sequence and writing the change are one statement: the
+      // claim only matches when the slot is still at the base this push was
+      // built on, and the insert is gated on that claim. Two workers pushing
+      // the same base therefore cannot both store a change at the same seq —
+      // the loser's insert selects no rows and it reports a conflict.
+      const expect = expectSeq == null ? null : Number(expectSeq)
+      const rows = await sql`with claimed as (
+          update sync_states set seq = ${seq}, updated_at = now(),
+            store_version = ${meta.storeVersion ?? 18}, export_version = ${meta.exportVersion ?? 4},
+            chat_store = coalesce(${meta.chatStore === undefined ? null : meta.chatStore}::boolean, sync_states.chat_store)
+          where id = ${id} and (${expect}::bigint is null or seq = ${expect}::bigint)
+          returning seq
+        ), written as (
+          insert into sync_deltas (id, seq, delta)
+            select ${id}, ${seq}, ${JSON.stringify(delta)}::jsonb where exists (select 1 from claimed)
+            on conflict (id, seq) do update set delta = excluded.delta
+            returning seq
+        )
+        select (select count(*) from sync_deltas d where d.id = ${id}) + 1 as delta_count from claimed`
+      if (!rows.length) return null
       return Number(rows[0]?.delta_count) || 0
     },
-    async bump(id, seq, meta = {}) {
+    async bump(id, seq, meta = {}, expectSeq = null) {
       await ensure()
+      const expect = expectSeq == null ? null : Number(expectSeq)
       const rows = await sql`update sync_states set seq = ${seq}, updated_at = now(),
-        store_version = ${meta.storeVersion ?? 18}, export_version = ${meta.exportVersion ?? 4}
-        where id = ${id} returning (select count(*) from sync_deltas d where d.id = ${id}) as delta_count`
+        store_version = ${meta.storeVersion ?? 18}, export_version = ${meta.exportVersion ?? 4},
+        chat_store = coalesce(${meta.chatStore === undefined ? null : meta.chatStore}::boolean, sync_states.chat_store)
+        where id = ${id} and (${expect}::bigint is null or seq = ${expect}::bigint)
+        returning (select count(*) from sync_deltas d where d.id = ${id}) as delta_count`
+      if (!rows.length) return null
       return Number(rows[0]?.delta_count) || 0
     },
     async putChats(id, rows, seq) {
       if (!rows.length) return
       await ensure()
       // Independent rows, one round trip's worth of latency rather than one
-      // per chat (a first sync can carry hundreds).
-      await Promise.all(rows.map((row) => {
+      // per chat (a first sync can carry hundreds), at a bounded concurrency so
+      // one push cannot open a connection per row at once.
+      await mapLimit(rows, (row) => {
         const deleted = row.deleted === true
         const at = row.at ?? Date.now()
         const hasOrder = Array.isArray(row.order)
@@ -431,12 +513,12 @@ async function neonStore(env = process.env) {
         return sql`insert into sync_chats (id, chat_id, meta, ord, seq, at, deleted)
           values (${id}, ${row.id}, ${metaJson}::jsonb, '[]'::jsonb, ${seq}, ${at}, false)
           on conflict (id, chat_id) do update set meta = excluded.meta, seq = excluded.seq, at = excluded.at, deleted = false`
-      }))
+      })
     },
     async putMessages(id, rows, seq) {
       if (!rows.length) return
       await ensure()
-      await Promise.all(rows.map((row) => {
+      await mapLimit(rows, (row) => {
         const deleted = row.deleted === true
         const bodyJson = JSON.stringify(deleted ? {} : (row.body ?? {}))
         const at = row.at ?? Date.now()
@@ -449,20 +531,20 @@ async function neonStore(env = process.env) {
         return sql`insert into sync_messages (id, chat_id, msg_id, body, ord, seq, at, deleted)
           values (${id}, ${row.chatId}, ${row.id}, ${bodyJson}::jsonb, 0, ${seq}, ${at}, ${deleted})
           on conflict (id, chat_id, msg_id) do update set body = excluded.body, seq = excluded.seq, at = excluded.at, deleted = excluded.deleted`
-      }))
+      })
     },
     async delChats(id, chatIds, seq) {
       if (!chatIds.length) return
       await ensure()
       const at = Date.now()
-      await Promise.all([
-        ...chatIds.map((chatId) => sql`insert into sync_chats (id, chat_id, meta, ord, seq, at, deleted)
+      await mapLimit(chatIds.flatMap((chatId) => [
+        () => sql`insert into sync_chats (id, chat_id, meta, ord, seq, at, deleted)
           values (${id}, ${chatId}, '{}'::jsonb, '[]'::jsonb, ${seq}, ${at}, true)
-          on conflict (id, chat_id) do update set meta = '{}'::jsonb, ord = '[]'::jsonb, seq = excluded.seq, at = excluded.at, deleted = true`),
+          on conflict (id, chat_id) do update set meta = '{}'::jsonb, ord = '[]'::jsonb, seq = excluded.seq, at = excluded.at, deleted = true`,
         // A chat tombstone carries the deletion; its message bodies are no
         // longer needed by any device that pulls the tombstone.
-        ...chatIds.map((chatId) => sql`delete from sync_messages where id = ${id} and chat_id = ${chatId}`),
-      ])
+        () => sql`delete from sync_messages where id = ${id} and chat_id = ${chatId}`,
+      ]), (write) => write())
     },
     async delChatRows(id) {
       await ensure()
@@ -482,7 +564,8 @@ async function neonStore(env = process.env) {
       await sql`update sync_states set updated_at = to_timestamp(${Math.floor(at / 1000)}) where id = ${id}`
     },
   }
-  return neonClient
+  if (!sqlFn) neonClient = client
+  return client
 }
 
 /* Whether the Neon backend is on. `SYNC_BACKEND` wins when it is set: "memory"

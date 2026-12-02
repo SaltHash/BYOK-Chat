@@ -41,8 +41,43 @@ const SYNC_MESSAGE_OPTIONS = {
   alternatives: false,
 }
 
+/** One uploaded message must fit the request budget the chunker enforces. The
+ *  app will happily hold a 600k-character reply plus a 600k tool summary plus a
+ *  fork of 32 alternate transcripts, and the shaper keeps all three, so a
+ *  single legal message can otherwise seal to a record no request can carry
+ *  (or, worse, be refused on read by the decrypt cap). Local copies are
+ *  untouched: this only shapes what travels. */
+export const SYNC_MESSAGE_MAX_BYTES = 1_400_000
+
+function capMessageForSync(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const json = JSON.stringify(value)
+  // Cheap pre-check: UTF-16 length × 3 is an upper bound on UTF-8 bytes, so a
+  // small message skips encoding entirely.
+  if (json.length * 3 <= SYNC_MESSAGE_MAX_BYTES) return value
+  if (new TextEncoder().encode(json).length <= SYNC_MESSAGE_MAX_BYTES) return value
+  let out: Obj = { ...(value as Obj) }
+  // Heaviest first: fork transcripts are 32 × 500 nested messages, tool rounds
+  // repeat the visible text. The reader-facing reply text is clipped last.
+  for (const key of ['fork', 'toolRounds'] as const) {
+    if (!(key in out)) continue
+    delete out[key]
+    if (new TextEncoder().encode(JSON.stringify(out)).length <= SYNC_MESSAGE_MAX_BYTES) return { ...out, truncated: true }
+  }
+  for (const key of ['toolFinal', 't'] as const) {
+    if (typeof out[key] !== 'string') continue
+    out[key] = clip(out[key] as string, Math.floor(SYNC_MESSAGE_MAX_BYTES / 4))
+    if (new TextEncoder().encode(JSON.stringify(out)).length <= SYNC_MESSAGE_MAX_BYTES) return { ...out, truncated: true }
+  }
+  return { ...out, truncated: true }
+}
+
 export function shapeChatForSync(c: unknown): unknown {
-  return leanChat(c, SYNC_MESSAGE_OPTIONS)
+  const lean = leanChat(c, SYNC_MESSAGE_OPTIONS)
+  if (!lean || typeof lean !== 'object' || Array.isArray(lean)) return lean
+  const chat = lean as Obj
+  if (!Array.isArray(chat.msgs)) return chat
+  return { ...chat, msgs: chat.msgs.map(capMessageForSync) }
 }
 
 /** Workspaces are generated project files, so they are user-facing and only
@@ -115,4 +150,4 @@ export function shapeSyncData(data: SyncData, options: SyncShapeOptions = {}): S
 
 /** One message, exactly as uploaded. Exposed for tests and for the server-side
  *  equivalent in server/sync.mjs. */
-export const shapeMessageForSync = (m: unknown): unknown => leanMessage(m, SYNC_MESSAGE_OPTIONS)
+export const shapeMessageForSync = (m: unknown): unknown => capMessageForSync(leanMessage(m, SYNC_MESSAGE_OPTIONS))

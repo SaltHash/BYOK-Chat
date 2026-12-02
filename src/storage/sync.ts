@@ -92,34 +92,61 @@ export function checkSyncCompat(payload: Pick<SyncPayload, 'v' | 'storeVersion'>
  * by older builds are still accepted on pull. */
 export type SyncEnvelope = { encrypted: string }
 
-/* Worker/Node hosts cap request bodies at 8 MB; base64 inflates by ~4/3, so
- * keep the plaintext JSON under about 5.7 MB. */
-export const SYNC_PLAINTEXT_MAX_BYTES = 5_700_000
+/* Worker/Node hosts cap request bodies at 8 MB. The envelope is base64 of the
+ * ciphertext, so the sealed string is what has to fit — not the plaintext.
+ * Since the payload is compressed before it is sealed, a history several times
+ * larger than the old 5.7 MB plaintext cap can now sync, so the check measures
+ * the envelope it is about to upload instead of guessing from the JSON length.
+ *
+ * The cap is deliberately below the transport limit: a full push carries the
+ * snapshot *and* the first chat chunk in one body (`pushFull`), so the snapshot
+ * must leave room for it or the request dies as a 413 after all the work. */
+export const SYNC_ENVELOPE_MAX_CHARS = 5_300_000
+/** Worst-case wire size of one chat chunk. Two different bounds feed it: a group
+ *  of ops is capped at `CHAT_PUSH_MAX_BYTES` (1.4 M UTF-8 bytes), which seals to
+ *  ~1.87 M; a single message is capped at 600 k characters by the shaper, which
+ *  is up to 1.8 M UTF-8 bytes and ~2.4 M sealed. 2.6 M covers both. Keep in step
+ *  with `src/storage/chatSync.ts` and `src/storage/lean.ts`. */
+export const SYNC_CHAT_CHUNK_RESERVE = 2_600_000
+/** Fail fast instead of JSON-stringifying and compressing an absurd local store.
+ *  Chosen so the worst realistic case (text compressing ~3x) still lands under
+ *  the transport cap; it is a safety bound, not the user-facing limit. */
+export const SYNC_PLAINTEXT_HARD_MAX = 24_000_000
+
+const SYNC_LIMIT_MB = (SYNC_ENVELOPE_MAX_CHARS / 1e6).toFixed(1)
+
+async function sealForSync(json: string, token: string, purpose: 'payload' | 'delta', what: 'data' | 'change'): Promise<SyncEnvelope> {
+  const bytes = new TextEncoder().encode(json).length
+  if (bytes > SYNC_PLAINTEXT_HARD_MAX) {
+    throw Error(`This sync ${what} is too large to prepare (${(bytes / 1e6).toFixed(1)} MB; the limit is about ${(SYNC_PLAINTEXT_HARD_MAX / 1e6).toFixed(0)} MB before compression). Trim chats, or export a file backup instead.`)
+  }
+  const encrypted = await encryptSecret(json, token, purpose)
+  if (encrypted.length > SYNC_ENVELOPE_MAX_CHARS) {
+    throw Error(`This sync ${what} is too large to store (${(encrypted.length / 1e6).toFixed(1)} MB sealed; the limit is about ${SYNC_LIMIT_MB} MB). Trim chats, or export a file backup instead.`)
+  }
+  return { encrypted }
+}
 
 export async function encryptSyncPayload(payload: SyncPayload, token: string): Promise<SyncEnvelope> {
-  const json = JSON.stringify(payload)
-  const bytes = new TextEncoder().encode(json).length
-  if (bytes > SYNC_PLAINTEXT_MAX_BYTES) {
-    throw Error(`This sync data is too large to encrypt (${(bytes / 1e6).toFixed(1)} MB; the limit is about 5.7 MB). Trim chats, or export a file backup instead.`)
-  }
-  return { encrypted: await encryptSecret(json, token, 'payload') }
+  return sealForSync(JSON.stringify(payload), token, 'payload', 'data')
 }
 
 /* Deltas use the same token-derived envelope as the full snapshot, one
  * envelope per push. The server only ever sees ciphertext, so a pull since a
  * sequence can hand back exactly the envelopes that device missed. */
 export async function encryptSyncDelta(delta: unknown, token: string): Promise<SyncEnvelope> {
-  const json = JSON.stringify(delta)
-  const bytes = new TextEncoder().encode(json).length
-  if (bytes > SYNC_PLAINTEXT_MAX_BYTES) {
-    throw Error(`This sync change is too large to encrypt (${(bytes / 1e6).toFixed(1)} MB; the limit is about 5.7 MB). Split the workspace into smaller files, or export a file backup instead.`)
-  }
-  return { encrypted: await encryptSecret(json, token, 'delta') }
+  return sealForSync(JSON.stringify(delta), token, 'delta', 'change')
 }
 
 export async function decryptSyncDelta(body: unknown, token: string): Promise<unknown> {
   if (body && typeof body === 'object' && typeof (body as SyncEnvelope).encrypted === 'string') {
-    return JSON.parse(await decryptSecret((body as SyncEnvelope).encrypted, token, 'delta')) as unknown
+    try { return JSON.parse(await decryptSecret((body as SyncEnvelope).encrypted, token, 'delta')) as unknown }
+    catch (error) {
+      // A record that authenticates but is not JSON must not surface as a raw
+      // parser error: it is the same class of failure as a corrupt envelope.
+      if (error instanceof SyntaxError) throw Error('That sync change is corrupt.')
+      throw error
+    }
   }
   if (body && typeof body === 'object') return body
   throw Error('That sync delta is not usable.')
@@ -127,7 +154,11 @@ export async function decryptSyncDelta(body: unknown, token: string): Promise<un
 
 export async function decryptSyncPayload(body: unknown, token: string): Promise<SyncPayload> {
   if (body && typeof body === 'object' && typeof (body as SyncEnvelope).encrypted === 'string') {
-    return JSON.parse(await decryptSecret((body as SyncEnvelope).encrypted, token, 'payload')) as SyncPayload
+    try { return JSON.parse(await decryptSecret((body as SyncEnvelope).encrypted, token, 'payload')) as SyncPayload }
+    catch (error) {
+      if (error instanceof SyntaxError) throw Error('That sync slot is corrupt.')
+      throw error
+    }
   }
   // Legacy plaintext payload from a device running an older build.
   if (body && typeof body === 'object') return body as SyncPayload
@@ -143,7 +174,11 @@ export async function encryptChatPart(value: unknown, token: string, purpose: 'm
 
 export async function decryptChatPart(body: unknown, token: string, purpose: 'message' | 'chat'): Promise<unknown> {
   if (body && typeof body === 'object' && typeof (body as SyncEnvelope).encrypted === 'string') {
-    return JSON.parse(await decryptSecret((body as SyncEnvelope).encrypted, token, purpose)) as unknown
+    try { return JSON.parse(await decryptSecret((body as SyncEnvelope).encrypted, token, purpose)) as unknown }
+    catch (error) {
+      if (error instanceof SyntaxError) throw Error('That synced message is corrupt.')
+      throw error
+    }
   }
   if (body && typeof body === 'object') return body
   return null

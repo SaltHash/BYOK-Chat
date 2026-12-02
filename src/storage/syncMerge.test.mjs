@@ -25,12 +25,55 @@ const chat = (id, at, project, msgs = 1) => ({
 })
 const empty = (local = {}) => ({ settings: {}, chats: [], workspaces: {}, selectedRevision: {}, ...local })
 
+test('a pull during a live reply never overwrites the in-flight message text', () => {
+  // Ids match while a reply is streaming into the same message id. The manual
+  // "Pull and merge" path is not gated on `busy`, so the merge must take the
+  // slot's chat metadata without touching this device's live messages.
+  // The store creates a reply with `log: []` and fills it when the attempt
+  // finishes (src/store.ts), so that is the live shape.
+  const live = [{ id: 'm1', r: 'assistant', t: 'partial live text', at: 100, log: [] }]
+  const local = empty({ chats: [{ id: 'c1', title: 'Old name', msgs: live }] })
+  const remote = empty({ chats: [{ id: 'c1', title: 'Renamed elsewhere', msgs: [{ ...live[0], t: 'older pushed text' }] }] })
+  const out = mergeSyncData(local, remote)
+  assert.equal(out.chats[0].msgs[0].t, 'partial live text')
+  assert.equal(out.chats[0].title, 'Renamed elsewhere')
+
+  // One extra remote message makes the sequences differ, so the richer copy
+  // supplies the chat; the shared id must still keep the local live text.
+  const remote2 = empty({ chats: [{ id: 'c1', title: 'Renamed elsewhere', msgs: [{ ...live[0], t: 'older pushed text' }, { id: 'm2', r: 'assistant', t: 'newer remote reply', at: 110 }] }] })
+  const out2 = mergeSyncData(local, remote2)
+  assert.deepEqual(out2.chats[0].msgs.map((m) => m.id), ['m1', 'm2'])
+  assert.equal(out2.chats[0].msgs[0].t, 'partial live text')
+  assert.equal(out2.chats[0].msgs[1].t, 'newer remote reply')
+})
+
 test('chats union by id and the richer copy wins', () => {
   const local = empty({ chats: [chat('a', 100), chat('b', 100)] })
   const remote = empty({ chats: [chat('a', 200, undefined, 3), chat('c', 100)] })
   const out = mergeSyncData(local, remote)
   assert.deepEqual(out.chats.map((c) => c.id), ['a', 'b', 'c'])
   assert.equal(out.chats[0].msgs.length, 3)
+})
+
+test('a rename or archive on the other device survives a full merge', () => {
+  const msgs = [{ id: 'm1', r: 'user', t: 'hi', at: 100 }]
+  const local = empty({ chats: [{ id: 'c1', title: 'Old name', msgs }] })
+  const remote = empty({ chats: [{ id: 'c1', title: 'New name', archived: true, archivedAt: 500, msgs }] })
+  const merged = mergeSyncData(local, remote)
+  assert.equal(merged.chats[0].title, 'New name')
+  assert.equal(merged.chats[0].archived, true)
+
+  // A remote copy that is behind must not revert the newer local chat.
+  const localAhead = empty({ chats: [{ id: 'c1', title: 'Local', msgs: [...msgs, { id: 'm2', r: 'assistant', t: 'newer', at: 200 }] }] })
+  const remoteBehind = empty({ chats: [{ id: 'c1', title: 'Remote', msgs }] })
+  assert.equal(mergeSyncData(localAhead, remoteBehind).chats[0].title, 'Local')
+  assert.equal(mergeSyncData(localAhead, remoteBehind).chats[0].msgs.length, 2)
+
+  // The local-only attempt log is still kept for an unchanged message when the
+  // remote metadata is adopted.
+  const log = [{ n: 'A', m: 'model', tin: 1, tout: 1, at: 100 }]
+  const withLog = empty({ chats: [{ id: 'c1', title: 'Old name', msgs: [{ ...msgs[0], log }] }] })
+  assert.deepEqual(mergeSyncData(withLog, remote).chats[0].msgs[0].log, log)
 })
 
 test('identical chats under different ids collapse, empty chats never do', () => {
@@ -85,6 +128,21 @@ test('workspaces union by id and their revisions union by id in time order', () 
   const out = mergeSyncData(local, remote)
   assert.deepEqual(out.workspaces.w.revisions.map((r) => r.id), ['r1', 'r2'])
   assert.ok(out.workspaces.x)
+})
+
+test('the workspace copy with the newer revision also supplies its metadata', () => {
+  const local = empty({ workspaces: { w: { id: 'w', name: 'Old name', revisions: [{ id: 'r1', createdAt: 1, files: [] }] } } })
+  const remote = empty({ workspaces: { w: { id: 'w', name: 'New name', revisions: [{ id: 'r2', createdAt: 2, files: [{ path: 'a', content: 'b' }] }] } } })
+  const merged = mergeSyncData(local, remote)
+  assert.equal(merged.workspaces.w.name, 'New name')
+  assert.deepEqual(merged.workspaces.w.revisions.map((r) => r.id), ['r1', 'r2'])
+
+  // The newer local revision keeps the local metadata and still takes the
+  // remote revision into the union.
+  const localNewer = empty({ workspaces: { w: { id: 'w', name: 'Mine', revisions: [{ id: 'r3', createdAt: 3, files: [] }] } } })
+  const out = mergeSyncData(localNewer, remote)
+  assert.equal(out.workspaces.w.name, 'Mine')
+  assert.deepEqual(out.workspaces.w.revisions.map((r) => r.id), ['r2', 'r3'])
 })
 
 test('remote and local modes take one side while merge keeps both', () => {
