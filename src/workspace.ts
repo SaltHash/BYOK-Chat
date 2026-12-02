@@ -1,6 +1,8 @@
 /* Pure workspace file-artifact helpers. No DOM, no store imports — kept side-effect
    free so the logic stays unit-testable from src/workspace.test.mjs. */
 
+import { utf8Bytes } from './storage/bytes'
+
 export const WORKSPACE_TOOL = 'workspace_upsert'
 export const WORKSPACE_MAX_CONTENT = 200000
 export const WORKSPACE_MAX_PATH = 200
@@ -376,7 +378,7 @@ export function zipFilename(files: { path: string }[]): string {
 }
 
 export const workspaceSize = (s: string) => {
-  const n = new TextEncoder().encode(s).length
+  const n = utf8Bytes(s)
   return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(2)} MB`
 }
 export const workspaceLines = (s: string) => (s ? s.split('\n').length : 0)

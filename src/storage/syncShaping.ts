@@ -17,6 +17,7 @@
  */
 
 import { leanChat, leanMessage, leanProject } from './lean'
+import { jsonBytes, utf8Bytes } from './bytes'
 import type { SyncData } from './syncMerge'
 
 type Obj = Record<string, unknown>
@@ -55,19 +56,19 @@ function capMessageForSync(value: unknown): unknown {
   // Cheap pre-check: UTF-16 length × 3 is an upper bound on UTF-8 bytes, so a
   // small message skips encoding entirely.
   if (json.length * 3 <= SYNC_MESSAGE_MAX_BYTES) return value
-  if (new TextEncoder().encode(json).length <= SYNC_MESSAGE_MAX_BYTES) return value
+  if (utf8Bytes(json) <= SYNC_MESSAGE_MAX_BYTES) return value
   let out: Obj = { ...(value as Obj) }
   // Heaviest first: fork transcripts are 32 × 500 nested messages, tool rounds
   // repeat the visible text. The reader-facing reply text is clipped last.
   for (const key of ['fork', 'toolRounds'] as const) {
     if (!(key in out)) continue
     delete out[key]
-    if (new TextEncoder().encode(JSON.stringify(out)).length <= SYNC_MESSAGE_MAX_BYTES) return { ...out, truncated: true }
+    if (jsonBytes(out) <= SYNC_MESSAGE_MAX_BYTES) return { ...out, truncated: true }
   }
   for (const key of ['toolFinal', 't'] as const) {
     if (typeof out[key] !== 'string') continue
     out[key] = clip(out[key] as string, Math.floor(SYNC_MESSAGE_MAX_BYTES / 4))
-    if (new TextEncoder().encode(JSON.stringify(out)).length <= SYNC_MESSAGE_MAX_BYTES) return { ...out, truncated: true }
+    if (jsonBytes(out) <= SYNC_MESSAGE_MAX_BYTES) return { ...out, truncated: true }
   }
   return { ...out, truncated: true }
 }

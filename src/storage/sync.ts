@@ -6,6 +6,7 @@
  * Payloads are versioned ({ v, storeVersion }) for backwards compatibility. */
 
 import { decryptSecret, encryptSecret } from './backupCrypto'
+import { utf8Bytes } from './bytes'
 
 export const SYNC_TOKEN_PREFIX = 'byok1'
 export const SYNC_EXPORT_VERSION = 4
@@ -116,7 +117,7 @@ export const SYNC_PLAINTEXT_HARD_MAX = 24_000_000
 const SYNC_LIMIT_MB = (SYNC_ENVELOPE_MAX_CHARS / 1e6).toFixed(1)
 
 async function sealForSync(json: string, token: string, purpose: 'payload' | 'delta', what: 'data' | 'change'): Promise<SyncEnvelope> {
-  const bytes = new TextEncoder().encode(json).length
+  const bytes = utf8Bytes(json)
   if (bytes > SYNC_PLAINTEXT_HARD_MAX) {
     throw Error(`This sync ${what} is too large to prepare (${(bytes / 1e6).toFixed(1)} MB; the limit is about ${(SYNC_PLAINTEXT_HARD_MAX / 1e6).toFixed(0)} MB before compression). Trim chats, or export a file backup instead.`)
   }

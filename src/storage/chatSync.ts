@@ -17,6 +17,7 @@
  */
 
 import { decryptChatPart, encryptChatPart, SYNC_CHAT_CHUNK_RESERVE, type SyncEnvelope } from './sync'
+import { jsonBytes } from './bytes'
 import type { SyncDelta } from './syncDelta'
 
 export type SyncSealedMessage = { id: string; body: SyncEnvelope }
@@ -89,14 +90,13 @@ export const CHAT_PUSH_MAX_OPS = 200
  *  three bytes per UTF-16 unit), which would let one request exceed the
  *  transport cap after base64 inflation. */
 export const CHAT_PUSH_MAX_BYTES = 1_400_000
-const utf8Bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length
 
 /** Whether a sealed chat delta fits in the request that also carries it.
  *  `encryptChatPush` (unlike the chunked variant) has no internal bound, so the
  *  delta path asks this first: an oversized write must go through the chunked
  *  full push instead of becoming a permanent 413. */
 export const chatPushFitsOneRequest = (push: SyncChatPush | undefined): boolean =>
-  !push || utf8Bytes(push) <= SYNC_CHAT_CHUNK_RESERVE
+  !push || jsonBytes(push) <= SYNC_CHAT_CHUNK_RESERVE
 
 /** Ceiling on the plaintext one pull page may expand to. A page is capped by
  *  row count, not bytes, so without this a crafted page of maximum-size records
@@ -123,7 +123,7 @@ export async function encryptChatPushChunks(chats: SyncDelta['chats'], token: st
     size = 0
   }
   for (const op of ops) {
-    const opSize = utf8Bytes(op)
+    const opSize = jsonBytes(op)
     if (group.length && (group.length >= CHAT_PUSH_MAX_OPS || size + opSize > CHAT_PUSH_MAX_BYTES)) await flush()
     group.push(op)
     size += opSize
@@ -160,7 +160,7 @@ export async function chatChangesToDelta(
   let expanded = 0
   const account = (value: unknown) => {
     if (value == null) return
-    expanded += utf8Bytes(value)
+    expanded += jsonBytes(value)
     if (expanded > SYNC_PULL_PLAINTEXT_MAX) {
       throw Error('This sync page is too large to apply at once. Try again after the other device compacts the slot.')
     }

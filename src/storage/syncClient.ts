@@ -7,6 +7,7 @@
  * answers) would otherwise hold the runtime's in-flight push forever and queue
  * every later write behind it. */
 import type { SyncEnvelope, SyncPayload } from './sync'
+import { utf8Bytes } from './bytes'
 import type { SyncChatPush, SyncChatRow, SyncMessageRow } from './chatSync'
 
 export type SyncPushBody =
@@ -114,7 +115,7 @@ export async function syncPush(token: string, body: SyncPushBody, options: Timeo
   const payload = JSON.stringify(body)
   // Bytes, not characters: a CJK-heavy chunk is up to 4x its length in UTF-8,
   // and the transport cap the server enforces is in bytes too.
-  const bytes = new TextEncoder().encode(payload).byteLength
+  const bytes = utf8Bytes(payload)
   const r = await timedRequest((signal) => fetch('/api/sync/push', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
