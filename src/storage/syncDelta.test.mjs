@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   applyDeltaToBaseline,
   applySyncDelta,
+  baselineAfterPush,
   baselineFromData,
   computeSyncDelta,
   emptyBaseline,
@@ -10,6 +11,39 @@ import {
 } from './syncDelta.ts'
 
 const msg = (id, t, at = 1, extra = {}) => ({ id, r: 'user', t, at, ...extra })
+
+/* PERF-03: a push no longer rebuilds the baseline from the whole store; it
+ * advances the old one by the delta that just landed. That is only safe if the
+ * two agree exactly, so this pins the equivalence across every kind of change
+ * a push can carry. */
+test('a pushed delta advances the baseline exactly like a full rebuild', () => {
+  const token = 'byok1-abcdefghijklmnop-' + 'Q'.repeat(43)
+  const before = {
+    settings: { theme: 'dark', nested: { a: 1 } },
+    chats: [
+      { id: 'c1', title: 'One', msgs: [msg('m1', 'first', 1)] },
+      { id: 'c2', title: 'Gone later', msgs: [] },
+    ],
+    workspaces: { w1: { id: 'w1', revisions: [] } },
+    selectedRevision: { w1: 'r1' },
+  }
+  const after = {
+    // One changed key, one new key, one deleted key.
+    settings: { theme: 'light', added: 2 },
+    chats: [
+      // One edited message, one added message, renamed chat.
+      { id: 'c1', title: 'One edited', msgs: [msg('m1', 'changed', 1), msg('m2', 'new', 2)] },
+      // c2 deleted, c3 added with a full order.
+      { id: 'c3', title: 'New', msgs: [msg('m3', 'third', 3)] },
+    ],
+    workspaces: { w1: { id: 'w1', revisions: [{ id: 'r1', createdAt: 5 }] }, w2: { id: 'w2', revisions: [] } },
+    selectedRevision: { w1: 'r2' },
+  }
+  const base = baselineFromData(before, token, 4)
+  const delta = computeSyncDelta(base, after, 9)
+  assert.ok(delta, 'the fixture must actually change something')
+  assert.deepEqual(baselineAfterPush(base, delta, token, 5), baselineFromData(after, token, 5))
+})
 const chat = (id, title, msgs) => ({ id, title, msgs })
 const empty = () => ({ settings: {}, chats: [], workspaces: {}, selectedRevision: {} })
 const token = 'abcdefghijklmnop'

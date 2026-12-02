@@ -247,7 +247,10 @@ export function computeSyncDelta(base: SyncBaseline, data: SyncData, at = Date.n
     for (const msg of msgs) {
       const mid = msgId(msg)
       if (!oldSet.has(mid)) added.push(msg)
-      else if (prev.mh[mid] !== hashValue(msg)) updated.push(msg)
+      // `next.mh` already has this message's hash from `baselineChat` above;
+      // recomputing it here hashed every message of the whole store twice per
+      // push. Same value, half the work (PERF-03).
+      else if (prev.mh[mid] !== next.mh[mid]) updated.push(msg)
     }
     const removed = prev.m.filter((mid) => !currentSet.has(mid))
     if (added.length || updated.length || removed.length) {
@@ -530,6 +533,14 @@ export function applyDeltaToBaseline(base: SyncBaseline, delta: SyncDelta): Sync
   for (const id of delta.selectedRevision?.del ?? []) delete out.selected[id]
 
   return out
+}
+
+/** The baseline after a successful delta push: the previous baseline advanced
+ *  by the delta that just landed. Equivalent to `baselineFromData(data, …)`
+ *  for the data that delta was computed from, but it only hashes the touched
+ *  entities instead of the whole store again (PERF-03). */
+export function baselineAfterPush(base: SyncBaseline, delta: SyncDelta, tokenId = base.tokenId, seq = base.seq): SyncBaseline {
+  return { ...applyDeltaToBaseline(base, delta), v: 2, tokenId, seq }
 }
 
 /** The settings-only part of a delta: everything except chat operations. Used

@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_TOOLS, KEYS, WIDGETS } from './meta'
 import { uid } from './uid'
 export { uid }
+import { clampInt } from './clamp'
 import { est, redact, stream, wire, trimHistory, estimateHistoryTokens, estimateTokens, runToolLoop, type ToolCall, type ToolResult, searchWeb, formatSearch, fetchPage, formatPage, can, ocrImage, clearSessionCache, setDynamicTools, DYNAMIC_TOOLS, type ToolSpec, type PageExcerpt } from './engine'
 import { DEFAULT_TOOL_APPROVAL, cancelToolApprovals, needsToolApproval, normToolApproval, normToolMode, requestToolApproval, type ToolMode } from './toolApprovals'
 import { answerUserQuestion, cancelUserQuestions, clearOrphanQuestions, normalizeQuestionInput, queueOrphanQuestion, requestUserQuestion, useQuestions } from './questions'
@@ -635,8 +636,6 @@ export const DEFAULT_PARAMS: S['params'] = { def: true, temp: 0.7, topp: 1, max:
 export const DEFAULT_WIDGET_PREFS: S['widgetPrefs'] = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, activePromptsOnly: false, charsPerToken: 4, hideDoneTodos: false }
 const SEARCH_VALID_PROVIDERS: SearchProvider[] = SEARCH_PROVIDERS.map(([id]) => id)
 const READER_VALID_PROVIDERS: ReaderProvider[] = READER_PROVIDERS.map(([id]) => id)
-const clampInt = (v: unknown, fallback: number, min: number, max: number): number =>
-  Number.isInteger(v) ? Math.max(min, Math.min(max, v as number)) : fallback
 export const normSearch = (v: any): SearchPrefs => {
   const keys = { ...BLANK_SEARCH.keys, ...((v?.keys ?? {}) as Record<string, string>) }
   for (const k of SEARCH_VALID_PROVIDERS) keys[k] = typeof keys[k] === 'string' ? keys[k] : ''
@@ -644,15 +643,15 @@ export const normSearch = (v: any): SearchPrefs => {
     provider: SEARCH_VALID_PROVIDERS.includes(v?.provider) ? v.provider : BLANK_SEARCH.provider,
     keys,
     zone: typeof v?.zone === 'string' ? v.zone : '',
-    maxResults: clampInt(v?.maxResults, BLANK_SEARCH.maxResults, 1, 10),
-    timeoutMs: clampInt(v?.timeoutMs, BLANK_SEARCH.timeoutMs, 1000, 30000),
-    maxSnippetChars: clampInt(v?.maxSnippetChars, BLANK_SEARCH.maxSnippetChars, 200, 3000),
-    maxRetries: clampInt(v?.maxRetries, BLANK_SEARCH.maxRetries, 0, 4),
-    retryBaseMs: clampInt(v?.retryBaseMs, BLANK_SEARCH.retryBaseMs, 50, 2000),
-    fetchTimeoutMs: clampInt(v?.fetchTimeoutMs, BLANK_SEARCH.fetchTimeoutMs, 1000, 30000),
-    fetchMaxChars: clampInt(v?.fetchMaxChars, BLANK_SEARCH.fetchMaxChars, 1000, 50000),
-    fetchMaxRetries: clampInt(v?.fetchMaxRetries, BLANK_SEARCH.fetchMaxRetries, 0, 4),
-    fetchRetryBaseMs: clampInt(v?.fetchRetryBaseMs, BLANK_SEARCH.fetchRetryBaseMs, 50, 2000),
+    maxResults: clampInt(v?.maxResults, 1, 10, BLANK_SEARCH.maxResults),
+    timeoutMs: clampInt(v?.timeoutMs, 1000, 30000, BLANK_SEARCH.timeoutMs),
+    maxSnippetChars: clampInt(v?.maxSnippetChars, 200, 3000, BLANK_SEARCH.maxSnippetChars),
+    maxRetries: clampInt(v?.maxRetries, 0, 4, BLANK_SEARCH.maxRetries),
+    retryBaseMs: clampInt(v?.retryBaseMs, 50, 2000, BLANK_SEARCH.retryBaseMs),
+    fetchTimeoutMs: clampInt(v?.fetchTimeoutMs, 1000, 30000, BLANK_SEARCH.fetchTimeoutMs),
+    fetchMaxChars: clampInt(v?.fetchMaxChars, 1000, 50000, BLANK_SEARCH.fetchMaxChars),
+    fetchMaxRetries: clampInt(v?.fetchMaxRetries, 0, 4, BLANK_SEARCH.fetchMaxRetries),
+    fetchRetryBaseMs: clampInt(v?.fetchRetryBaseMs, 50, 2000, BLANK_SEARCH.fetchRetryBaseMs),
     citeStyle: v?.citeStyle === 'links' ? 'links' : v?.citeStyle === 'off' ? 'off' : 'pills',
     sourcesOpen: v?.sourcesOpen === true,
     reader: v?.reader !== false,
