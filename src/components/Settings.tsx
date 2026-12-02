@@ -197,6 +197,9 @@ function EndpointWizard({ close }: { close: () => void }) {
   const [found, setFound] = useState<CatalogEntry[]>([])
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  // The dialog mirrors the composer's model picker so the two read as the same
+  // size: same width, and the Menu height preference as its height.
+  const pickerHeight = useS((st) => st.prefs.modelPickerHeight ?? 480)
 
   // A preset that carries its own URL needs no connection step at all.
   const custom = !PRE[preset]?.[1]
@@ -236,6 +239,7 @@ function EndpointWizard({ close }: { close: () => void }) {
     setFound([]); setStatus(''); setModel('')
     setStep(1)
   }
+  const canFinish = !!model.trim()
   const next = () => setStep((n) => Math.min(n + 1, steps.length - 1))
   const back = () => setStep((n) => Math.max(n - 1, 0))
   const canNext = at === 'provider' ? !!preset : at === 'connection' ? /^https?:\/\/\S+$/i.test(url.trim()) : true
@@ -245,14 +249,16 @@ function EndpointWizard({ close }: { close: () => void }) {
     if (ev.key !== 'Enter') return
     ev.preventDefault()
     if (!canNext) return
-    if (at === 'model') finish()
-    else next()
+    if (at === 'model') { if (canFinish) finish(); return }
+    next()
   }
   const finish = () => {
     const base = { ...BLANK.eps(), name: derivedName, type, url: url.trim(), key: key.trim(), preset }
-    // Every model the endpoint advertised comes along, not only the picked one,
-    // so its card offers the whole list instead of a single row.
-    const models = discoveredModelPatch(found, model)
+    // Only the model chosen here joins the endpoint. Discovery answers with a
+    // provider's whole catalog (often hundreds of ids), and saving all of them
+    // buries the model picker; more models can be added from the card later.
+    const picked = model.trim()
+    const models = discoveredModelPatch(found.filter((f) => f.id === picked), picked)
     const endpoint = {
       ...base,
       ...modelListEdit(base, models.models, Date.now(), models.model),
@@ -324,12 +330,15 @@ function EndpointWizard({ close }: { close: () => void }) {
       </div>
       {found.length > 0 && <Field label="Model"><SearchSelect ariaLabel="Model" value={model} set={setModel} opts={[['', 'Choose a model'], ...found.map((f) => [f.id, f.id] as [string, string])]} placeholder="Search models" /></Field>}
       <Field label="Model ID"><Input autoFocus={!found.length} value={model} set={setModel} placeholder="e.g. gpt-5.5-mini" aria-label="Model ID" onKeyDown={enter} /></Field>
-      <p className="text-xs text-mu">Every model found here is added to the endpoint, starting with the one you pick. Prices and routing can be set later from its card in Settings → Endpoints.</p>
+      <p className="text-xs text-mu">Only the model you pick is added to the endpoint. Add more from its card in Settings → Endpoints, where prices and routing can be set too.</p>
     </div>
   )
   return (
     <Dialog
       title="Add endpoint" icon={Server} close={close} width="xl" scroll
+      /* Same box as the composer's model picker (26rem wide, the Menu height
+         preference tall) and fixed, so stepping through never resizes it. */
+      style={{ width: 'min(26rem, 100%)', height: `min(${pickerHeight}px, 85dvh)` }}
       /* The total depends on the provider: a preset with its own URL skips the
          connection step. Before that choice is made there is no honest total,
          so the counter shows only the position. */
@@ -341,7 +350,7 @@ function EndpointWizard({ close }: { close: () => void }) {
         {at === 'provider'
           ? <span className="text-xs text-mu">Choose a provider to continue</span>
           : at === 'model'
-            ? <Btn v="solid" icon={Check} onClick={finish}>Add endpoint</Btn>
+            ? <Btn v="solid" icon={Check} disabled={!canFinish} title={canFinish ? undefined : 'Pick a model first'} onClick={finish}>Add endpoint</Btn>
             : <Btn v="solid" icon={ChevronRight} disabled={!canNext} onClick={next}>Continue</Btn>}
       </div>}
     >

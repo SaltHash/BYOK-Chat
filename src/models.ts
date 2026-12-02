@@ -15,11 +15,11 @@ export type DiscoveredModels = {
   modelModalities?: Record<string, string[]>
 }
 
-/** What a model-list discovery contributes to a new endpoint. The whole list
- *  is kept, not just the model the user picked: the endpoint then offers every
- *  model it advertised, with the picked one first so it stays the default.
- *  Names, context lengths and input modalities ride along when the provider
- *  published them. */
+/** What a model-list discovery contributes to an endpoint. The picked model
+ *  becomes the default and the first entry; everything else in `found` is kept
+ *  after it, so the caller decides how much of a catalog to take (the add
+ *  wizard passes only the chosen entry). Names, context lengths and input
+ *  modalities ride along when the provider published them. */
 export function discoveredModelPatch(found: { id: string; name?: string; context?: number; inputModalities?: string[] }[], picked: string): DiscoveredModels {
   const chosen = String(picked ?? '').trim()
   const models = [...new Set([...(chosen ? [chosen] : []), ...found.map((f) => f.id).filter(Boolean)])]

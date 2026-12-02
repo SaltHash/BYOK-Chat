@@ -373,7 +373,7 @@ const DIALOG_W = {
 
 /** Complete dialog: backdrop, focus trap, title row, body and footer. Call
  *  sites describe content and actions instead of rebuilding the shell. */
-export function Dialog({ title, icon: I, iconClass, sub, close, children, footer, width = 'md', scroll = false, bodyClassName, panelClassName, label, blur, opacity, keyboard }: {
+export function Dialog({ title, icon: I, iconClass, sub, close, children, footer, width = 'md', scroll = false, bodyClassName, panelClassName, label, blur, opacity, keyboard, style }: {
   title?: ReactNode
   icon?: Ic
   iconClass?: string
@@ -391,11 +391,13 @@ export function Dialog({ title, icon: I, iconClass, sub, close, children, footer
   blur?: boolean
   opacity?: number
   keyboard?: boolean
+  /** Fixed panel dimensions, for dialogs that must not resize with content. */
+  style?: CSSProperties
 }) {
   const titleId = useRef(`dialog-title-${++layerId}`)
   return (
     <Modal close={close} labelledBy={title ? titleId.current : undefined} label={title ? undefined : label} blur={blur} opacity={opacity} keyboard={keyboard}>
-      <DialogPanel className={cx(DIALOG_W[width], scroll && 'max-h-[88dvh] overflow-hidden', panelClassName)}>
+      <DialogPanel style={style} className={cx(DIALOG_W[width], scroll && 'max-h-[88dvh] overflow-hidden', panelClassName)}>
         {title && (
           <div className="flex shrink-0 items-start justify-between gap-3">
             <div className="min-w-0">
