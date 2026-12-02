@@ -22,6 +22,7 @@
 
 import { chatFingerprint, keepLocalAttemptLog, keepLocalChatLogs, keepLocalProjectFileText, mergeSelectedRevision, mergeSettings, mergeWorkspace, resolveChatPointer, type SyncData } from './syncMerge'
 import { shapeSyncData } from './syncShaping'
+import { isObj } from './lean'
 
 type Obj = Record<string, unknown>
 
@@ -76,7 +77,6 @@ export type SyncBaseline = {
   selected: Record<string, string>
 }
 
-const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
 const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const asObj = (v: unknown): Obj => (isObj(v) ? v : {})
 const msgId = (m: unknown): string => (isObj(m) && typeof m.id === 'string' ? m.id : '')

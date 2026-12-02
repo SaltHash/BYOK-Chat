@@ -17,6 +17,8 @@
  *     merge so neither device loses a value.
  * No DOM, no store imports. */
 
+import { isObj } from './lean'
+
 export type SyncMergeMode = 'merge' | 'remote' | 'local'
 
 export type SyncData = {
@@ -29,7 +31,6 @@ export type SyncData = {
 type Obj = Record<string, unknown>
 type AnyChat = { id?: unknown; title?: unknown; folder?: unknown; msgs?: unknown; [k: string]: unknown }
 
-const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
 const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const asObj = (v: unknown): Obj => (isObj(v) ? v : {})
 const asStrArr = (v: unknown): string[] => asArr(v).filter((x): x is string => typeof x === 'string')
