@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_TOOLS, KEYS, WIDGETS } from './meta'
+import { uid } from './uid'
+export { uid }
 import { est, redact, stream, wire, trimHistory, estimateHistoryTokens, estimateTokens, runToolLoop, type ToolCall, type ToolResult, searchWeb, formatSearch, fetchPage, formatPage, can, ocrImage, clearSessionCache, setDynamicTools, DYNAMIC_TOOLS, type ToolSpec, type PageExcerpt } from './engine'
 import { DEFAULT_TOOL_APPROVAL, cancelToolApprovals, needsToolApproval, normToolApproval, normToolMode, requestToolApproval, type ToolMode } from './toolApprovals'
 import { answerUserQuestion, cancelUserQuestions, clearOrphanQuestions, normalizeQuestionInput, queueOrphanQuestion, requestUserQuestion, useQuestions } from './questions'
@@ -464,7 +466,7 @@ export const DEFAULT_PROMPT_PRESETS: Prompt[] = [
   { id: 'architect', name: 'Prompt architect', text: PROMPT_ARCHITECT_TEXT },
   { id: 'researcher', name: 'Researcher', text: RESEARCHER_PROMPT_TEXT },
 ]
-export const uid = () => Math.random().toString(36).slice(2, 9)
+
 
 /* Tool-loop round cap. `maxToolRounds` of 0 means unlimited; otherwise 1..64.
  * Values above BASE_MAX require an explicit unlock in Settings → Tools. */
