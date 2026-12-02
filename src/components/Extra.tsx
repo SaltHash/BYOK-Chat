@@ -20,6 +20,7 @@ import { readSyncConflicts, dismissSyncConflict, clearSyncConflicts, conflictCha
 import { encryptBackup, decryptBackup, isEncryptedBackup } from '../storage/backupCrypto'
 import { SyncBox } from './SyncBox'
 import { DEVICE_SYNC_ENABLED } from '../storage/syncRuntime'
+import { useVaultLocked, vaultLocked } from '../storage/vaultRuntime'
 import { runPool, withDeadline } from '../concurrency'
 
 /* A connection test is a real (tiny) completion request. Four at a time makes
@@ -380,6 +381,11 @@ function ConflictsBox() {
 }
 
 export function DataTab() {
+  /* A data export can carry credentials (endpoint keys and headers, MCP env,
+     search keys, sandbox keys). While the vault is locked they could be neither
+     sealed nor written, so the import is refused rather than half-applied and
+     erased on the next reload. */
+  const locked = useVaultLocked()
   /* The export payload needs the whole store, but only at click time: this
      reads it from the live state instead of subscribing to it, so the tab only
      re-renders when the feature switches or the chat count change. */
@@ -480,6 +486,10 @@ export function DataTab() {
   }
   const imp = () => {
     if (!fileData) return
+    if (vaultLocked()) {
+      setMsg('Unlock the key vault before importing. Imported data can contain credentials, and a credential received while the vault is locked would not be saved.')
+      return
+    }
     try {
       const j = fileData
       const fix = (k: Kind) => (Array.isArray(j[k]) ? j[k] : []).filter((y: any) => y && typeof y.id === 'string').map((y: any) => ({ ...BLANK[k](), ...y }))
@@ -607,8 +617,9 @@ export function DataTab() {
         <Input type="password" value={impPw} set={setImpPw} placeholder="File password" />
         {impErr && <p className="text-sm text-er">{impErr}</p>}
       </Dialog>}
-      {fileData && <Dialog title="Import data" close={() => setFileData(null)} width="xl" footer={<><Btn v="soft" onClick={() => setFileData(null)}>Cancel</Btn><Btn v="solid" icon={Upload} onClick={imp} disabled={!Object.values(imports).some(Boolean)}>Import</Btn></>}>
-        <div className="grid grid-cols-2 gap-2 rounded-xl bg-surf p-3 sm:grid-cols-3">{categories.map(([id, label]) => <Checkbox key={id} checked={imports[id]} disabled={!available[id]} set={(checked) => setImports({ ...imports, [id]: checked })} label={label} />)}</div>
+      {fileData && <Dialog title="Import data" close={() => setFileData(null)} width="xl" footer={<><Btn v="soft" onClick={() => setFileData(null)}>Cancel</Btn><Btn v="solid" icon={Upload} onClick={imp} disabled={!Object.values(imports).some(Boolean) || locked} title={locked ? 'Unlock the key vault first' : undefined}>Import</Btn></>}>
+        {locked && <p role="status" className="rounded-xl border border-bor bg-surf p-3 text-sm text-mu">The key vault is locked. Unlock it under Endpoints → Key vault before importing: an imported export can contain credentials, and they cannot be saved while it is locked.</p>}
+        <div className="grid grid-cols-2 gap-2 rounded-xl bg-surf p-3 sm:grid-cols-3">{categories.map(([id, label]) => <Checkbox key={id} checked={imports[id]} disabled={!available[id] || locked} set={(checked) => setImports({ ...imports, [id]: checked })} label={label} />)}</div>
         <div className="rounded-xl bg-surf p-3"><Checkbox checked={merge} set={setMerge} label="Merge with existing data" /></div>
       </Dialog>}
     </Panel>
