@@ -5,9 +5,6 @@ import { fetchOptsOf, normSearch, dl, useS } from '../store'
 import { truncateSnippet, citationCoverage, supportingExcerpt, sourcesToBibtex, sourcesToLinkList, type CiteSource } from '../citations'
 import { ABtn, Btn, cx } from './ui'
 
-const normUrl = (u: string) => {
-  try { return new URL(u).toString().replace(/\/$/, '') } catch { return u.replace(/\/$/, '') }
-}
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 

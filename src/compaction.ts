@@ -1,4 +1,3 @@
-import { estimateTokens } from './engine'
 import type { Msg } from './store'
 
 /* ---- Context compaction ------------------------------------------------

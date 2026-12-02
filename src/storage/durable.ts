@@ -18,8 +18,6 @@ export const DURABLE_SYNC_BASE_KEY = 'sync:base:v2'
 
 export type DurableMeta = { migratedAt?: number; storeVersion?: number; backend?: 'opfs' | 'idb' | 'memory' }
 
-type IDB = typeof indexedDB extends never ? never : IDBFactory
-
 const mem = new Map<string, unknown>()
 
 function hasIDB(): boolean {
