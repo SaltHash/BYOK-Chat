@@ -41,7 +41,7 @@ export type LeanMessageOptions = {
   logChars?: number
 }
 
-const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const clip = (v: unknown, n: number): unknown => (typeof v === 'string' && v.length > n ? `${v.slice(0, n)}…` : v)
 

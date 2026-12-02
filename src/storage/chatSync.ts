@@ -19,6 +19,7 @@
 import { decryptChatPart, encryptChatPart, SYNC_CHAT_CHUNK_RESERVE, type SyncEnvelope } from './sync'
 import { jsonBytes } from './bytes'
 import type { SyncDelta } from './syncDelta'
+import { isObj } from './lean'
 
 export type SyncSealedMessage = { id: string; body: SyncEnvelope }
 
@@ -52,7 +53,6 @@ export type SyncMessageRow = {
   deleted?: boolean
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** Encrypt a delta's chat operations for upload. Returns undefined when there
  *  is nothing to send, so a settings-only push stays a settings-only push. */
