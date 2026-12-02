@@ -81,6 +81,19 @@ export function artifactTheme(): ArtifactTheme {
 
 const allowedClasses = new Set<string>(ARTIFACT_CLASSES)
 
+/** The only sandbox flags the frame may carry. Scripts run, but the document
+ *  stays in an opaque origin: without `allow-same-origin` it cannot read app
+ *  storage, cookies or the parent DOM even if a model-authored script escapes
+ *  the CSP. Pinned by a test so a future edit cannot silently widen it. */
+export const ARTIFACT_SANDBOX = 'allow-scripts'
+
+/** Ceiling for a script-reported content height. A script inside the sandbox
+ *  can post any number; without a bound it can force an arbitrarily tall frame. */
+export const ARTIFACT_MAX_HEIGHT = 20_000
+
+export const artifactHeight = (reported: number): number =>
+  Math.min(ARTIFACT_MAX_HEIGHT, Math.max(32, Math.round(reported)))
+
 /** Strip model-authored presentation and keep only semantic markup plus the
  *  app's small class vocabulary. Scripts stay: the iframe is sandboxed and its
  *  CSP blocks every network request.

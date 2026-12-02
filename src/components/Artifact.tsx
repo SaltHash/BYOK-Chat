@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useS } from '../store'
-import { artifactDocument, artifactTheme, type ArtifactSpec } from '../artifacts'
+import { ARTIFACT_SANDBOX, artifactDocument, artifactHeight, artifactTheme, type ArtifactSpec } from '../artifacts'
 import { roundEmbeds, replyBlocks, type LayoutCall } from '../replyLayout'
 
 /** One app-styled, sandboxed interactive artifact. It renders bare, without a
@@ -19,7 +19,7 @@ export function ArtifactCard({ spec }: { spec: ArtifactSpec }) {
       if (e.source !== frame.current?.contentWindow) return
       const d = e.data as { source?: string; height?: number } | null
       if (!d || d.source !== 'byok-artifact' || typeof d.height !== 'number' || !Number.isFinite(d.height)) return
-      setMeasured(Math.max(32, Math.round(d.height)))
+      setMeasured(artifactHeight(d.height))
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
@@ -30,7 +30,7 @@ export function ArtifactCard({ spec }: { spec: ArtifactSpec }) {
     <iframe
       ref={frame}
       title={spec.title}
-      sandbox="allow-scripts"
+      sandbox={ARTIFACT_SANDBOX}
       referrerPolicy="no-referrer"
       srcDoc={doc}
       scrolling="no"
