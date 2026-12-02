@@ -1,4 +1,4 @@
-import type { PersistStorage, StateStorage, StorageValue } from 'zustand/middleware'
+import type { StateStorage, StorageValue } from 'zustand/middleware'
 import { extractCitedIds } from './citations'
 import { attachFlushOnHide, createCoalescedPersistStorage, type CoalescedPersistStorage } from './storage/coalesce'
 import { leanChat } from './storage/lean'

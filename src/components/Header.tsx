@@ -3,7 +3,7 @@ import { PanelLeft, PanelRight, Download, Command, Share2, Link2, MoreVertical, 
 import { useShallow } from 'zustand/react/shallow'
 import { useS, exportChat, featOn, DEFAULT_ADVANCED } from '../store'
 import { chatHash } from '../chatRoute'
-import { Btn, Pop, Toggle, RangeSlider, Item, cx } from './ui'
+import { Btn, Pop, Toggle, RangeSlider, Item } from './ui'
 import { ContextMeter } from './ContextMeter'
 import { ShareDialog } from './ShareDialog'
 import { collapseAllProcessLogs } from '../uiSignals'

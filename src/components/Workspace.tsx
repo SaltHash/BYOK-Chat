@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Copy, ChevronRight, ChevronDown, ChevronUp, Download, ExternalLink, Eye, Maximize2, Minimize2, FileCode, FileJson, FileText, FileType, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, PenTool, LayoutTemplate, Sparkles, File, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, type LucideIcon } from 'lucide-react'
+import { Check, Copy, ChevronRight, ChevronDown, ChevronUp, Download, ExternalLink, Eye, Maximize2, Minimize2, FileCode, FileJson, FileText, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, LayoutTemplate, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, type LucideIcon } from 'lucide-react'
 import { strToU8, zipSync } from 'fflate'
 import { useS, uid, type Msg } from '../store'
 import { clampWorkspaceSplit } from '../layout'
 import type { ToolCall } from '../engine'
 import { Md } from './Md'
 import { Area, Btn, Confirm, Dialog, Field, Input, Modal, Seg, Sel, Toggle, cx } from './ui'
-import { buildZipEntries, workspaceLines, workspaceSize, buildFolderTree, expandedFoldersForPath, extractWorkspaceIds, findWritingPath, groupWorkspaceVersions, sanitizePath, zipFilename, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, highlightLanguageFor, parseCsvPreview, isTruncatedContent, fileChangeStats, type Workspace, type WorkspaceRevision, type FileChangeStat } from '../workspace'
+import { buildZipEntries, workspaceLines, workspaceSize, buildFolderTree, expandedFoldersForPath, findWritingPath, groupWorkspaceVersions, sanitizePath, zipFilename, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, highlightLanguageFor, parseCsvPreview, isTruncatedContent, fileChangeStats, type Workspace, type WorkspaceRevision, type FileChangeStat } from '../workspace'
 
 const fence = (lang: string, code: string) => {
   const runs = code.match(/`{3,}/g)
@@ -635,13 +635,6 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
   const copy = (s: string) => { navigator.clipboard?.writeText(s) }
   const downloadOne = (p: string, content: string) => saveBlob(base(p), new Blob([content], { type: 'text/plain;charset=utf-8' }))
 
-  const restore = () => {
-    if (busy) return
-    const file = selectedFile
-    if (file) {
-      void send(`Please restore file "${file.path}" to the selected revision. Call workspace_upsert with action "update", the same path, and that version's exact content. Read the file in this turn before editing it.`, [])
-    }
-  }
 
   const saveLocalEdit = () => {
     const st = useS.getState()

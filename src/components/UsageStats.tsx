@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, CalendarDays, CircleCheck, CircleX, Coins,
-  ExternalLink, Info, Layers, MessageSquare, RotateCcw, Search, Table2,
+  ArrowDown, ArrowLeft, ArrowUp, CalendarDays, Coins,
+  ExternalLink, Info, Layers, MessageSquare, RotateCcw, Table2,
   TrendingUp, TriangleAlert,
 } from 'lucide-react'
 import { useS, featOn, type Stats } from '../store'
@@ -12,7 +12,7 @@ import { settingDomId } from '../settingsCatalog'
 import {
   attemptContexts, buildUsageRecordsFromHistory, chartBuckets, bucketUnitFor, BUCKET_LABEL,
   findModel, formatDate, formatDateTime, formatDay, money, moneyExact, modelKey,
-  percentOf, periodLabel, rangeLabel, recordsInRange, sharePct, sortModels, statsRange,
+  percentOf, rangeLabel, recordsInRange, sharePct, sortModels, statsRange,
   summarize, seriesTotals, compactTokens, fmtInt, USAGE_PERIODS, chartMax,
   allToolRounds, buildToolUsageRecords, aggregateTools, sortTools, inRange,
   type Bucket, type ModelSortKey, type ModelUsage, type StatsRange, type TokenBreakdown,
@@ -1187,7 +1187,6 @@ export function UsageStats({ onOpenChat }: { onOpenChat: (chatId: string, messag
   const eps = useS((s) => s.eps)
   const stats = useS((s) => s.stats)
   const wp = useS((s) => s.widgetPrefs)
-  const patch = useS((s) => s.patch)
   // Attempt arrays keep their identity while reply text streams, so a chunk
   // does not rebuild the dashboard. Chat metadata is a cheap string key so a
   // rename still refreshes Activity titles.

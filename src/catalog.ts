@@ -199,7 +199,6 @@ export function parseModelProviders(body: unknown): CatalogProvider[] {
  *  catalog variant (`:free`, `:batch`, `:thinking`, `:extended`) is kept — it
  *  names a different entry with its own endpoints and pricing. */
 const CATALOG_VARIANTS = /^(free|batch|thinking|extended)$/i
-const ROUTING_VARIANTS = /^(nitro|floor|exacto|online)$/i
 const baseModelId = (id: string) => {
   const [slug, ...suffixes] = String(id ?? '').replace(/^~+/, '').trim().split(':')
   const catalog = suffixes.filter((x) => CATALOG_VARIANTS.test(x)).slice(0, 1)

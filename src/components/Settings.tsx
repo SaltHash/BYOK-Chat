@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, ChevronLeft, ChevronRight, Eye, EyeOff, Play, ShieldCheck, Shield, Download, Upload, Check, CircleCheck, CircleX, Cpu, Route, GripVertical, Server, ListMusic, ScrollText, Terminal, Wrench, Palette, FolderOpen, PanelRight, TrendingUp, Keyboard, Search, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, FlaskConical, Library, Database, Lock, LockOpen, LayoutTemplate, Share2, Plug, Image as ImageIcon, Volume2, AudioLines, Code2, Star, TriangleAlert } from 'lucide-react'
+import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, ChevronLeft, ChevronRight, Eye, EyeOff, Play, ShieldCheck, Shield, Download, Upload, Check, CircleCheck, CircleX, Cpu, Route, GripVertical, Server, ListMusic, ScrollText, Terminal, Wrench, TrendingUp, Search, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, FlaskConical, Library, Database, Lock, LockOpen, LayoutTemplate, Share2, Plug, Image as ImageIcon, Code2, Star, TriangleAlert } from 'lucide-react'
 import { discoveredModelPatch, modelListEdit, priceText, tierAllowed } from '../models'
-import { useS, useSConfig, PRE, BLANK, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLOR_KEYS, THEME_COLOR_LABELS, THEME_COLORS, defaultCustomTheme, customThemeColors, normCustomTheme, SEARCH_PROVIDERS, READER_PROVIDERS, FEATURES, LIBRARY_ITEMS, FEATURE_TABS, FEATURE_WIDGETS, DEFAULT_LIBRARY_SHOW, DEFAULT_ADVANCED, featOn, normSearch, normAdvanced, normLogDetail, normDocs, usable, modelsOf, modelNameOf, helperRef, helperPlRef, helperFlowModelsOf, isPlaylistRef, splitHelperRef, favRef, toggleFavRef, pageSummaryEffortOf, readerSummaryModelsOf, MODEL_TIERS, TOOL_ROUNDS_DEFAULT, TOOL_ROUNDS_MIN, TOOL_ROUNDS_BASE_MAX, TOOL_ROUNDS_MAX, toolRoundLimitOf, isToolRoundsUnlimited, GENERAL_PROMPT_TEXT, STARTUP_MODES, normStartup, PROMPT_RECALL_MODES, normPromptRecall, uid, REPLY_METRICS, DEFAULT_REPLY_STATS, HELPER_TASKS, HELPER_REQUIRED, helperAutoEffort, type HelperTask, type PromptRecallMode, type ReplyMetric, type ReplyModelLabel, type Kind, type FeatureId, type DocPrefs, type ModelPrice } from '../store'
+import { useS, useSConfig, PRE, BLANK, SEARCH_PROVIDERS, READER_PROVIDERS, FEATURES, LIBRARY_ITEMS, FEATURE_TABS, FEATURE_WIDGETS, DEFAULT_LIBRARY_SHOW, DEFAULT_ADVANCED, featOn, normSearch, normLogDetail, normDocs, usable, modelsOf, modelNameOf, helperRef, helperPlRef, helperFlowModelsOf, isPlaylistRef, splitHelperRef, favRef, toggleFavRef, pageSummaryEffortOf, readerSummaryModelsOf, MODEL_TIERS, TOOL_ROUNDS_DEFAULT, TOOL_ROUNDS_MIN, TOOL_ROUNDS_BASE_MAX, TOOL_ROUNDS_MAX, toolRoundLimitOf, isToolRoundsUnlimited, GENERAL_PROMPT_TEXT, STARTUP_MODES, normStartup, PROMPT_RECALL_MODES, normPromptRecall, uid, REPLY_METRICS, DEFAULT_REPLY_STATS, HELPER_TASKS, HELPER_REQUIRED, helperAutoEffort, type HelperTask, type ReplyMetric, type ReplyModelLabel, type Kind, type FeatureId, type DocPrefs, type ModelPrice } from '../store'
 import { normSkills, resolveSkill, validateCustomSkill, enabledSkills, slugifySkillId, RETIRED_SKILL_IDS, BUILTIN_SKILLS, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState } from '../skills'
 import { SKILL_SOURCES, installListing, loadSkillCatalog, searchListings, type SkillListing } from '../skillCatalog'
 import { findDuplicatePairs, mergeMemory } from '../recall'
@@ -11,7 +11,7 @@ import { SETTINGS_TABS, SETTINGS_GROUPS, SETTINGS_TAB_HINTS, visibleTabs, search
 import { normQualityFavs, type GlobalPrompt, type PromptQuality, type Quality } from '../flair'
 import { DataTab, KeysTab, TestRow, TestAllEndpoints } from './Extra'
 import { ToolAccessCard } from './ToolAccess'
-import { Btn, Field, Input, Area, Sel, SearchInput, SearchSelect, Toggle, Seg, RangeSlider, Checkbox, Radio, Dialog, DialogPanel, Modal, Surface, Chip, Item, Confirm, cx, useMenuNav, type Ic } from './ui'
+import { Btn, Field, Input, Area, Sel, SearchInput, SearchSelect, Toggle, Seg, RangeSlider, Checkbox, Radio, Dialog, DialogPanel, Modal, Chip, Confirm, cx, type Ic } from './ui'
 import { Anchor, Panel, Section, SettingRow } from './settingsPrimitives'
 import { SortableList, useFlipAnimate, type SortHandleProps, type SortItemApi } from './dnd'
 import { fetchModelCatalogCached, clearCatalogCache, prefetchModelCatalog, fetchModelProviders, filterCatalogByEndpoint, prioritizeProviderRows, discoverEndpointModels, clearModelDiscoveryCache, type CatalogEntry, type CatalogProvider, type CatalogSource } from '../catalog'
@@ -26,7 +26,6 @@ import { BLANK_IMAGE_GEN, IMAGE_SIZES, normImageGen } from '../imagegen'
 import { BLANK_CODE_RUN, CODE_OUTPUT_MAX, CODE_TIMEOUT_MAX, CODE_TIMEOUT_MIN, normCodeRun, PYODIDE_DEFAULT_URL } from '../codesandbox'
 import { SANDBOX_PROVIDERS, availableCodeLanguages, sandboxConfigured, codeLangLabelOf, E2B_DEFAULT_BASE, E2B_DEFAULT_HOST, E2B_DEFAULT_TEMPLATE, PISTON_DEFAULT_BASE, JUDGE0_DEFAULT_BASE, type SandboxProvider } from '../sandbox'
 import { normVoice, VOICE_LANGS, speak, stopSpeaking, speechAvailable, dictationAvailable } from '../voice'
-import { DENSITIES, DENSITY_IDS, SPACING_LIMITS, STYLE_PRESETS, STYLE_PRESET_IDS, hasSpacingOverrides, resolveSpacing } from '../style'
 import { USAGE_PERIODS } from '../usageStats'
 import { normCompactAt } from '../compaction'
 import { ARCHIVE_RETENTION_NEVER, archiveRetentionLabel, normArchiveDays } from '../archive'
@@ -524,18 +523,6 @@ function ModelsEditor({ e, update }: { e: any; update: (p: object) => void }) {
       setCatalogState(found.length ? `${found.length} models found from ${from}.${staleNote || ' Catalog entries are suggestions; confirm any model ID.'}` : 'No catalog entries were returned. Enter a model ID below.')
     } catch (err: any) { setCatalogState(`${err?.message || 'Catalog lookup failed.'} You can still enter a model ID below.`) }
   }
-  const addModel = (id: string, efforts: string[] = [], autoDetected = false) => {
-    const clean = storedId(id.trim())
-    if (!clean) return
-    if (!models.includes(clean)) setModels([...models.filter(Boolean), clean])
-    const item = catalog.find(x => storedId(x.id) === clean)
-    const providedName = item?.name
-    const providedCtx = item?.context
-    const providedMods = item?.inputModalities
-    const providedPrice = priceFrom(item)
-    update({ modelEfforts: { ...e.modelEfforts, [clean]: efforts }, modelEffortSource: { ...e.modelEffortSource, [clean]: autoDetected ? (efforts.length ? 'auto' : item?.source ?? 'manual') : 'manual' }, ...(providedName && !e.modelNames?.[clean] ? { modelNames: { ...e.modelNames, [clean]: providedName } } : {}), ...(providedCtx && Number(providedCtx) > 0 ? { modelContext: { ...e.modelContext, [clean]: Number(providedCtx) } } : {}), ...(providedMods?.length && !e.modelModalities?.[clean] ? { modelModalities: { ...e.modelModalities, [clean]: providedMods } } : {}), ...(providedPrice && !e.prices?.[clean] ? { prices: { ...e.prices, [clean]: providedPrice } } : {}) })
-    setPicker(false); setQuery(''); setSearchIdea(null)
-  }
   // Bulk-add from the picker. Extracted from the button so pricing and effort
   // metadata from direct provider lists stay in one place.
   const addSelected = () => {
@@ -630,7 +617,7 @@ function FeaturesTab() {
       </div>
       </Anchor>
       {order.map((id) => {
-        const [, label, desc] = byId(id)
+        const [, label] = byId(id)
         return (
         <Anchor key={id} id={`feature-${id}`}>
         <Card icon={iconFor(id)} title={label} muted={!F[id]} right={<span className="flex items-center gap-1"><Btn sm icon={ArrowUp} title={`Move ${label} up`} disabled={order.indexOf(id) === 0} onClick={() => move(id, -1)} /><Btn sm icon={ArrowDown} title={`Move ${label} down`} disabled={order.indexOf(id) === order.length - 1} onClick={() => move(id, 1)} /><Toggle on={!!F[id]} set={(on) => toggle(id, on)} label={`Enable ${label}`} /></span>} />
@@ -1673,7 +1660,6 @@ function Tools() {
   const keyless = !!health?.apiProviders?.[search.provider]?.optionalKey
   /* The page-summary picker lists every endpoint model, so the user picks
    * the exact model (not just an endpoint) that writes page summaries. */
-  const summaryRef = search.readerSummaryEp ? `${search.readerSummaryEp}::${search.readerSummaryModel ?? ''}` : ''
   /* Page summaries are configured with the other helpers (Model helpers,
    * further down this tab); this block only reports what is in force and
    * links there. With no summary model the raw page is sent instead. */

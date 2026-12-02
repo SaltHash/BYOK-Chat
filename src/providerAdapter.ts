@@ -11,7 +11,6 @@ import {
   providerChatUrl,
   providerHeaders,
   providerModelsUrl,
-  providerSingleModelUrl,
   resolveProvider,
   type ProviderConfig,
   type ProviderEndpoint,

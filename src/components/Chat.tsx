@@ -952,7 +952,6 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
   // transcript, including this one, without touching the saved steps.
   const logEpoch = useProcessLogEpoch()
   useEffect(() => { if (logEpoch > 0) setLog(false) }, [logEpoch])
-  const [thinkingOpen, setThinkingOpen] = useState(false)
   const [ok, setOk] = useState(false)
   const [srcOpen, setSrcOpen] = useState<boolean | null>(null)
   const [srcFlash, setSrcFlash] = useState<string | null>(null)

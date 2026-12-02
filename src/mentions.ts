@@ -20,8 +20,6 @@ export type Seg =
   | { kind: 'mention'; m: Mention }
 export type MentionOpts = { cmds: Mentionable[]; commandsOn?: boolean }
 
-const WORD = /[A-Za-z0-9_]/
-const SPACE = /\s/
 
 /** Plain-language description for a mention. Never technical. */
 export function describeMention(kind: MentionKind, name: string, cmd?: Pick<Mentionable, 'desc'>): string {

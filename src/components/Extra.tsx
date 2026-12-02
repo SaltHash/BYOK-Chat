@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { X, Server, Play, MessageSquare, Keyboard, RotateCcw, Download, Upload, FileText, Trash2, CircleCheck, CircleX, Gauge, ShieldCheck, DatabaseBackup, GitMerge, CalendarDays, RefreshCw, ArchiveRestore } from 'lucide-react'
-import { useS, dl, BLANK, THEMES, themePatch, DEFAULT_FEATURES, DEFAULT_PREFS, DEFAULT_PARAMS, DEFAULT_WIDGET_PREFS, DEFAULT_CUSTOM_DARK_THEME, DEFAULT_CUSTOM_LIGHT_THEME, normCustomTheme, modelsOf, modelNameOf, normSearch, normAdvanced, normFeatureOrder, normDocs, featOn, errText, storageUsage, QUOTA_FLAG, type Ep, type Kind, type FeatureId } from '../store'
+import { Server, Play, MessageSquare, Keyboard, RotateCcw, Download, Upload, FileText, Trash2, CircleCheck, CircleX, Gauge, ShieldCheck, DatabaseBackup, GitMerge, CalendarDays, RefreshCw, ArchiveRestore } from 'lucide-react'
+import { useS, dl, BLANK, THEMES, themePatch, DEFAULT_FEATURES, DEFAULT_PREFS, DEFAULT_PARAMS, DEFAULT_WIDGET_PREFS, normCustomTheme, modelsOf, modelNameOf, normSearch, normAdvanced, normFeatureOrder, normDocs, featOn, errText, storageUsage, QUOTA_FLAG, type Ep, type Kind, type FeatureId } from '../store'
 import { normSkills } from '../skills'
 import { normMcpServers } from '../mcp'
 import { normImageGen } from '../imagegen'
@@ -12,7 +12,7 @@ import { combo, fmt, rec as R, testEp } from '../engine'
 import { probeProviderCors, resolveProvider } from '../providerAdapter'
 import { KEYS, TOOLS, DEFAULT_TOOLS } from '../meta'
 import { DEFAULT_TOOL_APPROVAL, normToolApproval, normToolMode } from '../toolApprovals'
-import { Btn, Toggle, Checkbox, Confirm, Dialog, Surface, Input, cx, type Ic } from './ui'
+import { Btn, Toggle, Checkbox, Confirm, Dialog, Input, cx, type Ic } from './ui'
 import { Panel, Anchor, Section, SettingRow } from './settingsPrimitives'
 import { detectAvailableCategories, buildExportPayload, chatsInDateRange, mergeImportedSearch } from '../configIO'
 import { getAutoBackup, setAutoBackup, runLocalBackup, listLocalBackups, readLocalBackup, deleteLocalBackup, getLastBackup, type BackupMeta } from '../storage/localBackup'
@@ -243,7 +243,6 @@ function StorageBox() {
 /** Per-chat storage breakdown: the five heaviest chats by serialized size,
  *  so a space emergency can be fixed chat by chat instead of by compaction. */
 function LargestChats({ kb }: { kb: (n: number) => string }) {
-  const chats = useS((s) => s.chats)
   const [show, setShow] = useState(false)
   const sizes = useCallback(() => {
     const out: { id: string; title: string; chars: number }[] = []

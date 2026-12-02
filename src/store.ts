@@ -11,14 +11,14 @@ import { continueNote, normRunJournal, type RunEntry, type RunJournal } from './
 import { forkAt as forkTree, switchTo as switchTree, type Fork } from './conversationTree'
 import { DEFAULT_ARENA, normArena, type ArenaState } from './arena'
 import { withCompaction, shouldCompact, selectCompactionMessages, transcriptFor, compactionSystemPrompt, compactionAsk, compactionOutputTokens, compactionInputChars, compactionAnchor, compactionDetail, isHandoff, type CompactionRecord } from './compaction'
-import { normMcpServers, mcpBindings, callMcpTool, toolParameters, type McpServer, type McpTool } from './mcp'
+import { normMcpServers, mcpBindings, callMcpTool, toolParameters, type McpServer } from './mcp'
 import { attachmentAppendix, projectFileBlock, uniqueAttachmentNames, anonymizeAttachmentNames, realPromptNames, promptNameOf } from './attachments'
 import { generateImages, normImageGen, BLANK_IMAGE_GEN, imageSummary, type ImageGenPrefs } from './imagegen'
 import { runCodeWithSandbox, codeLanguagesOf, formatCodeResult, normCodeRun, BLANK_CODE_RUN, type CodeRunPrefs, type CodeLang } from './codesandbox'
 import type { EndpointAuth } from './endpointAuth'
 import { blobPut } from './storage/durable'
 import { normVoice, BLANK_VOICE, type VoicePrefs } from './voice'
-import { DEFAULT_SKILL_STATE, normSkills, enabledSkills, getSkillInstructions, composeSystemPrompt, validateCustomSkill, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState, type ResolvedSkill } from './skills'
+import { DEFAULT_SKILL_STATE, normSkills, getSkillInstructions, validateCustomSkill, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState } from './skills'
 import { AGENT_FOLLOW_UP_READS, AGENT_FOLLOW_UP_SEARCHES, AGENT_FOLLOW_UPS_MAX, PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, RESEARCH_MIN_SEARCHES, RESEARCH_REASONING_CHARS, RESEARCH_REPORT_ASK, RESEARCH_TIERS, agentAsk, agentEvidenceDigest, agentEvidenceSearches, agentFollowUpNote, agentResultNote, agentRoundsUsed, agentSources, agentSystemNote, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, normResearchAgentRounds, parseResearchPlan, planPreview, parseResearchRequest, normResearchDepth, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchDelegationAsk, researchMinAsk, researchKeepFullRounds, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAgent, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTask, type ResearchTierId } from './research'
 export { tierOf, RESEARCH_TIERS, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, normResearchAgentRounds }
 export type { ResearchState, ResearchTierId, ResearchPlan, ResearchPlanStep, ResearchAgent, ResearchQuestion, ResearchAnswer } from './research'
@@ -35,7 +35,7 @@ let workspaceWritesPending = false
 const sendPause = new Set<string>()
 import { usable, modelsOf, modelNameOf } from './models'
 import { splitEntry, playlistEntries, applyCommandTemplate, composeFullInput, planRequest } from './chatPlan'
-import { migrateLegacyCanvasGroups, applyWorkspaceCall, activeWorkspaceId, resolveWorkspaceTarget, workspaceFallbackName, improveWorkspaceName, extractWorkspaceIds, isWorkspaceReadAction, workspaceTree, WORKSPACE_RESULT_FILES, type Workspace, type WorkspaceRevision } from './workspace'
+import { migrateLegacyCanvasGroups, applyWorkspaceCall, activeWorkspaceId, resolveWorkspaceTarget, workspaceFallbackName, improveWorkspaceName, extractWorkspaceIds, isWorkspaceReadAction, workspaceTree, WORKSPACE_RESULT_FILES, type Workspace } from './workspace'
 import { BLANK_DOCS, normDocs, type DocPrefs } from './docs'
 export { BLANK_DOCS, normDocs, type DocPrefs }
 import { rankMemories, mergeMemory, RouteCache, orderEndpoints, recordRoute, type RouteStat, type RoutingMode } from './recall'
@@ -47,7 +47,7 @@ import { replySpeed } from './replyMetrics'
 import { appendUsageRows, usageRowOf, usageRowsFromChats, usageTitlesFromChats, type UsageRow } from './usageStats'
 import { readUsageLedger, usageLedgerExists, writeUsageLedger } from './storage/usageLedger'
 import { providerPresetEntries } from './providerRegistry'
-import { accentHue, adjustThemeColors, customPalette, isHexColor, normalizeHex } from './theme'
+import { customPalette, isHexColor, normalizeHex } from './theme'
 import { PROMPT_ARCHITECT_TEXT } from './promptArchitect'
 import { isLocalHost, isLocalMockEndpoint, localMockEndpoint, mockSearchData, withLocalMockModels } from './devMocks'
 import { normDensity, normSpacing, normStylePreset, type Density, type SpacingOverrides, type StylePreset } from './style'
@@ -2455,7 +2455,7 @@ export const useS = create<S>()(
         }
         journalRun(id, mid, 'running')
         const hist = () => (get().chats.find((c) => c.id === id)?.msgs ?? []).filter((m) => m.id !== mid)
-        let order = p.cand, ok = false, usedEp: Ep | undefined, system = p.sys
+        let order = p.cand, ok = false, system = p.sys
         // Citation ids for this reply: one S<n> per distinct source, numbered
         // across every search and page read in the turn. Without this each
         // search numbered its own results from S1, and the model's [S1] was
@@ -2970,7 +2970,6 @@ export const useS = create<S>()(
               // its result).
               const workspaceIds = extractWorkspaceIds(toolRounds.flatMap((r) => r.calls))
               edit(id, mid, (m) => ({ ...m, ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut, tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
-              usedEp = e
               break
             } catch (x: any) {
               if (r.stopped) break
