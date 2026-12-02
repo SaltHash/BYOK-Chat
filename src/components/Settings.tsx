@@ -33,7 +33,7 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { fadeMsOf } from '../replyFade'
 import { AppearanceSettings } from './AppearanceSettings'
 import { VAULT_MIN_PASSPHRASE } from '../storage/keyVault'
-import { disableVault, enableVault, lockVault, unlockVault, useVaultLocked, vaultStatus } from '../storage/vaultRuntime'
+import { disableVault, enableVault, lockVault, unlockVault, useVaultLocked, vaultLocked, vaultStatus } from '../storage/vaultRuntime'
 
 const TABS = SETTINGS_TABS
 // The stats dashboard is a large, self-contained surface. Keep it out of the
@@ -879,7 +879,7 @@ function HelperModels() {
 /* Paste a copied cURL command, inspect what was understood, then create the
  * endpoint. Discovery runs after the endpoint exists, so a slow or blocked
  * model list never prevents the provider from being added. */
-function CurlImportModal({ close, importProvider }: { close: () => void; importProvider: (provider: CurlProvider) => Promise<string> }) {
+function CurlImportModal({ close, importProvider, locked }: { close: () => void; importProvider: (provider: CurlProvider) => Promise<string>; locked: boolean }) {
   const [text, setText] = useState('')
   const [name, setName] = useState('')
   const [format, setFormat] = useState<'openai' | 'anthropic'>('openai')
@@ -933,6 +933,10 @@ function CurlImportModal({ close, importProvider }: { close: () => void; importP
   }
   const importIt = async () => {
     if (!parsed.ok || busy) return
+    if (locked) {
+      setDone('Unlock the key vault before adding a provider. The cURL command carries its key and headers, and they cannot be saved while the vault is locked.')
+      return
+    }
     setBusy(true)
     try {
       const message = await importProvider({ ...parsed.provider, name: name.trim() || parsed.provider.name, type: format, auth })
@@ -943,6 +947,7 @@ function CurlImportModal({ close, importProvider }: { close: () => void; importP
   }
   const mask = (key: string) => !key ? 'No key found' : `••••${key.slice(-4)}`
   return <Dialog title="Add provider from cURL" icon={Terminal} close={close} width="2xl" scroll>
+      {locked && !done && <p role="status" className="rounded-xl border border-bor bg-surf p-3 text-sm text-mu">The key vault is locked, so this provider's key and headers could not be saved. Unlock it under Endpoints → Key vault, then add the provider.</p>}
       {done ? <div className="space-y-3">
         <div className="flex items-start gap-2 rounded-xl bg-surf p-3 text-sm"><CircleCheck size={18} className="mt-0.5 shrink-0 text-ac" /><span>{done}</span></div>
         <div className="flex justify-end gap-2"><Btn v="soft" onClick={() => { setDone(''); setText(''); setName('') }}>Add another</Btn><Btn v="solid" onClick={close}>Close</Btn></div>
@@ -962,7 +967,7 @@ function CurlImportModal({ close, importProvider }: { close: () => void; importP
           {!!parsed.provider.warnings.length && <ul className="space-y-1 text-xs text-mu">{parsed.provider.warnings.map((warning, i) => <li key={i} className="flex gap-1.5"><TriangleAlert size={12} className="mt-0.5 shrink-0 text-c3" aria-hidden="true" /><span>{warning}</span></li>)}</ul>}
           {testResult && <div className={cx('flex items-start gap-2 rounded-lg p-2.5 text-sm', testResult.ok ? 'bg-ac/10 text-ac' : 'bg-er/10 text-er')}>{testResult.ok ? <CircleCheck size={16} className="mt-0.5 shrink-0" /> : <CircleX size={16} className="mt-0.5 shrink-0" />}<span className="min-w-0 break-words">{testResult.ok ? `Connected. Reply: ${testResult.text}` : testResult.text}</span></div>}
         </div>}
-        <div className="flex flex-wrap justify-end gap-2"><Btn v="soft" onClick={close}>Cancel</Btn><Btn v="soft" icon={Play} disabled={!parsed.ok || busy || testing || !parsed.provider.model} onClick={testIt}>{testing ? 'Testing…' : 'Test connection'}</Btn><Btn v="solid" icon={Plus} disabled={!parsed.ok || busy || testing} onClick={importIt}>{busy ? 'Adding…' : 'Add provider'}</Btn></div>
+        <div className="flex flex-wrap justify-end gap-2"><Btn v="soft" onClick={close}>Cancel</Btn><Btn v="soft" icon={Play} disabled={!parsed.ok || busy || testing || !parsed.provider.model} onClick={testIt}>{testing ? 'Testing…' : 'Test connection'}</Btn><Btn v="solid" icon={Plus} disabled={!parsed.ok || busy || testing || locked} onClick={importIt}>{busy ? 'Adding…' : 'Add provider'}</Btn></div>
       </>}
   </Dialog>
 }
@@ -988,6 +993,9 @@ function Eps() {
     upd('eps', id, { preset: name, type, url, name, endpointId, endpointFilter })
   }
   const importCurl = async (provider: CurlProvider): Promise<string> => {
+    // Hard guard as well as the disabled button: the modal is not the only way
+    // this handler can be reached.
+    if (vaultLocked()) throw Error('Unlock the key vault before adding a provider: its key and headers cannot be saved while it is locked.')
     const endpoint = {
       ...BLANK.eps(),
       name: provider.name,
@@ -1144,7 +1152,7 @@ function Eps() {
         </Anchor>
       </Section>
       {wizard && <EndpointWizard close={() => setWizard(false)} />}
-      {curlOpen && <CurlImportModal close={() => setCurlOpen(false)} importProvider={importCurl} />}
+      {curlOpen && <CurlImportModal close={() => setCurlOpen(false)} importProvider={importCurl} locked={locked} />}
     </Panel>
   )
 }
