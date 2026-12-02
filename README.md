@@ -2,7 +2,8 @@
 
 A local-first AI chat client for the model endpoints you already use. Bring an
 OpenAI-compatible or Anthropic Messages endpoint (a hosted provider, a local
-Ollama server, a gateway, or your own), keep the keys in the browser, and chat
+Ollama server, a gateway, or your own), keep the keys in the browser (optionally
+sealed with a passphrase), and chat
 with one model or route across several.
 
 An optional Node or Cloudflare backend adds web search, page reading, sharing,
@@ -17,6 +18,9 @@ bite when changing code see [AGENTS.md](AGENTS.md).
 ## Why this app
 
 - Model keys live in the browser. The backend never stores model credentials.
+- An optional passphrase vault (`Settings → Endpoints → Key vault`) seals the
+  provider, search, reader and Gist credentials so they are not kept as plain
+  text in browser storage; a reload then starts locked until you unlock it.
 - Chats, workspaces, attachments and settings live on the device.
 - Device sync encrypts the payload before upload; the server stores ciphertext.
 - Grounding, files, code, images, MCP tools and skills share one chat surface.

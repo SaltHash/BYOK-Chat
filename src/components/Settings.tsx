@@ -32,6 +32,8 @@ import { ARCHIVE_RETENTION_NEVER, archiveRetentionLabel, normArchiveDays } from 
 import { ErrorBoundary } from './ErrorBoundary'
 import { fadeMsOf } from '../replyFade'
 import { AppearanceSettings } from './AppearanceSettings'
+import { VAULT_MIN_PASSPHRASE } from '../storage/keyVault'
+import { disableVault, enableVault, lockVault, unlockVault, vaultStatus } from '../storage/vaultRuntime'
 
 const TABS = SETTINGS_TABS
 // The stats dashboard is a large, self-contained surface. Keep it out of the
@@ -51,6 +53,51 @@ export function flashAnchor(anchor: string) {
 /** Jump to another setting from inside a tab (tabs don't receive setTab). */
 export const goSetting = (t: string) => {
   try { window.dispatchEvent(new CustomEvent('byok:setting', { detail: t })) } catch { /* ignore */ }
+}
+
+/* Optional passphrase vault for the credentials this device keeps
+ * (`storage/keyVault.ts`). While it exists the app stores blank keys, so the
+ * fields stay empty until it is unlocked; typing a key while locked would only
+ * be saved in plain text, which is the thing the vault prevents. */
+function KeyVaultPanel() {
+  const [status, setStatus] = useState(vaultStatus)
+  const [pass, setPass] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [confirmOff, setConfirmOff] = useState(false)
+  const notice = (t: string) => useS.getState().patch({ notice: { t } })
+  const run = (fn: () => Promise<void>, ok: string) => {
+    setBusy(true)
+    void fn()
+      .then(() => { notice(ok); setPass('') })
+      .catch((x: any) => notice(x?.message ?? 'The vault action failed.'))
+      .finally(() => { setBusy(false); setStatus(vaultStatus()) })
+  }
+  const short = pass.length < VAULT_MIN_PASSPHRASE
+  return (
+    <div className="space-y-3 rounded-xl bg-bg p-3">
+      <p className="text-xs text-mu">
+        {status.enabled
+          ? 'Model, search, reader and Gist credentials are sealed with your passphrase and blanked in browser storage. A reload starts locked, and the key fields stay empty until you unlock here.'
+          : 'Optional. Seal the provider keys, search keys and Gist token with a passphrase so they are not kept as plain text in this browser. A reload then starts locked until you unlock it. Forgetting the passphrase means re-entering the keys.'}
+      </p>
+      {!status.enabled && <>
+        <Field label="Vault passphrase"><Input type="password" value={pass} set={setPass} placeholder={`At least ${VAULT_MIN_PASSPHRASE} characters`} aria-label="Vault passphrase" /></Field>
+        <Btn v="soft" icon={Lock} disabled={busy || short} onClick={() => run(() => enableVault(pass), 'Key vault enabled. A reload will start locked.')}>Enable vault</Btn>
+      </>}
+      {status.enabled && !status.unlocked && <>
+        <Field label="Unlock"><Input type="password" value={pass} set={setPass} placeholder="Vault passphrase" aria-label="Vault passphrase" onKeyDown={(ev) => { if (ev.key === 'Enter' && pass && !busy) run(() => unlockVault(pass), 'Key vault unlocked.') }} /></Field>
+        <Btn v="solid" icon={LockOpen} disabled={busy || !pass} onClick={() => run(() => unlockVault(pass), 'Key vault unlocked.')}>Unlock</Btn>
+      </>}
+      {status.enabled && status.unlocked && <div className="flex flex-wrap gap-2">
+        <Btn v="soft" icon={Lock} disabled={busy} onClick={() => { lockVault(); setStatus(vaultStatus()); notice('Key vault locked. Keys are no longer in memory.') }}>Lock now</Btn>
+        <Btn v="soft" disabled={busy} onClick={() => {
+          if (!confirmOff) { setConfirmOff(true); return }
+          try { disableVault(); setStatus(vaultStatus()); setConfirmOff(false); notice('Key vault removed. Keys are stored in plain text again.') }
+          catch (x: any) { notice(x?.message ?? 'Could not remove the vault.') }
+        }}>{confirmOff ? 'Remove the vault and keep the keys in plain text?' : 'Remove vault'}</Btn>
+      </div>}
+    </div>
+  )
 }
 /** Readable label for a helper-model ref (`<epId>::<model>` or ''). */
 export const helperLabel = (s: { eps: any[]; pls?: any[] }, ref: string, emptyLabel: string) => {
@@ -1079,6 +1126,9 @@ function Eps() {
         )
       }} />
       {!!eps.length && <TestAllEndpoints eps={eps} />}
+      </Section>
+      <Section title="Key vault">
+        <KeyVaultPanel />
       </Section>
       <Section title="Helper models">
         <HelperModels />
