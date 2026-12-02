@@ -12,6 +12,7 @@
  * surface — the top bar, the conversation, the sidebar, the composer, the
  * workspace and widget panels, and code blocks with their headers.
  */
+import { clamp as clampNum } from './clamp'
 
 export type StylePreset = 'modern' | 'sharp' | 'bubbly' | 'floating'
 export type Density = 'compact' | 'comfortable' | 'spacious'
@@ -107,7 +108,6 @@ export const SPACING_LIMITS = {
   codeHeadPadY: { min: 0, max: 24 },
 } as const
 
-const clampNum = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 
 const asNumber = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined

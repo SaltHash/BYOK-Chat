@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { colorSuggestions, hexToHsl, hslToHex, normalizeHex, type ColorRole } from '../theme'
+import { clamp } from '../clamp'
 import { Input, cx, useEscapeClose } from './ui'
 
-const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 const FALLBACK_PRESETS = ['#d97757', '#d68cf0', '#3b5bdb', '#0f766e', '#16a34a', '#eab308', '#ef4444', '#f8fafc', '#111827']
 
 /** An in-app HSL colour picker. Native `<input type="color">` looks different
