@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react'
 import { FileUp, FileText, X, Folder } from 'lucide-react'
 import { useS, type Project, type ProjectFile } from '../store'
+import { uid } from '../uid'
 import { Btn, Dialog, Field, Input, Toggle, cx } from './ui'
 
 /* Optional project context files are stored with their extracted text inline
  * (like text-backed chat attachments). Binary files (images, PDFs) are kept
  * name-only: the AI sees their names but no content. Pure helper. */
 const MAX_TEXT = 20000
-const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36)
 const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`)
 const TEXTUAL = /\.(md|txt|json|csv|tsv|log|ya?ml|toml|ini|xml|html?|css|s?css|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|sh|bash|zsh|sql|graphql|env|gitignore|dockerfile)$/i
 
