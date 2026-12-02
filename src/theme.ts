@@ -1,5 +1,6 @@
 /* Pure colour helpers behind custom themes. Kept free of store/app imports so
  * the colour math can be tested on its own. */
+import { clamp } from './clamp'
 
 export type Hsl = { h: number; s: number; l: number }
 export type ThemeAdjustment = { hue: number; sat: number; bright: number; contrast: number }
@@ -12,7 +13,6 @@ export const UNADJUSTED_KEYS = [...SYNTAX_COLOR_KEYS, 'er'] as const
 /** Brightness must not wash out text, including the label colour on accents. */
 export const TEXT_COLOR_KEYS = ['tx', 'mu', 'acx'] as const
 
-const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 const HEX = /^#[0-9a-f]{6}$/i
 
 /** Parse `#rrggbb` (or `#rgb`) into HSL with h in [0, 360), s/l in [0, 1]. */

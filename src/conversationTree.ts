@@ -1,4 +1,5 @@
 import type { Msg } from './store'
+import { clamp } from './clamp'
 
 /* A conversation is a path: `msgs` holds the messages currently shown, in
  * order. Branching does not copy the chat: it stores the continuations that
@@ -17,7 +18,6 @@ import type { Msg } from './store'
 export type Fork = { paths: Msg[][]; ai: number }
 export type ForkedChat = { msgs: Msg[]; fork?: Fork }
 
-const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 
 const forkOf = (chat: ForkedChat, at: number): Fork | undefined => (at < 0 ? chat.fork : chat.msgs[at]?.fork)
 

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Download, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { useS } from '../store'
+import { clamp } from '../clamp'
 import { cx, DialogPanel, Modal, type Ic } from './ui'
 import {
   computeGraphDomain,
@@ -40,7 +41,6 @@ const parseArgs = (raw: string): Record<string, unknown> => {
   }
 }
 
-const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 const px = (n: number) => Math.round(n * 100) / 100
 const coord = (n: number) => {
   const a = Math.abs(n)
