@@ -5,6 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { useS } from './store'
 import { hydrateDurable, mirrorToDurable } from './storage/boot'
 import { startSyncRuntime, DEVICE_SYNC_ENABLED } from './storage/syncRuntime'
+import { startVaultRuntime } from './storage/vaultRuntime'
 import { allowPersistWritesAfterBoot, persistStorage, withoutExpiredTemps } from './persistence'
 import { setProxyMode } from './net'
 
@@ -48,6 +49,9 @@ void hydrateDurable((p) => useS.setState(p as Parameters<typeof useS.setState>[0
     })
     mirrorToDurable(withoutExpiredTemps(useS.getState().chats), useS.getState().workspaces)
     if (DEVICE_SYNC_ENABLED) startSyncRuntime()
+    // Watch credential edits only when a vault exists: from here on, a change
+    // reseals the record instead of writing a plain-text key.
+    startVaultRuntime()
     ;(window as Window & { __byokReady?: boolean }).__byokReady = true
     window.dispatchEvent(new Event('byok:ready'))
     createRoot(document.getElementById('root')!).render(<ErrorBoundary><App /></ErrorBoundary>)

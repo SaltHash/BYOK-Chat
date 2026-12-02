@@ -2,6 +2,7 @@ import type { StateStorage, StorageValue } from 'zustand/middleware'
 import { extractCitedIds } from './citations'
 import { attachFlushOnHide, createCoalescedPersistStorage, type CoalescedPersistStorage } from './storage/coalesce'
 import { leanChat } from './storage/lean'
+import { stripVaultSecrets, vaultArmed } from './storage/keyVault'
 
 export const QUOTA_FLAG = 'byok.v1:quota-full'
 
@@ -381,8 +382,13 @@ const rawStorage: StateStorage = {
     if (k === 'byok.v1' && bootWritesBlocked) return
     // Other keys (not the persisted store) keep the simple path.
     if (k !== 'byok.v1') { try { localStorage.setItem(k, v) } catch (x) { if (!isQuotaError(x)) throw x } return }
-    const plan = planPersistShards(v)
-    if (!plan) { try { localStorage.setItem(k, v); localStorage.removeItem(QUOTA_FLAG) } catch { /* leave the old copy */ } return }
+    // An enabled key vault keeps every credential out of the at-rest copy: the
+    // sealed record is the only place they are stored (`storage/keyVault.ts`).
+    // The fields stay, blanked, so the app reads an empty key rather than
+    // undefined and the unlock path has a place to put the real one.
+    const stored = vaultArmed() ? stripVaultSecrets(v) : v
+    const plan = planPersistShards(stored)
+    if (!plan) { try { localStorage.setItem(k, stored); localStorage.removeItem(QUOTA_FLAG) } catch { /* leave the old copy */ } return }
     let quota = false
     // Reserve the recovery marker before touching any shard. If the browser
     // cannot write even this, keep the previous snapshot untouched.
@@ -462,7 +468,8 @@ function writeSettingsDelta(name: string, value: StorageValue<any>): boolean {
     const out = envelope
       ? { ...parsed, version: value.version ?? parsed.version, state: next }
       : next
-    localStorage.setItem(name, JSON.stringify(out))
+    const text = JSON.stringify(out)
+    localStorage.setItem(name, vaultArmed() ? stripVaultSecrets(text) : text)
     return true
   } catch { return false }
 }
