@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sanitizeSharedChat, shareIdOf, handleShareCreate, handleShareGet, handleShareUpdate } from './share.mjs'
+import { sanitizeSharedChat, shareIdOf, handleShareCreate, handleShareGet, handleShareUpdate, sameTokenHash } from './share.mjs'
 import { memStore } from './shareStore.mjs'
 
 const req = (body) => ({
@@ -113,4 +113,12 @@ test('empty chats and oversized bodies are rejected with stable codes', async ()
   await assert.rejects(() => handleShareCreate(req('not json'), backend, () => 'abcDEF123_-x'), (e) => e.code === 'bad_json' && e.status === 400)
   const huge = { method: 'POST', headers: { 'content-length': String(9_000_000) }, text: async () => '' }
   await assert.rejects(() => handleShareCreate(huge, backend, () => 'abcDEF123_-x'), (e) => e.code === 'too_large' && e.status === 413)
+})
+
+test('token digests are compared without an early exit on the first difference', () => {
+  assert.equal(sameTokenHash('a'.repeat(64), 'a'.repeat(64)), true)
+  assert.equal(sameTokenHash('a'.repeat(64), `b${'a'.repeat(63)}`), false)
+  assert.equal(sameTokenHash('a'.repeat(63), 'a'.repeat(64)), false)
+  assert.equal(sameTokenHash('', ''), false)
+  assert.equal(sameTokenHash(undefined, 'a'.repeat(64)), false)
 })

@@ -56,6 +56,18 @@ export async function hashShareToken(token) {
   return out
 }
 
+/** Constant-time compare for two SHA-256 hex digests. Length is not a secret
+ *  (every digest is 64 hex chars), and a mismatch in length already means the
+ *  tokens differ, so failing fast there leaks nothing. One helper for every
+ *  share capability check keeps the timing story consistent with
+ *  `syncStore.mjs`'s `safeEqual`. */
+export function sameTokenHash(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length === 0 || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
 const badRequest = (message, code, status) => {
   const e = Error(message); e.code = code; e.status = status; return e
 }
@@ -85,7 +97,7 @@ export async function handleShareUpdate(id, req, backend) {
   const token = typeof body?.token === 'string' && body.token ? body.token : headerValue(req, 'x-share-token')
   const row = await backend.get(clean)
   if (!row) throw badRequest('This shared conversation was not found. The link may be wrong, or the share may have been replaced.', 'not_found', 404)
-  if (!token || !row.tokenHash || (await hashShareToken(token)) !== row.tokenHash) {
+  if (!token || !row.tokenHash || !sameTokenHash(await hashShareToken(token), row.tokenHash)) {
     throw badRequest('Only the person who created this link can change it.', 'forbidden', 403)
   }
   const payload = body?.chat === undefined ? row.payload : sanitizeSharedChat(body.chat)
@@ -106,7 +118,7 @@ export async function handleShareGet(id, backend, token = '') {
   if (!row) throw badRequest('This shared conversation was not found. The link may be wrong, or the share may have been replaced.', 'not_found', 404)
   const isPrivate = row.private === true
   if (isPrivate) {
-    const ok = token && row.tokenHash && (await hashShareToken(token)) === row.tokenHash
+    const ok = token && row.tokenHash && sameTokenHash(await hashShareToken(token), row.tokenHash)
     if (!ok) throw badRequest('This shared conversation is private.', 'private', 403)
   }
   return { ok: true, id: clean, createdAt: row.createdAt, private: isPrivate, ...row.payload }
