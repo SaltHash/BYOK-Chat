@@ -14,34 +14,56 @@ globalThis.localStorage = {
 }
 
 const {
-  VAULT_KEY, removeVault, openVault, sealVault, stripVaultSecrets, vaultArmed,
-  vaultEnabled, vaultSecretsFrom, stripStoredSecrets, vaultRecord,
+  VAULT_KEY, hasCredentials, removeVault, openVault, sealVault, storedHasCredentials,
+  stripVaultSecrets, stripStoredSecrets, vaultArmed, vaultEnabled, vaultRecord,
+  vaultSecretsFrom, canonicalSecrets,
 } = await import('./keyVault.ts')
 
 const payload = (state) => JSON.stringify({ version: 1, state })
 
-test('the stripped copy keeps the credential fields but not their values', () => {
-  const raw = payload({
-    eps: [{ id: 'e1', name: 'OpenAI', key: 'sk-secret-one' }, { id: 'e2', name: 'Local', key: '' }],
-    search: { provider: 'tavily', keys: { tavily: 'tv-secret', brave: '' }, readerKey: 'jr-secret' },
-    gistToken: 'gh-secret',
-    prefs: { fontBody: 'system' },
-    chats: [{ id: 'c1', msgs: [] }],
-  })
+/** Every credential field this device can hold, in one store-shaped object. */
+const liveState = () => ({
+  eps: [
+    { id: 'e1', name: 'OpenAI', key: 'sk-secret-one', headers: 'Authorization: Bearer hdr-secret' },
+    { id: 'e2', name: 'Local', key: '', headers: '' },
+  ],
+  search: { provider: 'tavily', keys: { tavily: 'tv-secret', brave: '' }, readerKey: 'jr-secret' },
+  gistToken: 'gh-secret',
+  mcps: [
+    { id: 'm1', name: 'local', headers: 'Authorization: Bearer mcp-hdr-secret', env: { API_KEY: 'mcp-env-secret', OTHER: '' } },
+    { id: 'm2', name: 'empty', headers: '', env: {} },
+  ],
+  shares: [{ id: 's1', token: 'share-token-secret' }, { id: 's2', token: '' }],
+  codeRun: { sandbox: { piston: { key: 'sandbox-secret' }, judge0: { key: '' } } },
+  prefs: { fontBody: 'system' },
+  chats: [{ id: 'c1', msgs: [] }],
+})
+
+const SECRETS = [
+  'sk-secret-one', 'hdr-secret', 'tv-secret', 'jr-secret', 'gh-secret',
+  'mcp-hdr-secret', 'mcp-env-secret', 'share-token-secret', 'sandbox-secret',
+]
+
+test('the stripped copy keeps every credential field but none of its values', () => {
+  const raw = payload(liveState())
   const out = JSON.parse(stripVaultSecrets(raw))
-  assert.equal(out.state.eps[0].key, '', 'endpoint key blanked')
+  assert.equal(out.state.eps[0].key, '')
+  assert.equal(out.state.eps[0].headers, '', 'an endpoint header block is a credential too')
   assert.equal(out.state.eps[0].name, 'OpenAI', 'the endpoint itself survives')
-  assert.equal(out.state.eps[1].key, '')
   assert.equal(out.state.search.keys.tavily, '')
-  assert.equal(out.state.search.keys.brave, '')
-  assert.equal(out.state.search.readerKey, '')
   assert.equal(out.state.search.provider, 'tavily', 'provider choice is not a secret')
+  assert.equal(out.state.search.readerKey, '')
   assert.equal(out.state.gistToken, '')
+  assert.deepEqual(out.state.mcps[0].env, { API_KEY: '', OTHER: '' }, 'env names stay, values go')
+  assert.equal(out.state.mcps[0].headers, '')
+  assert.equal(out.state.mcps[0].name, 'local')
+  assert.equal(out.state.shares[0].token, '')
+  assert.equal(out.state.shares[0].id, 's1')
+  assert.equal(out.state.codeRun.sandbox.piston.key, '')
   assert.equal(out.state.prefs.fontBody, 'system')
   assert.equal(out.state.chats[0].id, 'c1')
-  for (const secret of ['sk-secret-one', 'tv-secret', 'jr-secret', 'gh-secret']) {
-    assert.ok(!stripVaultSecrets(raw).includes(secret), `${secret} must not survive in the stored copy`)
-  }
+  const stripped = stripVaultSecrets(raw)
+  for (const secret of SECRETS) assert.ok(!stripped.includes(secret), `${secret} must not survive in the stored copy`)
 })
 
 test('stripping leaves anything that is not a persist payload alone', () => {
@@ -49,38 +71,61 @@ test('stripping leaves anything that is not a persist payload alone', () => {
   assert.deepEqual(JSON.parse(stripVaultSecrets(JSON.stringify({ a: 1 }))), { a: 1 })
 })
 
-test('seal then open gives the credentials back, and the record holds no plaintext', async () => {
-  const secrets = { eps: { e1: 'sk-real-key' }, search: { tavily: 'tv-real' }, reader: 'jr-real', gist: 'ghp_real' }
+test('the live store is read into the vault payload by id', () => {
+  assert.deepEqual(vaultSecretsFrom(liveState()), {
+    v: 2,
+    eps: { e1: 'sk-secret-one' },
+    headers: { e1: 'Authorization: Bearer hdr-secret' },
+    search: { tavily: 'tv-secret' },
+    reader: 'jr-secret',
+    gist: 'gh-secret',
+    mcps: { m1: { env: { API_KEY: 'mcp-env-secret' }, headers: 'Authorization: Bearer mcp-hdr-secret' } },
+    shares: { s1: 'share-token-secret' },
+    sandbox: { piston: 'sandbox-secret' },
+  })
+  assert.equal(hasCredentials(liveState()), true)
+  assert.equal(hasCredentials({ eps: [{ id: 'e1', key: '' }], search: { keys: {} }, mcps: [], shares: [], codeRun: { sandbox: {} } }), false)
+})
+
+test('seal then open gives every credential back, and the record holds no plaintext', async () => {
+  const secrets = vaultSecretsFrom(liveState())
   await sealVault(secrets, 'correct horse battery')
   assert.ok(vaultEnabled())
   assert.ok(vaultArmed(), 'a device with a vault always writes a stripped copy')
   const raw = vaultRecord()
   assert.ok(raw && raw.length > 100)
-  for (const secret of Object.values(secrets.eps).concat(Object.values(secrets.search), [secrets.reader, secrets.gist])) {
-    assert.ok(!raw.includes(secret), 'the sealed record must not contain the key')
-  }
+  for (const secret of SECRETS) assert.ok(!raw.includes(secret), 'the sealed record must not contain the credential')
   assert.deepEqual(await openVault('correct horse battery'), secrets)
+})
+
+test('a record sealed by the first build still opens, with the new sections empty', async () => {
+  // v1 payload: no headers, MCP, share or sandbox sections.
+  await sealVault({ eps: { e1: 'sk-old' }, search: { tavily: 'tv-old' }, reader: 'r-old', gist: 'g-old' }, 'correct horse battery')
+  const opened = await openVault('correct horse battery')
+  assert.equal(opened.eps.e1, 'sk-old')
+  assert.deepEqual(opened.headers, {})
+  assert.deepEqual(opened.mcps, {})
+  assert.deepEqual(opened.shares, {})
+  assert.deepEqual(opened.sandbox, {})
 })
 
 test('a wrong passphrase opens nothing', async () => {
   await assert.rejects(openVault('wrong passphrase'), /Wrong passphrase/)
 })
 
-test('the live store is read into the vault payload by endpoint id', () => {
-  assert.deepEqual(vaultSecretsFrom({
-    eps: [{ id: 'e1', key: ' a ' }, { id: 'e2', key: '' }, { key: 'no id' }],
-    search: { keys: { tavily: 'tv', brave: '' }, readerKey: 'rd' },
-    gistToken: 'g',
-  }), { eps: { e1: 'a' }, search: { tavily: 'tv' }, reader: 'rd', gist: 'g' })
+test('the canonical form ignores ordering, so an unchanged payload is not resealed', () => {
+  const a = vaultSecretsFrom(liveState())
+  const b = vaultSecretsFrom({ ...liveState(), eps: [...liveState().eps].reverse(), mcps: [...liveState().mcps].reverse() })
+  assert.equal(canonicalSecrets(a), canonicalSecrets(b))
 })
 
 test('enabling the vault blanks the copy already on disk', () => {
-  values.set('byok.v1', payload({ eps: [{ id: 'e1', key: 'sk-old' }], gistToken: 'ghp_old' }))
+  values.set('byok.v1', payload(liveState()))
+  assert.equal(storedHasCredentials(), true)
   stripStoredSecrets()
   const stored = values.get('byok.v1')
-  assert.ok(!stored.includes('sk-old'))
-  assert.ok(!stored.includes('ghp_old'))
-  assert.equal(JSON.parse(stored).state.eps[0].key, '')
+  for (const secret of SECRETS) assert.ok(!stored.includes(secret))
+  assert.equal(storedHasCredentials(), false, 'the read-back the removal path relies on')
 })
 
 test('removing the vault stops stripping', () => {

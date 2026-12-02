@@ -33,7 +33,7 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { fadeMsOf } from '../replyFade'
 import { AppearanceSettings } from './AppearanceSettings'
 import { VAULT_MIN_PASSPHRASE } from '../storage/keyVault'
-import { disableVault, enableVault, lockVault, unlockVault, vaultStatus } from '../storage/vaultRuntime'
+import { disableVault, enableVault, lockVault, unlockVault, useVaultLocked, vaultStatus } from '../storage/vaultRuntime'
 
 const TABS = SETTINGS_TABS
 // The stats dashboard is a large, self-contained surface. Keep it out of the
@@ -77,7 +77,7 @@ function KeyVaultPanel() {
     <div className="space-y-3 rounded-xl bg-bg p-3">
       <p className="text-xs text-mu">
         {status.enabled
-          ? 'Model, search, reader and Gist credentials are sealed with your passphrase and blanked in browser storage. A reload starts locked, and the key fields stay empty until you unlock here.'
+          ? 'Provider keys, endpoint header blocks, search and reader keys, MCP headers and env values, share tokens, sandbox keys and the Gist token are sealed with your passphrase and blanked in browser storage. A reload starts locked, and those fields are read-only until you unlock here, so nothing can be typed into them and lost.'
           : 'Optional. Seal the provider keys, search keys and Gist token with a passphrase so they are not kept as plain text in this browser. A reload then starts locked until you unlock it. Forgetting the passphrase means re-entering the keys.'}
       </p>
       {!status.enabled && <>
@@ -183,6 +183,9 @@ const WIZARD_STEP_LABEL: Record<EpStep, string> = {
  *  in the list is routed to the OpenAI-compatible preset, which nearly every
  *  API speaks; everything chosen here stays editable on the endpoint's card. */
 function EndpointWizard({ close }: { close: () => void }) {
+  // Same rule as the endpoint cards: a key entered while the vault is locked
+  // could not be sealed or stored, so the field stays read-only.
+  const locked = useVaultLocked()
   const [preset, setPreset] = useState('')
   const [type, setType] = useState<'openai' | 'anthropic'>('openai')
   const [url, setUrl] = useState('')
@@ -309,7 +312,7 @@ function EndpointWizard({ close }: { close: () => void }) {
         {preset ? <span> · {preset}</span> : null}
         {model ? <span className="font-mono"> · {model}</span> : null}
       </div>
-      <Field label="API key"><Input autoFocus type="password" value={key} set={setKey} placeholder="sk-…" aria-label="API key" onKeyDown={enter} /></Field>
+      <Field label="API key"><Input autoFocus type="password" value={key} set={setKey} placeholder={locked ? 'Unlock the key vault first' : 'sk-…'} aria-label="API key" disabled={locked} onKeyDown={enter} /></Field>
       <p className="text-xs text-mu">The key stays in this browser and is only sent to this provider. Leave it empty for a local server.</p>
     </div>
   )
@@ -965,6 +968,10 @@ function CurlImportModal({ close, importProvider }: { close: () => void; importP
 }
 
 function Eps() {
+  // While the vault is locked, a credential typed here could be neither sealed
+  // (no passphrase-derived key) nor written in plain text, so it would be lost.
+  // The field is read-only until the vault is unlocked.
+  const locked = useVaultLocked()
   const { eps, upd } = useSConfig()
   const s = useSConfig()
   // Warm every enabled endpoint's catalog while the tab is being read, so
@@ -1051,7 +1058,7 @@ function Eps() {
               <Anchor id="credentials"><section className="space-y-3 rounded-xl bg-bg p-3"><div className="text-sm font-medium">Credentials</div>
               <Field label="API key">
                 <div className="relative">
-                  <Input aria-label="Endpoint API key" type={show === e.id ? 'text' : 'password'} value={e.key} set={(v) => u({ key: v })} placeholder="Leave empty for local servers" />
+                  <Input aria-label="Endpoint API key" type={show === e.id ? 'text' : 'password'} value={e.key} set={(v) => u({ key: v })} placeholder={locked ? 'Unlock the key vault to edit' : 'Leave empty for local servers'} disabled={locked} />
                   <button onClick={() => setShow(show === e.id ? '' : e.id)} aria-label={show === e.id ? 'Hide API key' : 'Show API key'} title={show === e.id ? 'Hide API key' : 'Show API key'} className="absolute right-2 top-1/2 -translate-y-1/2 text-mu hover:text-tx">{show === e.id ? <EyeOff size={16} /> : <Eye size={16} />}</button>
                 </div>
               </Field>
@@ -1059,7 +1066,7 @@ function Eps() {
                 <Sel value={endpointAuthOf(e)} set={(v) => u({ auth: v as EndpointAuth })} opts={ENDPOINT_AUTH_OPTIONS} placeholder="Choose auth" />
               </Field>}
               <Field label="Extra headers">
-                <Area rows={3} value={e.headers ?? ''} set={(v) => u({ headers: v })} placeholder={'HTTP-Referer: https://example.com\nX-Title: BYOK Chat'} className="font-mono text-xs" spellCheck={false} />
+                <Area rows={3} value={e.headers ?? ''} set={(v) => u({ headers: v })} placeholder={locked ? 'Unlock the key vault to edit' : 'HTTP-Referer: https://example.com\nX-Title: BYOK Chat'} className="font-mono text-xs" spellCheck={false} disabled={locked} />
               </Field>
               </section></Anchor>
               <Anchor id="advanced-connection"><details open={advanced.includes(e.id)} onToggle={(ev) => { const isOpen = ev.currentTarget.open; setAdvanced(current => isOpen ? [...new Set([...current, e.id])] : current.filter(id => id !== e.id)) }} className="rounded-xl bg-bg px-3"><summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-medium text-mu"><span>Advanced connection settings</span><ChevronRight size={16} aria-hidden="true" className={cx('transition-transform', advanced.includes(e.id) && 'rotate-90')} /></summary><div className="space-y-3 pb-3">
@@ -1547,6 +1554,7 @@ function ImageGenCard() {
  * works with no setup, Python downloads Pyodide on first use. */
 function CodeRunCard() {
   const s = useSConfig()
+  const locked = useVaultLocked()
   const c = normCodeRun(s.codeRun)
   const set = (p: Partial<typeof c>) => s.patch({ codeRun: { ...c, ...p } })
   const sb = c.sandbox
@@ -1596,7 +1604,7 @@ function CodeRunCard() {
         {provider === 'piston' && (
           <>
             <Field label="Piston API"><Input value={sb.piston.base} set={(base) => setPiston({ base })} placeholder={PISTON_DEFAULT_BASE} /></Field>
-            <Field label="API key (optional)"><Input type="password" autoComplete="off" value={sb.piston.key} set={(key) => setPiston({ key })} placeholder="Not needed for the public instance" /></Field>
+            <Field label="API key (optional)"><Input type="password" autoComplete="off" value={sb.piston.key} set={(key) => setPiston({ key })} placeholder="Not needed for the public instance" disabled={locked} /></Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Python runtime"><Input value={sb.piston.python} set={(python) => setPiston({ python })} placeholder="python" /></Field>
               <Field label="JavaScript runtime"><Input value={sb.piston.javascript} set={(javascript) => setPiston({ javascript })} placeholder="javascript" /></Field>
@@ -1607,7 +1615,7 @@ function CodeRunCard() {
           <>
             <Field label="Judge0 API"><Input value={sb.judge0.base} set={(base) => setJudge0({ base })} placeholder={JUDGE0_DEFAULT_BASE} /></Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="API key"><Input type="password" autoComplete="off" value={sb.judge0.key} set={(key) => setJudge0({ key })} placeholder="Optional on ce.judge0.com" /></Field>
+              <Field label="API key"><Input type="password" autoComplete="off" value={sb.judge0.key} set={(key) => setJudge0({ key })} placeholder="Optional on ce.judge0.com" disabled={locked} /></Field>
               <Field label="Key header">
                 <Seg v={sb.judge0.keyHeader} set={(keyHeader) => setJudge0({ keyHeader })} opts={[['x-auth-token', 'X-Auth-Token'], ['x-rapidapi-key', 'RapidAPI key']]} />
               </Field>
@@ -1625,7 +1633,7 @@ function CodeRunCard() {
         {provider === 'custom' && (
           <>
             <Field label="Runner URL"><Input value={sb.custom.base} set={(base) => setCustom({ base })} placeholder="https://your-runner.example/run" /></Field>
-            <Field label="Bearer token (optional)"><Input type="password" autoComplete="off" value={sb.custom.key} set={(key) => setCustom({ key })} placeholder="Sent as Authorization: Bearer …" /></Field>
+            <Field label="Bearer token (optional)"><Input type="password" autoComplete="off" value={sb.custom.key} set={(key) => setCustom({ key })} placeholder="Sent as Authorization: Bearer …" disabled={locked} /></Field>
             <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">The endpoint receives <code>{`{ language, code, timeout_ms }`}</code> and should answer with JSON containing <code>stdout</code> (or <code>output</code>), optionally <code>stderr</code>, <code>exit_code</code>, <code>result</code> and <code>error</code>. Modal, Daytona, Riza and a home server all fit.</p>
           </>
         )}
@@ -1683,6 +1691,7 @@ const scrollBoxOf = (el: HTMLElement | null): HTMLElement | null => {
 
 function Tools() {
   const s = useSConfig()
+  const locked = useVaultLocked()
   const [ask, setAsk] = useState<string | null>(null)
   const [askAlways, setAskAlways] = useState(false)
   const [askApprove, setAskApprove] = useState(true)
@@ -1809,7 +1818,7 @@ function Tools() {
             <Anchor id="search-key">
             <Field label={`${health?.apiProviders?.[search.provider]?.label ?? search.provider} API key`}>
               <div className="relative">
-                <Input type={showSearchKey ? 'text' : 'password'} value={search.keys[search.provider] ?? ''} set={(v) => setSearch({ keys: { [search.provider]: v } })} placeholder="Paste your search API key" />
+                <Input type={showSearchKey ? 'text' : 'password'} value={search.keys[search.provider] ?? ''} set={(v) => setSearch({ keys: { [search.provider]: v } })} placeholder={locked ? 'Unlock the key vault to edit' : 'Paste your search API key'} disabled={locked} />
                 <button onClick={() => setShowSearchKey(!showSearchKey)} title="Show or hide key" className="absolute right-2 top-1/2 -translate-y-1/2 text-mu hover:text-tx">{showSearchKey ? <EyeOff size={16} /> : <Eye size={16} />}</button>
               </div>
             </Field>
@@ -1864,7 +1873,7 @@ function Tools() {
               <Anchor id="reader-key">
               <Field label="Reader API key">
                 <div className="relative">
-                  <Input type={showReaderKey ? 'text' : 'password'} value={search.readerKey} set={(v) => setSearch({ readerKey: v })} placeholder={search.readerProvider === 'custom' ? 'Optional' : 'Paste your reader API key'} />
+                  <Input type={showReaderKey ? 'text' : 'password'} value={search.readerKey} set={(v) => setSearch({ readerKey: v })} placeholder={search.readerProvider === 'custom' ? 'Optional' : 'Paste your reader API key'} disabled={locked} />
                   <button onClick={() => setShowReaderKey(!showReaderKey)} title="Show or hide key" className="absolute right-2 top-1/2 -translate-y-1/2 text-mu hover:text-tx">{showReaderKey ? <EyeOff size={16} /> : <Eye size={16} />}</button>
                 </div>
               </Field>
@@ -2209,6 +2218,7 @@ function VoiceTab() {
 
 function McpTab() {
   const s = useSConfig()
+  const locked = useVaultLocked()
   const { mcps, upd, del, patch } = s
   const [busy, setBusy] = useState('')
   const [importText, setImportText] = useState('')
@@ -2306,7 +2316,7 @@ function McpTab() {
                     <Area rows={3} value={(m.args ?? []).join('\n')} set={(v) => upd('mcps', m.id, { args: v.split('\n').map((x) => x.trim()).filter(Boolean) })} placeholder={'--stdio'} />
                   </Field>
                   <Field label="Environment (KEY=value per line)">
-                    <Area rows={3} value={envBlockOf(m.env)} set={(v) => upd('mcps', m.id, { env: parseEnvBlock(v) })} placeholder={'API_KEY=…'} />
+                    <Area rows={3} value={envBlockOf(m.env)} set={(v) => upd('mcps', m.id, { env: parseEnvBlock(v) })} placeholder={locked ? 'Unlock the key vault to edit' : 'API_KEY=…'} disabled={locked} />
                   </Field>
                   <Field label="Working directory (optional)"><Input value={m.cwd ?? ''} set={(cwd) => upd('mcps', m.id, { cwd: cwd.trim() || undefined })} placeholder="/home/you/project" /></Field>
                   <p className="text-xs text-mu">Local command servers start on the machine running the app’s Node host (npm start or npm run dev), and only from a localhost browser. They cannot run on a static or Cloudflare deployment. The working directory must be an absolute path to an existing project folder; filesystem roots and “..” are refused, and the server inherits only PATH, HOME, locale and temp settings from the host — never this app’s keys. A filesystem server also grants whatever directories you pass it in Arguments, so point it at a project folder rather than your home directory.</p>
@@ -2315,7 +2325,7 @@ function McpTab() {
                 <>
                   <Field label="Server URL"><Input value={m.url} set={(url) => upd('mcps', m.id, { url, error: undefined })} placeholder="https://example.com/mcp" /></Field>
                   <Field label="Headers">
-                    <Area rows={3} value={m.headers} set={(headers) => upd('mcps', m.id, { headers })} placeholder={'Authorization: Bearer …'} />
+                    <Area rows={3} value={m.headers} set={(headers) => upd('mcps', m.id, { headers })} placeholder={locked ? 'Unlock the key vault to edit' : 'Authorization: Bearer …'} disabled={locked} />
                   </Field>
                 </>
               )}
@@ -2520,6 +2530,7 @@ function AdvancedTab() {
 }
 
 function WorkspaceTab() {
+  const locked = useVaultLocked()
   const wp = useS((s) => s.workspacePrefs ?? { defaultView: 'latest', autoOpen: true, autoFollow: true })
   const set = (p: Partial<typeof wp>) => useS.getState().patch({ workspacePrefs: { ...useS.getState().workspacePrefs, ...p } })
   const gistToken = useS((s) => s.gistToken ?? '')
@@ -2562,7 +2573,7 @@ function WorkspaceTab() {
       <Card icon={Share2} title="GitHub Gist sharing">
         <Field label="Gist token (classic, gist scope)">
           <div className="relative">
-            <Input type={showToken ? 'text' : 'password'} value={gistToken} set={(v) => useS.getState().patch({ gistToken: v })} placeholder="ghp_…" />
+            <Input type={showToken ? 'text' : 'password'} value={gistToken} set={(v) => useS.getState().patch({ gistToken: v })} placeholder={locked ? 'Unlock the key vault to edit' : 'ghp_…'} disabled={locked} />
             <button onClick={() => setShowToken(!showToken)} title="Show or hide token" className="absolute right-2 top-1/2 -translate-y-1/2 text-mu hover:text-tx">{showToken ? <EyeOff size={16} /> : <Eye size={16} />}</button>
           </div>
         </Field>
