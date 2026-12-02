@@ -21,6 +21,7 @@
  */
 
 import { chatFingerprint, keepLocalAttemptLog, keepLocalChatLogs, keepLocalProjectFileText, mergeSelectedRevision, mergeSettings, mergeWorkspace, resolveChatPointer, type SyncData } from './syncMerge'
+import { shapeSyncData } from './syncShaping'
 
 type Obj = Record<string, unknown>
 
@@ -39,10 +40,17 @@ export type SyncChatOp = {
 
 export type SyncDelta = {
   v: 1
-  /** When the change was made; also a tombstone clock for deletes. */
+  /** When the change was made; also the default tombstone clock for deletes. */
   at: number
-  settings?: { set?: Obj; del?: string[] }
-  chats?: { ops?: SyncChatOp[]; del?: string[] }
+  /** `delH` is the hash of each deleted value as the deleter last saw it. A
+   *  device that edited the key since then keeps its copy and re-pushes it,
+   *  the same rule a full merge already follows; without it a pull erased a
+   *  newer edit that had not been pushed yet. */
+  settings?: { set?: Obj; del?: string[]; delH?: Record<string, string> }
+  /** `delAt` carries the moment each tombstone was written when the producer
+   *  knows it per entity (a delta rebuilt from server rows does). Without it,
+   *  one delta has one clock and a delete inherits the newest row in the pull. */
+  chats?: { ops?: SyncChatOp[]; del?: string[]; delAt?: Record<string, number> }
   workspaces?: { upsert?: Obj; del?: string[] }
   selectedRevision?: { set?: Record<string, string>; del?: string[] }
 }
@@ -72,6 +80,24 @@ const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.i
 const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const asObj = (v: unknown): Obj => (isObj(v) ? v : {})
 const msgId = (m: unknown): string => (isObj(m) && typeof m.id === 'string' ? m.id : '')
+/** The moment a tombstone was written: its own if the delta knows it. */
+const tombstoneAt = (delta: SyncDelta, id: string): number => {
+  const own = delta.chats?.delAt?.[id]
+  return typeof own === 'number' && Number.isFinite(own) ? own : delta.at
+}
+
+/** Whether an order lists every message the chat now has. A full order is the
+ *  chat's order; a partial one (an add-only list from a message edit) is not,
+ *  and applying it would move every message it omits to the end. The local
+ *  store and the baseline must use the same rule, or a pull would leave the
+ *  baseline sorted differently and re-push the messages it dropped.
+ *  No current producer emits a partial order (the row decoder stopped
+ *  synthesising one); the rule is kept for stored and older-client shapes. */
+const orderCovers = (order: string[], ids: Iterable<string>): boolean => {
+  const listed = new Set(order)
+  for (const id of ids) if (!listed.has(id)) return false
+  return true
+}
 
 /* JSON.stringify is not stable across key insertion order, and a remote object
  * may list keys in a different order than the local one. Hashing without this
@@ -170,14 +196,22 @@ export function computeSyncDelta(base: SyncBaseline, data: SyncData, at = Date.n
 
   const setSettings: Obj = {}
   const delSettings: string[] = []
+  const delHashes: Record<string, string> = {}
+  const dropSetting = (k: string) => {
+    delSettings.push(k)
+    // The value the delete is based on, so a peer that edited it since keeps
+    // its copy instead of losing the edit to a pull.
+    if (typeof base.settings[k] === 'string') delHashes[k] = base.settings[k]
+    touched = true
+  }
   for (const [k, v] of Object.entries(data.settings)) {
-    if (v === undefined) { if (k in base.settings) { delSettings.push(k); touched = true }; continue }
+    if (v === undefined) { if (k in base.settings) dropSetting(k); continue }
     const h = hashValue(v)
     if (base.settings[k] !== h) { setSettings[k] = v; touched = true }
   }
-  for (const k of Object.keys(base.settings)) if (!(k in data.settings)) { delSettings.push(k); touched = true }
+  for (const k of Object.keys(base.settings)) if (!(k in data.settings)) dropSetting(k)
   if (Object.keys(setSettings).length) delta.settings = { set: setSettings }
-  if (delSettings.length) delta.settings = { ...(delta.settings ?? {}), del: delSettings }
+  if (delSettings.length) delta.settings = { ...(delta.settings ?? {}), del: delSettings, ...(Object.keys(delHashes).length ? { delH: delHashes } : {}) }
 
   const ops: SyncChatOp[] = []
   const seen = new Set<string>()
@@ -296,7 +330,22 @@ export function applySyncDelta(local: SyncData, delta: SyncDelta): SyncData {
     }
     settings = merged
   }
-  for (const k of delta.settings?.del ?? []) delete settings[k]
+  const deletedKeys = delta.settings?.del ?? []
+  // The deleter hashed the value it uploaded, which was *shaped*: search keys
+  // and endpoint keys blanked, project file text extracted. Hashing the raw
+  // local value would never match for those keys, so their delete would
+  // silently never apply. Shape a copy with the same rules before comparing.
+  const shapedForDelete = deletedKeys.some((k) => typeof delta.settings?.delH?.[k] === 'string')
+    ? shapeSyncData({ settings: { ...settings }, chats: [], workspaces: {}, selectedRevision: {} }).settings
+    : settings
+  for (const k of deletedKeys) {
+    const seen = delta.settings?.delH?.[k]
+    // A delete is a compare-and-delete: it only applies while this device still
+    // holds the value the deleter saw. A newer local edit survives and the
+    // next push sends it, exactly like a full merge keeps that key.
+    if (typeof seen === 'string' && hashValue(shapedForDelete[k]) !== seen) continue
+    delete settings[k]
+  }
 
   let chats: unknown[] = Array.isArray(local.chats) ? [...local.chats] : []
   if (delta.chats) {
@@ -341,26 +390,35 @@ export function applySyncDelta(local: SyncData, delta: SyncDelta): SyncData {
         msgs = msgs.filter((m) => !gone.has(msgId(m)))
       }
       if (op.order?.length) {
-        const at = new Map<string, unknown>()
-        for (const m of msgs) { const id = msgId(m); if (id) at.set(id, m) }
-        const ordered: unknown[] = []
-        const used = new Set<string>()
-        for (const id of op.order) {
-          const m = at.get(id)
-          if (m !== undefined) { ordered.push(m); used.add(id) }
+        const present = new Set<string>()
+        for (const m of msgs) { const id = msgId(m); if (id) present.add(id) }
+        if (orderCovers(op.order, present)) {
+          const at = new Map<string, unknown>()
+          for (const m of msgs) { const id = msgId(m); if (id) at.set(id, m) }
+          const ordered: unknown[] = []
+          const used = new Set<string>()
+          for (const id of op.order) {
+            const m = at.get(id)
+            if (m !== undefined) { ordered.push(m); used.add(id) }
+          }
+          for (const m of msgs) { const id = msgId(m); if (!id || !used.has(id)) ordered.push(m) }
+          msgs = ordered
         }
-        for (const m of msgs) { const id = msgId(m); if (!id || !used.has(id)) ordered.push(m) }
-        msgs = ordered
       }
       byId.set(op.id, { ...withMeta, msgs })
     }
 
     for (const id of delta.chats.del ?? []) {
+      // Each tombstone is judged against the moment it was written. A delta
+      // synthesised from server rows used to carry only the pull's newest row
+      // timestamp, so a delete could inherit a newer time than the delete
+      // itself and erase a chat edited after it.
+      const at = tombstoneAt(delta, id)
       const chat = byId.get(id)
       // A delete is a tombstone, not a mandate: if this device edited the chat
       // after the other device deleted it, keep the newer local copy and let
       // the next push converge.
-      if (chat && maxMsgAt(chat) <= delta.at) byId.delete(id)
+      if (chat && maxMsgAt(chat) <= at) byId.delete(id)
     }
 
     const next: unknown[] = []
@@ -435,6 +493,10 @@ export function applyDeltaToBaseline(base: SyncBaseline, delta: SyncDelta): Sync
     selected: { ...base.selected },
   }
   for (const [k, v] of Object.entries(delta.settings?.set ?? {})) out.settings[k] = hashValue(v)
+  // A deleted settings key leaves the baseline unconditionally, unlike
+  // applySyncDelta, which keeps a value the deleter never saw: the baseline
+  // describes the server, and the next push re-sends a surviving value as a
+  // `set`. Do not make these two agree by deleting it locally.
   for (const k of delta.settings?.del ?? []) delete out.settings[k]
 
   for (const op of delta.chats?.ops ?? []) {
@@ -453,7 +515,10 @@ export function applyDeltaToBaseline(base: SyncBaseline, delta: SyncDelta): Sync
     for (const msg of op.update ?? []) put(msg)
     for (const msg of op.add ?? []) put(msg)
     for (const id of op.del ?? []) { delete mh[id]; m = m.filter((x) => x !== id) }
-    if (op.order) m = op.order.filter((id) => id in mh)
+    // Same rule as applySyncDelta. Taking a partial order here would leave the
+    // baseline holding one id while the store holds the whole chat, and the
+    // next push would re-add every message the order omitted.
+    if (op.order && orderCovers(op.order, m)) m = op.order.filter((id) => id in mh)
     out.chats[op.id] = { h, m, mh }
   }
   for (const id of delta.chats?.del ?? []) delete out.chats[id]

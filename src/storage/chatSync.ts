@@ -16,7 +16,7 @@
  * server stores opaque envelopes and can never read a conversation.
  */
 
-import { decryptChatPart, encryptChatPart, type SyncEnvelope } from './sync'
+import { decryptChatPart, encryptChatPart, SYNC_CHAT_CHUNK_RESERVE, type SyncEnvelope } from './sync'
 import type { SyncDelta } from './syncDelta'
 
 export type SyncSealedMessage = { id: string; body: SyncEnvelope }
@@ -84,7 +84,25 @@ export async function encryptChatPush(chats: SyncDelta['chats'], token: string):
  *  the 8 MB transport cap. Chunks keep every request small enough to send and
  *  are idempotent, so a retry after a lost response is safe. */
 export const CHAT_PUSH_MAX_OPS = 200
-export const CHAT_PUSH_MAX_CHARS = 1_400_000
+/** Budget for one chunk, measured in **UTF-8 bytes** of the plaintext ops. A
+ *  string-length budget undercounts non-ASCII text by up to 3x (a CJK message is
+ *  three bytes per UTF-16 unit), which would let one request exceed the
+ *  transport cap after base64 inflation. */
+export const CHAT_PUSH_MAX_BYTES = 1_400_000
+const utf8Bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length
+
+/** Whether a sealed chat delta fits in the request that also carries it.
+ *  `encryptChatPush` (unlike the chunked variant) has no internal bound, so the
+ *  delta path asks this first: an oversized write must go through the chunked
+ *  full push instead of becoming a permanent 413. */
+export const chatPushFitsOneRequest = (push: SyncChatPush | undefined): boolean =>
+  !push || utf8Bytes(push) <= SYNC_CHAT_CHUNK_RESERVE
+
+/** Ceiling on the plaintext one pull page may expand to. A page is capped by
+ *  row count, not bytes, so without this a crafted page of maximum-size records
+ *  could be applied as one enormous merge. Legitimate pages are far below it
+ *  (5,000 one-kilobyte messages is ~5 MB). */
+export const SYNC_PULL_PLAINTEXT_MAX = 96_000_000
 
 export async function encryptChatPushChunks(chats: SyncDelta['chats'], token: string): Promise<SyncChatPush[]> {
   if (!chats) return []
@@ -105,8 +123,8 @@ export async function encryptChatPushChunks(chats: SyncDelta['chats'], token: st
     size = 0
   }
   for (const op of ops) {
-    const opSize = JSON.stringify(op).length
-    if (group.length && (group.length >= CHAT_PUSH_MAX_OPS || size + opSize > CHAT_PUSH_MAX_CHARS)) await flush()
+    const opSize = utf8Bytes(op)
+    if (group.length && (group.length >= CHAT_PUSH_MAX_OPS || size + opSize > CHAT_PUSH_MAX_BYTES)) await flush()
     group.push(op)
     size += opSize
   }
@@ -129,26 +147,48 @@ export async function chatChangesToDelta(
   for (const row of [...chats, ...messages]) if (Number.isFinite(row?.at) && (row.at as number) > at) at = row.at as number
   const delta: SyncDelta = { v: 1, at: at || Date.now() }
   const deletedChats: string[] = []
+  /* A pull mixes rows written at different times, so one delta-wide clock let
+   * a delete inherit the newest unrelated row and erase a chat edited after
+   * the delete. The server row already carries the tombstone's write time. */
+  const deletedAt: Record<string, number> = {}
   const ops = new Map<string, { meta?: Record<string, unknown>; order?: string[]; add: unknown[]; del: string[]; firstSeq: number }>()
 
-  // Decrypt in parallel: a first link may return thousands of rows, and each
-  // AES-GCM open is independent once the token key is derived.
-  const openedChats = await Promise.all(chats.map(async (row) => {
-    if (!row || typeof row.chatId !== 'string' || row.deleted) return { row, meta: null }
+  // Decrypt one row at a time. AES-GCM does not run in parallel across awaits,
+  // and a page can hold thousands of rows: resolving them together multiplies
+  // the live plaintext by the page size, which is exactly what a crafted page
+  // would exploit.
+  let expanded = 0
+  const account = (value: unknown) => {
+    if (value == null) return
+    expanded += utf8Bytes(value)
+    if (expanded > SYNC_PULL_PLAINTEXT_MAX) {
+      throw Error('This sync page is too large to apply at once. Try again after the other device compacts the slot.')
+    }
+  }
+  const openedChats: { row: SyncChatRow; meta: unknown }[] = []
+  for (const row of chats) {
+    if (!row || typeof row.chatId !== 'string' || row.deleted) { openedChats.push({ row, meta: null }); continue }
     const meta = isObj(row.meta) || typeof row.meta === 'string'
       ? await decryptChatPart(row.meta, token, 'chat').catch(() => null)
       : null
-    return { row, meta }
-  }))
-  const openedMessages = await Promise.all(messages.map(async (row) => {
-    if (!row || typeof row.chatId !== 'string' || typeof row.id !== 'string' || row.deleted) return { row, message: null }
+    account(meta)
+    openedChats.push({ row, meta })
+  }
+  const openedMessages: { row: SyncMessageRow; message: unknown }[] = []
+  for (const row of messages) {
+    if (!row || typeof row.chatId !== 'string' || typeof row.id !== 'string' || row.deleted) { openedMessages.push({ row, message: null }); continue }
     const message = await decryptChatPart(row.body, token, 'message').catch(() => null)
-    return { row, message }
-  }))
+    account(message)
+    openedMessages.push({ row, message })
+  }
 
   for (const { row, meta } of openedChats) {
     if (!row || typeof row.chatId !== 'string') continue
-    if (row.deleted) { deletedChats.push(row.chatId); continue }
+    if (row.deleted) {
+      deletedChats.push(row.chatId)
+      if (Number.isFinite(row.at)) deletedAt[row.chatId] = row.at as number
+      continue
+    }
     const entry = ops.get(row.chatId) ?? { add: [], del: [], firstSeq: Number(row.seq) || 0 }
     if (isObj(meta)) entry.meta = meta
     if (Array.isArray(row.order)) entry.order = row.order.filter((id): id is string => typeof id === 'string')
@@ -163,7 +203,11 @@ export async function chatChangesToDelta(
     ops.set(row.chatId, entry)
   }
 
-  if (deletedChats.length) delta.chats = { del: [...new Set(deletedChats)] }
+  if (deletedChats.length) {
+    const ids = [...new Set(deletedChats)]
+    const times = Object.fromEntries(ids.filter((id) => deletedAt[id] != null).map((id) => [id, deletedAt[id]]))
+    delta.chats = { del: ids, ...(Object.keys(times).length ? { delAt: times } : {}) }
+  }
   const chatOps = [...ops.entries()]
     .sort((a, b) => a[1].firstSeq - b[1].firstSeq)
     .map(([id, entry]) => {
@@ -172,15 +216,10 @@ export async function chatChangesToDelta(
       if (entry.add.length) op.add = entry.add
       if (entry.order?.length) op.order = entry.order
       if (entry.del.length) op.del = entry.del
-      if (entry.add.length || entry.order?.length) {
-        // Keep a stable order even when the server's row order is only the
-        // sparse set of changed messages.
-        const seen = new Set(entry.order ?? [])
-        for (const message of entry.add) {
-          const messageId = isObj(message) && typeof message.id === 'string' ? message.id : ''
-          if (messageId && !seen.has(messageId)) { (op.order ??= []).push(messageId); seen.add(messageId) }
-        }
-      }
+      // Only a chat row carries a whole order. A message-only row set is a
+      // sparse set of edits: synthesizing an order from it would tell the
+      // merge engine that the edited message comes first, moving it to the top
+      // of the conversation on every peer. Upserts already replace in place.
       return op
     })
     // A row that could not be opened carries nothing to apply: do not turn it

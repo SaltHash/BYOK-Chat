@@ -34,6 +34,21 @@ const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const asObj = (v: unknown): Obj => (isObj(v) ? v : {})
 const asStrArr = (v: unknown): string[] => asArr(v).filter((x): x is string => typeof x === 'string')
 
+/** The message ids of a chat when every message carries a stable one. `null`
+ *  means the chat cannot be compared by sequence and must be treated as a
+ *  whole-chat conflict. */
+const messageIdSequence = (c: AnyChat): string[] | null => {
+  const ids: string[] = []
+  for (const m of asArr(c.msgs)) {
+    if (!isObj(m) || typeof m.id !== 'string' || !m.id) return null
+    ids.push(m.id)
+  }
+  return ids
+}
+
+const sameSequence = (a: string[] | null, b: string[] | null): boolean =>
+  !!a && !!b && a.length === b.length && a.every((id, i) => id === b[i])
+
 /* ---- chats ---- */
 
 /** Most recent activity in a chat (max message timestamp); 0 when unknown. */
@@ -137,9 +152,51 @@ export function mergeChats(localChats: unknown[], remoteChats: unknown[]): unkno
     const prev = byId.get(id)
     if (!prev) { byId.set(id, chat); order.push(id); return }
     if (!allowReplace) return
+    // A rename, archive, pin or bookmark change carries no message timestamp,
+    // so the recency test below cannot see it: two copies with the same
+    // message ids used to keep the local chat and silently drop the change.
+    // Ids identify messages, though, they do not freeze their content: a
+    // streamed reply mutates the same message id in place (`src/store.ts`
+    // streaming patch), and the manual "Pull and merge" path is not gated on
+    // `busy`. So take the slot's chat metadata but keep this device's `msgs`;
+    // the next delta carries their content to the slot. Chat-level fields
+    // (title, archived, pin, bookmarks, compact) have no in-place mutation and
+    // do come from the shared copy.
+    if (sameSequence(messageIdSequence(chat), messageIdSequence(prev))) {
+      const merged: AnyChat = { ...prev, ...chat, msgs: prev.msgs }
+      // A chat-level fork holds continuations before the first message; a local
+      // one is live work, so it is kept rather than replaced by an older copy.
+      if (prev.fork) merged.fork = prev.fork
+      byId.set(id, merged)
+      return
+    }
     const newer = chatRecency(chat) > chatRecency(prev)
     const richer = chatRecency(chat) === chatRecency(prev) && asArr(chat.msgs).length > asArr(prev.msgs).length
-    if (newer || richer) byId.set(id, keepLocalChatLogs(chat, prev) as AnyChat)
+    if (newer || richer) {
+      // The sequence differs, so the richer copy supplies the chat and the
+      // order, but every id both sides have keeps this device's message: a
+      // same-id content change is a live turn or an edit, and edits normally
+      // fork to a new id. Local-only ids are not appended: without the sync
+      // baseline a remote delete is indistinguishable from a local addition
+      // (the open three-way merge in FS-12).
+      const localMsgs = new Map<string, Obj>()
+      for (const m of asArr(prev.msgs)) if (isObj(m) && typeof m.id === 'string') localMsgs.set(m.id, m)
+      const adopted = keepLocalChatLogs(chat, prev) as AnyChat
+      byId.set(id, {
+        ...adopted,
+        msgs: asArr(adopted.msgs).map((m) => {
+          if (!isObj(m) || typeof m.id !== 'string') return m
+          const local = localMsgs.get(m.id)
+          if (!local) return m
+          // A completed local turn carries at least one attempt in its usage
+          // log; when the remote copy of the same id differs, that is an edit
+          // (or a reply finished on the other device) and wins. No log, or an
+          // empty one (the shape of a reply that is still streaming), means the
+          // local turn is live: keep its text for the next delta.
+          return Array.isArray(local.log) && local.log.length ? m : local
+        }),
+      })
+    }
   }
   for (const c of localChats) add(c, false)
   for (const c of remoteChats) add(c, true)
@@ -226,8 +283,22 @@ export function mergeWorkspace(l: Obj, r: Obj): Obj {
   }
   for (const rev of asArr(l.revisions)) push(rev)
   for (const rev of asArr(r.revisions)) push(rev)
+  const latest = (ws: Obj): number => {
+    let at = 0
+    for (const rev of asArr(ws.revisions)) {
+      const createdAt = Number((rev as { createdAt?: unknown }).createdAt ?? 0)
+      if (createdAt > at) at = createdAt
+    }
+    return at
+  }
   revisions.sort((a, b) => Number((a as { createdAt?: unknown }).createdAt ?? 0) - Number((b as { createdAt?: unknown }).createdAt ?? 0))
-  return { ...r, ...l, revisions }
+  // Revisions union above, but the workspace's own metadata (its name in
+  // practice) used to always stay local, which contradicted the delta path:
+  // there the incoming copy is the newer truth. Pick the metadata of the side
+  // whose latest revision is newer, so a workspace edited and renamed on one
+  // device does not revert to the other device's old name on a full merge.
+  const base = latest(r) > latest(l) ? { ...l, ...r } : { ...r, ...l }
+  return { ...base, revisions }
 }
 
 export function mergeWorkspaces(local: unknown, remote: unknown): Record<string, unknown> {
