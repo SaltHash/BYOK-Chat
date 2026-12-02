@@ -44,6 +44,7 @@ test('artifact containment is pinned: one sandbox flag, no same-origin, bounded 
   const doc = a.artifactDocument({ title: 'T', html: '<p>x</p>' })
   // Inline scripts are the artifact feature; containment is the opaque origin
   // plus the absent network origins, not script-src.
+  assert.match(doc, /img-src data: blob:/)
   assert.match(doc, /script-src 'unsafe-inline'/)
   assert.match(doc, /connect-src 'none'/)
   assert.match(doc, /form-action 'none'/)
