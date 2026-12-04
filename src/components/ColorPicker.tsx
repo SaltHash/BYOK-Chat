@@ -119,7 +119,12 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
             }}
             className="relative h-36 cursor-crosshair touch-none rounded-lg border border-white/20 outline-none focus-visible:ring-2 focus-visible:ring-ac/60"
             style={{
-              background: `linear-gradient(to bottom, #fff 0%, rgb(255 255 255 / 0) 50%, #000 100%), linear-gradient(to right, hsl(${hue} 0% 50%), hsl(${hue} 100% 50%))`,
+              /* Saturation runs left to right (white to the full colour) and
+                 lightness runs top to bottom (full colour to black). The old
+                 vertical white wash covered the whole top edge, so the
+                 top-right corner showed white instead of the hue at full
+                 strength. */
+              background: `linear-gradient(to bottom, rgb(0 0 0 / 0) 0%, #000 100%), linear-gradient(to right, #fff 0%, hsl(${hue} 100% 50%) 100%)`,
             }}
           >
             <span
