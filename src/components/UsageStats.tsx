@@ -19,7 +19,7 @@ import {
   type ToolSortKey, type ToolUsage, type ToolUsageRecord, type UsagePeriod, type UsageRecord,
   type UsageSummary, type BucketUnit,
 } from '../usageStats'
-import { Btn, Checkbox, Confirm, Input, SearchInput, Sel, Seg, Surface, cx, useEscapeClose } from './ui'
+import { Btn, Checkbox, Confirm, Input, SearchInput, Sel, Seg, StatTile, Surface, cx, useEscapeClose } from './ui'
 
 
 /** A kept attempt from a deleted chat has no live title; say so instead of
@@ -28,7 +28,7 @@ const chatLabelOf = (r: UsageRecord): string => r.chatTitle || (r.available === 
 
 const VIEWS: [UsageView, string][] = [
   ['overview', 'Overview'],
-  ['models', 'Breakdown'],
+  ['models', 'Models & tools'],
   ['trends', 'Over time'],
   ['activity', 'Activity'],
 ]
@@ -353,7 +353,6 @@ function ChartCard({ title, subtitle, series, buckets, valueOf, format, exact, s
       <ChartBody buckets={buckets} series={series} valueOf={valueOf} format={format} exact={exact} height={height}
         title={summary} noun={noun} unitLabel={unitLabel} pinnable={pinnable} />
       {showTable && <ChartTable buckets={buckets} series={series} valueOf={valueOf} format={format} />}
-      <span className="sr-only">{unitLabel} buckets</span>
     </Surface>
   )
 }
@@ -477,7 +476,7 @@ function Overview({ summary, records, range, now, decimals, modelKey, modelLabel
         <KpiCard icon={Layers} label="Total tokens" value={fmtInt(summary.totalTokens)} focusKey="tokens"
           aria={`Total tokens ${fmtInt(summary.totalTokens)}. Open token detail`}
           onClick={(e) => openDetail('tokens', {}, e.currentTarget)}
-          sub={<>{fmtInt(summary.tokens.uncached)} input · {fmtInt(summary.tokens.output)} output · {fmtInt(cacheOf(summary.tokens))} cache</>} />
+          sub={<>{fmtInt(summary.tokens.uncached)} uncached · {fmtInt(summary.tokens.output)} output · {fmtInt(cacheOf(summary.tokens))} cached</>} />
         <div className="flex min-h-32 flex-col gap-1 rounded-xl bg-surf p-4">
           <span className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-mu"><TrendingUp size={15} className="text-ac" />Average cost / 1M</span>
           <button type="button" onClick={(e) => openDetail('average', { modelKey, modelLabel }, e.currentTarget)} data-usage-focus="average"
@@ -516,7 +515,7 @@ function Overview({ summary, records, range, now, decimals, modelKey, modelLabel
         <p className="text-xs text-mu">
           {summary.failed > 0 && <>{fmtInt(summary.failed)} failed attempt{summary.failed === 1 ? '' : 's'} excluded from metrics.</>}
           {summary.failed > 0 && summary.unpricedTokens > 0 && ' '}
-          {summary.unpricedTokens > 0 && <>Cost known for {fmtInt(summary.pricedTokens)} of {fmtInt(summary.totalTokens)} tokens.</>}
+          {summary.unpricedTokens > 0 && summary.pricedTokens > 0 && <>Cost known for {fmtInt(summary.pricedTokens)} of {fmtInt(summary.totalTokens)} tokens.</>}
         </p>
       )}
 
@@ -537,7 +536,7 @@ function Overview({ summary, records, range, now, decimals, modelKey, modelLabel
           {summary.totalTokens === 0 && !canCost
             ? <p className="text-sm text-mu">No usage in this period.</p>
             : <ChartBody buckets={buckets} series={activeSeries} valueOf={activeValue} format={fmt} exact={canCost ? moneyExact : fmtInt} height={120} title={`${canCost ? 'Cost' : 'Token'} trend for the selected period`} noun={canCost ? 'model' : 'category'} unitLabel={BUCKET_LABEL[unit]} />}
-          {summary.totalTokens > 0 && !canCost && <p className="mt-1 text-xs text-mu">No provider cost is known for this period, so the trend shows tokens.</p>}
+
         </div>
       </div>
 
@@ -860,7 +859,7 @@ function TrendsView({ summary, records, range, now, decimals, ui, setUi }: {
       </div>
       {metric === 'cost' && !canCost
         ? <Surface><p className="text-sm text-mu">No provider cost is known for this period, so there is no cost chart.</p></Surface>
-        : <ChartCard title={`${metric === 'cost' ? 'Cost' : 'Token'} breakdown`} subtitle={`${BUCKET_LABEL[unit]} buckets · ${series.length} series`}
+        : <ChartCard title={`${metric === 'cost' ? 'Cost' : 'Tokens'} over time`} subtitle={`${BUCKET_LABEL[unit]} buckets · ${series.length} series`}
           series={series} buckets={buckets} valueOf={valueOf} format={fmt} exact={metric === 'cost' ? moneyExact : fmtInt}
           noun={metric === 'cost' || ui.tokenGroup === 'model' ? 'model' : 'category'}
           showTable={ui.showTable} onToggleTable={() => setUi({ showTable: !ui.showTable })} unitLabel={BUCKET_LABEL[unit]} />}
@@ -966,10 +965,6 @@ function DetailShell({ kind, title, subtitle, view, onBack, headingRef, children
   )
 }
 
-function KeyValue({ label, value, title }: { label: string; value: ReactNode; title?: string }) {
-  return <div className="min-w-0 rounded-xl bg-surf p-3"><div className="text-xs text-mu">{label}</div><div className="mt-1 truncate text-lg font-semibold tabular-nums" title={title}>{value}</div></div>
-}
-
 /* ---- details ---- */
 
 function CostDetail({ summary, records, range, now, decimals, from, onBack, headingRef, showTable, toggleTable, unit }: {
@@ -982,16 +977,16 @@ function CostDetail({ summary, records, range, now, decimals, from, onBack, head
   return (
     <DetailShell kind="Cost" title="Cost detail" subtitle={`Recorded and estimated spend · ${rangeLabel(range, records, now)}`} view={from} onBack={onBack} headingRef={headingRef}>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KeyValue label="Total cost" value={summary.pricedRequests ? approxMoney(summary.totalCost, decimals, summary.estimated) : '—'} title={moneyExact(summary.totalCost)} />
-        <KeyValue label="Provider recorded" value={summary.pricedRequests ? money(summary.recordedCost, decimals) : '—'} title={moneyExact(summary.recordedCost)} />
-        <KeyValue label="Price-table estimate" value={summary.pricedRequests ? money(summary.estimatedCost, decimals) : '—'} title={moneyExact(summary.estimatedCost)} />
-        <KeyValue label="Unpriced tokens" value={summary.totalTokens ? fmtInt(summary.unpricedTokens) : '—'} />
+        <StatTile label="Total cost" value={summary.pricedRequests ? approxMoney(summary.totalCost, decimals, summary.estimated) : '—'} title={moneyExact(summary.totalCost)} />
+        <StatTile label="Provider recorded" value={summary.pricedRequests ? money(summary.recordedCost, decimals) : '—'} title={moneyExact(summary.recordedCost)} />
+        <StatTile label="Price-table estimate" value={summary.pricedRequests ? money(summary.estimatedCost, decimals) : '—'} title={moneyExact(summary.estimatedCost)} />
+        <StatTile label="Unpriced tokens" value={summary.totalTokens ? fmtInt(summary.unpricedTokens) : '—'} />
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KeyValue label="Average / 1M" value={summary.average == null ? '—' : money(summary.average, decimals)} />
-        <KeyValue label="Priced requests" value={fmtInt(summary.pricedRequests)} />
-        <KeyValue label="Unpriced requests" value={fmtInt(summary.unpricedRequests)} />
-        <KeyValue label="Tokens with recorded cost" value={fmtInt(summary.pricedTokens)} />
+        <StatTile label="Average / 1M" value={summary.average == null ? '—' : money(summary.average, decimals)} />
+        <StatTile label="Priced requests" value={fmtInt(summary.pricedRequests)} />
+        <StatTile label="Unpriced requests" value={fmtInt(summary.unpricedRequests)} />
+        <StatTile label="Tokens with recorded cost" value={fmtInt(summary.pricedTokens)} />
       </div>
       <p className="text-xs text-mu">{summary.unpricedTokens > 0 ? `Cost is known for ${fmtInt(summary.pricedTokens)} of ${fmtInt(summary.totalTokens)} tokens; ${fmtInt(summary.unpricedTokens)} have no price and are excluded from the average.` : 'Every token in this period has a known cost.'}</p>
       {summary.pricedRequests > 0
@@ -1025,8 +1020,8 @@ function TokenDetail({ summary, records, range, now, decimals, from, onBack, hea
   return (
     <DetailShell kind="Token" title="Token detail" subtitle={rangeLabel(range, records, now)} view={from} onBack={onBack} headingRef={headingRef}>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KeyValue label="Total tokens" value={fmtInt(summary.totalTokens)} />
-        {cats.map((c) => <KeyValue key={c.key} label={c.label} value={fmtInt(c.value)} />)}
+        <StatTile label="Total tokens" value={fmtInt(summary.totalTokens)} />
+        {cats.map((c) => <StatTile key={c.key} label={c.label} value={fmtInt(c.value)} />)}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Surface className="space-y-2"><h4 className="text-sm font-medium">Cache share of prompt tokens</h4><p className="text-2xl font-semibold tabular-nums">{cacheShare}</p><p className="text-xs text-mu">{fmtInt(cacheOf(summary.tokens))} of {fmtInt(prompt)} prompt tokens were read from or written to a cache.</p></Surface>
@@ -1046,7 +1041,6 @@ function TokenDetail({ summary, records, range, now, decimals, from, onBack, hea
         {!summary.models.length && <p className="text-sm text-mu">No model usage in this period.</p>}
       </Surface>
       <p className="text-xs text-mu">Cost uses the provider&rsquo;s recorded charge when present; otherwise the endpoint price table applies. Cached tokens are not double-counted.</p>
-      <p className="text-xs text-mu">Average cost in this period: {summary.average == null ? '—' : money(summary.average, decimals)} per million priced tokens.</p>
     </DetailShell>
   )
 }
@@ -1065,9 +1059,9 @@ function AverageDetail({ summary, decimals, modelKey, modelLabel, from, onBack, 
         <p className="text-xs text-mu">Only tokens whose attempts have a known cost are in the denominator. Unpriced usage is reported separately instead of diluting the average.</p>
       </Surface>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <KeyValue label="Total known cost" value={priced ? money(summary.totalCost, decimals) : '—'} title={moneyExact(summary.totalCost)} />
-        <KeyValue label="Priced tokens" value={priced ? fmtInt(summary.pricedTokens) : '—'} />
-        <KeyValue label="Global average / 1M" value={summary.average == null ? '—' : money(summary.average, decimals)} />
+        <StatTile label="Total known cost" value={priced ? money(summary.totalCost, decimals) : '—'} title={moneyExact(summary.totalCost)} />
+        <StatTile label="Priced tokens" value={priced ? fmtInt(summary.pricedTokens) : '—'} />
+        <StatTile label="Global average / 1M" value={summary.average == null ? '—' : money(summary.average, decimals)} />
       </div>
       {summary.pricedTokens === 0 && <Surface><p className="text-sm text-mu">No priced tokens in this period, so average cost is unavailable. Recorded provider costs or an endpoint price for the model will make it available.</p></Surface>}
       {modelKey && (
@@ -1132,17 +1126,17 @@ function ModelDetail({ summary, records, range, now, decimals, eps, detail, from
             <span className="text-mu">{rangeLabel(range, records, now)}</span>
           </div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <KeyValue label="Tokens" value={fmtInt(row.tokens.total)} />
-            <KeyValue label="Requests" value={fmtInt(row.requests)} />
-            <KeyValue label="Cost" value={row.pricedRequests ? approxMoney(row.cost, decimals, row.estimated) : '—'} title={moneyExact(row.cost)} />
-            <KeyValue label="Avg / 1M" value={row.average == null ? '—' : money(row.average, decimals)} />
-            <KeyValue label="Share of period" value={sharePct(row.share)} />
-            <KeyValue label="Rank" value={rank > 0 ? `#${rank}` : '—'} />
-            <KeyValue label="Last used" value={formatDay(row.lastUsed)} title={formatDateTime(row.lastUsed)} />
-            <KeyValue label="Failed attempts" value={fmtInt(row.failed)} />
+            <StatTile label="Tokens" value={fmtInt(row.tokens.total)} />
+            <StatTile label="Requests" value={fmtInt(row.requests)} />
+            <StatTile label="Cost" value={row.pricedRequests ? approxMoney(row.cost, decimals, row.estimated) : '—'} title={moneyExact(row.cost)} />
+            <StatTile label="Avg / 1M" value={row.average == null ? '—' : money(row.average, decimals)} />
+            <StatTile label="Share of period" value={sharePct(row.share)} />
+            <StatTile label="Rank" value={rank > 0 ? `#${rank}` : '—'} />
+            <StatTile label="Last used" value={formatDay(row.lastUsed)} title={formatDateTime(row.lastUsed)} />
+            <StatTile label="Failed attempts" value={fmtInt(row.failed)} />
           </div>
           <Surface className="space-y-2">
-            <h4 className="text-sm font-medium">Token breakdown</h4>
+            <h4 className="text-sm font-medium">Token mix</h4>
             <TokenMix tokens={row.tokens} compact />
             <p className="text-xs text-mu">{row.pricedRequests > 0 ? `${fmtInt(row.pricedTokens)} priced tokens${row.unpricedTokens > 0 ? ` · ${fmtInt(row.unpricedTokens)} unpriced` : ''}` : 'No priced usage for this model in this period.'}{removed && ' Price-table data is unavailable because the endpoint was removed; provider-reported costs are still shown.'}</p>
           </Surface>
@@ -1294,7 +1288,6 @@ export function UsageStats({ onOpenChat }: { onOpenChat: (chatId: string, messag
   if (!featOn({ features }, 'stats')) return null
 
   const setView = (v: UsageView) => setUi({ view: v, detail: null })
-  const selectedMissing = !!ui.modelKey && !findModel(summary.models, ui.modelKey)
   const noBillable = summary.requests === 0
   const empty = all.length === 0
   const periodEmpty = records.length === 0
@@ -1346,7 +1339,6 @@ export function UsageStats({ onOpenChat }: { onOpenChat: (chatId: string, messag
       <SubNav view={ui.view} setView={setView} />
       <div className="sr-only" aria-live="polite">{ui.detail ? `${detail?.kind} detail open` : `${VIEWS.find(([k]) => k === ui.view)?.[1] ?? ''} view`}</div>
       <PeriodBar period={period} from={from} to={to} range={range} records={records} now={now} setPeriod={setPeriod} setDates={setDates} />
-      {selectedMissing && !detail && !range.invalid && !periodEmpty && <p className="text-xs text-mu">The selected model has no usage in this period. The average card shows — rather than switching models silently.</p>}
       {body}
       <Lifetime stats={stats} resetOpen={resetOpen} setResetOpen={setResetOpen} />
     </div>
@@ -1399,6 +1391,7 @@ function Lifetime({ stats, resetOpen, setResetOpen }: {
           <Anchor id="chats-started"><div className="rounded-lg bg-surf px-3 py-2"><div className="flex items-center gap-1.5 text-xs text-mu"><CalendarDays size={12} className="text-ac" />Chats started</div><div className="text-lg font-semibold tabular-nums">{stats.chats.toLocaleString()}</div><div className="text-[11px] text-mu">counted on the first message</div></div></Anchor>
         </div>
       </Anchor>
+      <p className="text-[11px] leading-4 text-mu">Lifetime counters start with this browser&rsquo;s first reply, so the recorded usage above can include older chats.</p>
       <Anchor id="keep-usage-history">
         <Surface className="space-y-2">
           <Checkbox checked={keep} set={(v) => useS.getState().setKeepUsageHistory(v)} label="Keep usage from temporary, archived and deleted chats" />

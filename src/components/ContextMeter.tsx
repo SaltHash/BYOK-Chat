@@ -1,12 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { TrendingUp } from 'lucide-react'
+import { Layers, TrendingUp } from 'lucide-react'
 import { useS, featOn } from '../store'
 import { attemptLogsFromRows, chatAttemptLogs, deriveUsage, lastReplyBy } from '../usage'
 import { estimateHistoryTokens } from '../engine'
 import { compactThreshold, normCompactAt, withCompaction } from '../compaction'
 import { qualityPrompt } from '../flair'
 import { Pop, cx } from './ui'
+import { TokenBreakdownDialog } from './TokenBreakdown'
 
 const fmtTokens = (n: number) => {
   if (!Number.isFinite(n) || n < 0) return '0'
@@ -102,6 +103,7 @@ function ContextBar({ limit, cpt, busy }: { limit: number; cpt: number; busy: bo
  * the meter does not recompute once per token. */
 export function ContextMeter({ cfg }: { cfg: (t: string) => void }) {
   const show = useS((s) => s.prefs.showContextMeter !== false)
+  const [breakdown, setBreakdown] = useState(false)
   const statsOn = useS((s) => featOn(s, 'stats'))
   const chatId = useS((s) => s.chat)
   const logs = useS(useShallow((s) => chatAttemptLogs(s.chats, s.chat)))
@@ -126,8 +128,10 @@ export function ContextMeter({ cfg }: { cfg: (t: string) => void }) {
   // Both sections price the same way: an estimate marker when there is spend
   // to show, an em dash when the provider reported no price at all.
   const money = (n: number) => (n > 0 ? `≈ $${n.toFixed(decimals)}` : '—')
-  // Header label: no "≈" and always 3 decimals, independent of the popup's decimals setting.
-  const costHeader = `$${chatCost.toFixed(3)}`
+  // Header label: no "≈" and always 3 decimals, independent of the popup's
+  // decimals setting. With no known cost it reads like the popup (an em dash)
+  // instead of a made-up $0.000.
+  const costHeader = chatCost > 0 ? `$${chatCost.toFixed(3)}` : '—'
 
   const R = 15.5, C = 2 * Math.PI * R
   const label = `${fmtTokens(tok)} of ${fmtTokens(limit)} tokens${hasReply ? ` · last reply by ${modelLabel || effectiveLastBy || 'unknown model'}` : ''}`
@@ -174,14 +178,14 @@ export function ContextMeter({ cfg }: { cfg: (t: string) => void }) {
               <>
                 <Section title={`Last reply${modelLabel ? ` · ${modelLabel}` : ''}`}>
                   <Row k="Uncached input" v={fmtInt(uncached)} />
-                  <Row k="Cached input" v={fmtInt(cacheRead)} />
+                  <Row k="Cache read" v={fmtInt(cacheRead)} />
                   <Row k="Cache write" v={fmtInt(cacheWrite)} />
                   <Row k="Output" v={fmtInt(tout)} />
                   <Row k="Cost" v={money(replyCost)} />
                 </Section>
                 <Section title="This chat" className="border-t border-bor pt-2">
                   <Row k="Uncached input" v={fmtInt(chatUncached)} />
-                  <Row k="Cached input" v={fmtInt(chatCacheRead)} />
+                  <Row k="Cache read" v={fmtInt(chatCacheRead)} />
                   <Row k="Cache write" v={fmtInt(chatCacheWrite)} />
                   <Row k="Output" v={fmtInt(chatTout)} />
                   <Row k="Cost" v={money(chatCost)} />
@@ -191,6 +195,18 @@ export function ContextMeter({ cfg }: { cfg: (t: string) => void }) {
             ) : (
               <p className="px-2 text-xs text-mu">No replies yet — reported tokens appear here after the first answer.</p>
             )}
+            <div className="border-t border-bor pt-2">
+              <button
+                type="button"
+                disabled={!hasReply}
+                title={hasReply ? 'See where this chat\u2019s tokens went, input and output' : 'The breakdown appears after the first answer'}
+                onClick={() => { close(); setBreakdown(true) }}
+                className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-hov focus-visible:outline-2 focus-visible:outline-ac disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Layers size={15} className="shrink-0 text-ac" />
+                <span className="min-w-0 flex-1">Token breakdown</span>
+              </button>
+            </div>
             {statsOn && (
               <div className="border-t border-bor pt-2">
                 <button
@@ -206,6 +222,7 @@ export function ContextMeter({ cfg }: { cfg: (t: string) => void }) {
           </div>
         )}
       </Pop>
+      {breakdown && <TokenBreakdownDialog chatId={chatId} close={() => setBreakdown(false)} />}
     </div>
   )
 }

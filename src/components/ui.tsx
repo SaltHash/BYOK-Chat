@@ -57,6 +57,18 @@ export const Surface = ({ children, className, padded = true }: { children: Reac
   <div className={cx('rounded-xl bg-surf', padded && 'p-3', className)}>{children}</div>
 )
 
+/** One labelled figure in a grid of key numbers (usage details, the token
+ *  breakdown). */
+export function StatTile({ label, value, sub, title, className }: { label: string; value: ReactNode; sub?: ReactNode; title?: string; className?: string }) {
+  return (
+    <div title={title} className={cx('min-w-0 rounded-xl bg-surf p-3', className)}>
+      <div className="text-xs text-mu">{label}</div>
+      <div className="mt-1 truncate text-lg font-semibold tabular-nums">{value}</div>
+      {sub && <div className="truncate text-[11px] text-mu">{sub}</div>}
+    </div>
+  )
+}
+
 /* Single dropdown-menu primitive: one bg, radius, border, shadow and max-h
  * for Pop, SearchSelect, Palette, ModelMenu, chat actions and the context
  * meter. */
