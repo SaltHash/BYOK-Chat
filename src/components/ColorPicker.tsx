@@ -6,6 +6,23 @@ import { Input, cx, useEscapeClose } from './ui'
 
 const FALLBACK_PRESETS = ['#d97757', '#d68cf0', '#3b5bdb', '#0f766e', '#16a34a', '#eab308', '#ef4444', '#f8fafc', '#111827']
 
+/* Saturation and brightness: the two axes the colour square draws.
+ *
+ * Reading the pointer in HSL disagreed with what is painted. Every column of
+ * an HSL square is white at the top, so the top edge — and a drag that went
+ * past it — landed on white however vivid the square looked under the
+ * pointer, and the top of the square read as white at full strength. */
+const hexToHsv = (hex: string): { h: number; s: number; v: number } => {
+  const { h, s, l } = hexToHsl(hex)
+  const v = l + s * Math.min(l, 1 - l)
+  return { h, s: v === 0 ? 0 : 2 * (1 - l / v), v }
+}
+const hsvToHex = ({ h, s, v }: { h: number; s: number; v: number }) => {
+  const l = v * (1 - s / 2)
+  const sl = l === 0 || l === 1 ? 0 : (v - l) / Math.min(l, 1 - l)
+  return hslToHex({ h, s: clamp(sl, 0, 1), l: clamp(l, 0, 1) })
+}
+
 /** An in-app HSL colour picker. Native `<input type="color">` looks different
  *  on every platform and cannot show a labelled swatch, so the theme editor
  *  uses this control instead. */
@@ -58,18 +75,18 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
     const r = area.current?.getBoundingClientRect()
     if (!r) return
     const s = clamp((e.clientX - r.left) / r.width, 0, 1)
-    const l = clamp(1 - (e.clientY - r.top) / r.height, 0, 1)
-    apply(hslToHex({ h: hue, s, l }))
+    const v = clamp(1 - (e.clientY - r.top) / r.height, 0, 1)
+    apply(hsvToHex({ h: hue, s, v }))
   }
   const fromHue = (e: { clientX: number }) => {
     const r = panel.current?.querySelector<HTMLElement>('[data-hue]')?.getBoundingClientRect()
     if (!r) return
     const h = clamp((e.clientX - r.left) / r.width, 0, 1) * 360
     setHue(h)
-    const current = hexToHsl(safe)
-    apply(hslToHex({ h, s: current.s || 0.7, l: current.l }))
+    const cur = hexToHsv(safe)
+    apply(hsvToHex({ h, s: cur.s || 0.7, v: cur.v }))
   }
-  const current = hexToHsl(safe)
+  const hsv = hexToHsv(safe)
 
   return (
     <div className="relative">
@@ -103,19 +120,19 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
             role="slider"
             tabIndex={0}
             aria-label={`${label} saturation and lightness`}
-            aria-valuetext={`${Math.round(current.s * 100)}% saturation, ${Math.round(current.l * 100)}% lightness`}
+            aria-valuetext={`${Math.round(hsv.s * 100)}% saturation, ${Math.round(hsv.v * 100)}% brightness`}
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); fromArea(e) }}
             onPointerMove={(e) => { if (e.buttons) fromArea(e) }}
             onKeyDown={(e) => {
               const step = e.shiftKey ? 0.1 : 0.02
-              const next = { ...current }
-              if (e.key === 'ArrowLeft') next.s = clamp(current.s - step, 0, 1)
-              else if (e.key === 'ArrowRight') next.s = clamp(current.s + step, 0, 1)
-              else if (e.key === 'ArrowUp') next.l = clamp(current.l + step, 0, 1)
-              else if (e.key === 'ArrowDown') next.l = clamp(current.l - step, 0, 1)
+              const next = { ...hsv }
+              if (e.key === 'ArrowLeft') next.s = clamp(hsv.s - step, 0, 1)
+              else if (e.key === 'ArrowRight') next.s = clamp(hsv.s + step, 0, 1)
+              else if (e.key === 'ArrowUp') next.v = clamp(hsv.v + step, 0, 1)
+              else if (e.key === 'ArrowDown') next.v = clamp(hsv.v - step, 0, 1)
               else return
               e.preventDefault()
-              apply(hslToHex(next))
+              apply(hsvToHex(next))
             }}
             className="relative h-36 cursor-crosshair touch-none rounded-lg border border-white/20 outline-none focus-visible:ring-2 focus-visible:ring-ac/60"
             style={{
@@ -125,12 +142,15 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
                  top-right corner showed white instead of the hue at full
                  strength. */
               background: `linear-gradient(to bottom, rgb(0 0 0 / 0) 0%, #000 100%), linear-gradient(to right, #fff 0%, hsl(${hue} 100% 50%) 100%)`,
+              /* Without this the gradients paint under the translucent border,
+                 so the square's rim picks up a tint of the colour inside it. */
+              backgroundClip: 'padding-box',
             }}
           >
             <span
               aria-hidden="true"
               className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0_/_55%)]"
-              style={{ left: `${current.s * 100}%`, top: `${(1 - current.l) * 100}%`, backgroundColor: safe }}
+              style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%`, backgroundColor: safe }}
             />
           </div>
 
@@ -150,7 +170,7 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
               e.preventDefault()
               const h = (hue + (e.key === 'ArrowRight' ? step : -step) + 360) % 360
               setHue(h)
-              apply(hslToHex({ h, s: current.s || 0.7, l: current.l }))
+              apply(hsvToHex({ h, s: hsv.s || 0.7, v: hsv.v }))
             }}
             className="relative h-3 cursor-ew-resize touch-none rounded-full border border-white/25 outline-none focus-visible:ring-2 focus-visible:ring-ac/60"
             style={{ background: 'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)' }}
