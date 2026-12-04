@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen } from 'lucide-react'
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
@@ -20,10 +20,11 @@ import { Header } from './Header'
 import { MessageActions } from './ReplyActions'
 import { loadChunk } from '../chunkLoad'
 import { ArtifactList } from './Artifact'
-import { replyBlocks, type ReplyEmbed } from '../replyLayout'
+import { replyBlocks, type ReplyBlock, type ReplyEmbed } from '../replyLayout'
 import { PathSwitch } from './PathSwitch'
 import { Tutorial } from './Extra'
 import { Md, UserText } from './Md'
+import type { CiteMap } from './Rich'
 import { flairLine, thinkingLine, TEMPORARY_NOTE } from '../flair'
 import { activityOf, formatElapsed, type ActivityKind } from '../activity'
 import { useSmoothedStream } from '../useSmoothedStream'
@@ -44,7 +45,7 @@ const ResearchProgressCard = lazy(() => loadChunk(() => import('./Research')).th
 const ResearchTile = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchTile })))
 const ResearchPanel = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchPanel })))
 import { SourcesPanel, scrollToSource } from './Sources'
-import { claimForCitation, collectMessageSources, linkifyCitations, messageForCopy, parsePageExcerpt, parseSearchEvidence, stripCitations } from '../citations'
+import { claimForCitation, collectMessageSources, linkifyCitations, messageForCopy, parsePageExcerpt, parseSearchEvidence, stripCitations, type CiteSource } from '../citations'
 import { findWritingPath, extractWorkspaceIds, type WorkspaceCallLike } from '../workspace'
 import { imageRefsFromRounds, imageSrc, type GeneratedImage } from '../imagegen'
 import { blobGet } from '../storage/durable'
@@ -844,13 +845,76 @@ function SentAtt({ a }: { a: NonNullable<Msg['att']>[number] }) {
 
 /* An artifact or figure the reply placed inline. A floating figure wraps the
  * prose after its call, so the text it explains sits beside it; `below` keeps
- * it directly under the writing that came before. */
-function ReplyEmbedView({ embed }: { embed: ReplyEmbed }) {
+ * it directly under the writing that came before. `inColumn` drops the float:
+ * a figure already in its own column of a row does not need to float in it. */
+function ReplyEmbedView({ embed, inColumn = false }: { embed: ReplyEmbed; inColumn?: boolean }) {
   if (embed.kind === 'artifact') return <div className="my-3"><ArtifactList specs={[embed.spec]} /></div>
-  const side = embed.call.placement === 'left' ? 'float-left mb-3 w-full sm:mr-5 sm:w-[min(52%,23rem)]'
-    : embed.call.placement === 'right' ? 'float-right mb-3 w-full sm:ml-5 sm:w-[min(52%,23rem)]'
-      : 'clear-both mt-3'
+  const side = inColumn ? 'w-full'
+    : embed.call.placement === 'left' ? 'float-left mb-3 w-full sm:mr-5 sm:w-[min(52%,23rem)]'
+      : embed.call.placement === 'right' ? 'float-right mb-3 w-full sm:ml-5 sm:w-[min(52%,23rem)]'
+        : 'clear-both mt-3'
   return <div className={side}><Suspense fallback={null}><GraphEmbedCard call={embed.call} /></Suspense></div>
+}
+
+const isSideGraph = (embed: ReplyEmbed) => embed.kind === 'graph' && (embed.call.placement === 'left' || embed.call.placement === 'right')
+
+/* A saved reply, rendered so every side figure sits beside the prose that
+ * follows its call and top-aligned with it. Floats put a second figure under
+ * the first one's bottom, so a figure drifted away from the text it was called
+ * to show; one row per figure keeps each one where it belongs. */
+function ReplyBlockView({ blocks, cites, sources, citeOff }: {
+  blocks: ReplyBlock[]
+  cites?: CiteMap
+  sources: CiteSource[]
+  citeOff: boolean
+}) {
+  const md = (t: string) => <Md t={citeOff ? stripCitations(t) : linkifyCitations(t, sources)} cites={cites} />
+  const render = (i: number): { node: ReactNode; next: number } => {
+    const b = blocks[i]
+    const side = b.embeds.filter(isSideGraph)
+    const rest = b.embeds.filter((e) => !isSideGraph(e))
+    const head = (
+      <>
+        {b.text && md(b.text)}
+        {rest.map((e) => <ReplyEmbedView key={e.key} embed={e} />)}
+      </>
+    )
+    if (!side.length) return { node: <div key={`block-${i}`}>{head}</div>, next: i + 1 }
+    // A figure at the very end of the reply has no prose left to sit beside;
+    // it keeps its float and the body's clear-both settles it.
+    if (i + 1 >= blocks.length) {
+      return { node: <div key={`block-${i}`}>{head}{side.map((e) => <ReplyEmbedView key={e.key} embed={e} />)}</div>, next: i + 1 }
+    }
+    const after = render(i + 1)
+    const left = side.filter((e) => e.kind === 'graph' && e.call.placement === 'left')
+    const right = side.filter((e) => e.kind === 'graph' && e.call.placement === 'right')
+    const column = (list: ReplyEmbed[]) => (
+      <div className="space-y-3 sm:w-[min(46%,23rem)] sm:shrink-0">
+        {list.map((e) => <ReplyEmbedView key={e.key} embed={e} inColumn />)}
+      </div>
+    )
+    return {
+      node: (
+        <div key={`block-${i}`}>
+          {head}
+          <div className="my-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-5">
+            {left.length > 0 && column(left)}
+            <div className="min-w-0 flex-1">{after.node}</div>
+            {right.length > 0 && column(right)}
+          </div>
+        </div>
+      ),
+      next: after.next,
+    }
+  }
+  const nodes: ReactNode[] = []
+  let i = 0
+  while (i < blocks.length) {
+    const r = render(i)
+    nodes.push(r.node)
+    i = r.next
+  }
+  return <>{nodes}</>
 }
 
 const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
@@ -1194,12 +1258,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
                       <LiveReply mid={m.id} chunks={liveChunks} busy={busy} />
                     )
                   ) : blocks ? (
-                    blocks.map((b, i) => (
-                      <div key={`block-${i}`}>
-                        {b.text ? <Md t={searchPrefs?.citeStyle === 'off' ? stripCitations(b.text) : linkifyCitations(b.text, sources)} cites={cites} /> : null}
-                        {b.embeds.map((embed) => <ReplyEmbedView key={embed.key} embed={embed} />)}
-                      </div>
-                    ))
+                    <ReplyBlockView blocks={blocks} cites={cites} sources={sources} citeOff={searchPrefs?.citeStyle === 'off'} />
                   ) : hasTrail ? (
                     segments!.map((seg, i) => (
                       <div key={`seg-${i}`} className={i ? 'mt-3' : undefined}>
