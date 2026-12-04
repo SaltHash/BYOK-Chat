@@ -32,8 +32,9 @@ import { ARCHIVE_RETENTION_NEVER, archiveRetentionLabel, normArchiveDays } from 
 import { ErrorBoundary } from './ErrorBoundary'
 import { fadeMsOf } from '../replyFade'
 import { AppearanceSettings } from './AppearanceSettings'
-import { VAULT_MIN_PASSPHRASE } from '../storage/keyVault'
-import { disableVault, enableVault, lockVault, unlockVault, useVaultLocked, vaultLocked, vaultStatus } from '../storage/vaultRuntime'
+import { VAULT_MIN_PASSPHRASE, vaultOptions } from '../storage/keyVault'
+import { changeVaultSecurity, disableVault, enableVault, lockVault, unlockVault, useVaultLocked, vaultLocked, vaultStatus } from '../storage/vaultRuntime'
+import { normalizeVaultOptions, vaultCostLabel, vaultOptionsSummary, vaultWorkUnits, VAULT_OPTION_LIMITS, type VaultCipher, type VaultHash, type VaultOptions } from '../storage/vaultKdf'
 
 const TABS = SETTINGS_TABS
 // The stats dashboard is a large, self-contained surface. Keep it out of the
@@ -55,6 +56,124 @@ export const goSetting = (t: string) => {
   try { window.dispatchEvent(new CustomEvent('byok:setting', { detail: t })) } catch { /* ignore */ }
 }
 
+/* Work factors for the vault's passphrase seal (`storage/vaultKdf.ts`).
+ *
+ * The controls are the four things a reader can actually change: the hash, the
+ * iteration count, how many parallel lanes stretch the passphrase, how much
+ * memory the extra fold touches, and the cipher. Post-quantum pins the widest
+ * pair (SHA-512 + AES-256) and is recorded in the authenticated header.
+ *
+ * Nothing typed here reaches the KDF raw: the iteration and memory fields keep
+ * a draft string while editing (so a half-typed "1" is not snapped to 100,000
+ * under the cursor) and `normalizeVaultOptions` clamps every value on blur and
+ * again when the settings are applied. The total-work budget is shown as a
+ * cost word so a reader can see what they are asking the device to do. */
+function VaultSecurity({ options, setOptions, locked = false, onApply, busy }: {
+  options: VaultOptions
+  setOptions: (next: VaultOptions) => void
+  /** Show what is stored, with no controls: a new envelope needs the
+   *  passphrase, so an edit here could only be lost. */
+  locked?: boolean
+  onApply?: () => void
+  /** A seal is running: no editor, and no summary that claims a setting saved. */
+  busy: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [iterText, setIterText] = useState(String(options.iterations))
+  const [memText, setMemText] = useState(String(options.memoryMiB))
+  /* A pinned option (post-quantum) or a change of lanes can move the values
+   * under the text fields; mirror the normalized result when that happens. */
+  const show = (next: VaultOptions) => {
+    setOptions(next)
+    setIterText(String(next.iterations))
+    setMemText(String(next.memoryMiB))
+  }
+  const commit = (raw: string, field: 'iterations' | 'memoryMiB') => {
+    const n = raw.trim() === '' ? options[field] : Number(raw)
+    show(normalizeVaultOptions({ ...options, [field]: n }))
+  }
+  function setField<K extends keyof VaultOptions>(key: K, value: VaultOptions[K]) {
+    show(normalizeVaultOptions({ ...options, [key]: value }))
+  }
+  const summary = vaultOptionsSummary(options)
+  if (locked) {
+    return (
+      <div className="space-y-2 rounded-lg border border-bor/60 p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-medium">Security</span>
+          <Chip>{vaultCostLabel(options)}</Chip>
+        </div>
+        <p className="text-xs text-mu">{summary}</p>
+        <p className="text-xs text-mu">Unlock the vault to change these.</p>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-bor/60 p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium">Security</span>
+        <div className="flex items-center gap-2">
+          <Chip>{vaultCostLabel(options)}</Chip>
+          <Btn v="link" className="text-xs" disabled={busy} onClick={() => setOpen((v) => !v)} aria-expanded={open}>{open ? 'Hide options' : 'Customize'}</Btn>
+        </div>
+      </div>
+      <p className="text-xs text-mu">{busy ? 'Applying the new settings…' : summary}</p>
+      {open && !busy && (
+        <div className="space-y-2 pt-1">
+          <fieldset disabled={options.postQuantum} className={cx('m-0 min-w-0 border-0 p-0', options.postQuantum && 'opacity-60')}>
+            <Field label="Passphrase hash">
+              <Sel value={options.hash} set={(v) => setField('hash', v as VaultHash)} opts={[['SHA-256', 'SHA-256'], ['SHA-512', 'SHA-512']]} ariaLabel="Passphrase hash" />
+            </Field>
+          </fieldset>
+          <Field label="Iterations">
+            <Input
+              type="number"
+              min={VAULT_OPTION_LIMITS.iterations.min}
+              max={VAULT_OPTION_LIMITS.iterations.max}
+              step={VAULT_OPTION_LIMITS.iterations.step}
+              value={iterText}
+              set={(v) => { setIterText(v); if (v.trim() !== '' && Number.isFinite(Number(v))) setOptions(normalizeVaultOptions({ ...options, iterations: Number(v) })) }}
+              onBlur={() => commit(iterText, 'iterations')}
+              aria-label="Passphrase iterations"
+            />
+          </Field>
+          <Field label={`Parallel lanes (${VAULT_OPTION_LIMITS.lanes.min}–${VAULT_OPTION_LIMITS.lanes.max})`}>
+            <Sel value={String(options.lanes)} set={(v) => setField('lanes', Number(v))} opts={[['1', '1 lane'], ['2', '2 lanes'], ['3', '3 lanes'], ['4', '4 lanes']]} ariaLabel="Parallel derivation lanes" />
+          </Field>
+          <Field label={`Memory mixing (0–${VAULT_OPTION_LIMITS.memoryMiB.max} MiB)`}>
+            <Input
+              type="number"
+              min={VAULT_OPTION_LIMITS.memoryMiB.min}
+              max={VAULT_OPTION_LIMITS.memoryMiB.max}
+              step={VAULT_OPTION_LIMITS.memoryMiB.step}
+              value={memText}
+              set={(v) => { setMemText(v); if (v.trim() !== '' && Number.isFinite(Number(v))) setOptions(normalizeVaultOptions({ ...options, memoryMiB: Number(v) })) }}
+              onBlur={() => commit(memText, 'memoryMiB')}
+              aria-label="Memory mixing in MiB"
+            />
+          </Field>
+          <fieldset disabled={options.postQuantum} className={cx('m-0 min-w-0 border-0 p-0', options.postQuantum && 'opacity-60')}>
+            <Field label="Cipher">
+              <Sel value={options.cipher} set={(v) => setField('cipher', v as VaultCipher)} opts={[['AES-GCM-256', 'AES-256-GCM'], ['AES-GCM-192', 'AES-192-GCM'], ['AES-GCM-128', 'AES-128-GCM']]} ariaLabel="Vault cipher" />
+            </Field>
+          </fieldset>
+          <div className="flex items-start justify-between gap-3 py-1">
+            <div className="min-w-0">
+              <span className="block text-sm">Post-quantum mode</span>
+              <span className="block text-xs text-mu">Pins SHA-512 and AES-256-GCM, and records the intent in the authenticated header. There is no key exchange here for Shor's algorithm; a 256-bit key keeps roughly 128 bits against Grover.</span>
+            </div>
+            <Toggle on={options.postQuantum} set={(on) => setField('postQuantum', on)} label="Post-quantum mode" />
+          </div>
+          <p className="text-xs text-mu">
+            Values are clamped to {VAULT_OPTION_LIMITS.iterations.min.toLocaleString('en-US')}–{VAULT_OPTION_LIMITS.iterations.max.toLocaleString('en-US')} iterations, {VAULT_OPTION_LIMITS.lanes.max} lanes and {VAULT_OPTION_LIMITS.memoryMiB.max} MiB, so a mistyped number cannot lock up the device. This configuration asks for {vaultWorkUnits(options).toLocaleString('en-US')} passphrase steps in total (the cap is {VAULT_OPTION_LIMITS.maxTotalWork.toLocaleString('en-US')}).
+          </p>
+          {onApply && <Btn v="soft" icon={ShieldCheck} disabled={busy} onClick={onApply}>Apply security settings</Btn>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /* Optional passphrase vault for the credentials this device keeps
  * (`storage/keyVault.ts`). While it exists the app stores blank keys, so the
  * fields stay empty until it is unlocked; typing a key while locked would only
@@ -64,29 +183,39 @@ function KeyVaultPanel() {
   const [pass, setPass] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmOff, setConfirmOff] = useState(false)
+  const [opts, setOpts] = useState<VaultOptions>(() => normalizeVaultOptions(vaultOptions()))
   const notice = (t: string) => useS.getState().patch({ notice: { t } })
+  const syncOptions = () => setOpts(normalizeVaultOptions(vaultOptions()))
   const run = (fn: () => Promise<void>, ok: string) => {
     setBusy(true)
     void fn()
       .then(() => { notice(ok); setPass('') })
       .catch((x: any) => notice(x?.message ?? 'The vault action failed.'))
-      .finally(() => { setBusy(false); setStatus(vaultStatus()) })
+      .finally(() => { setBusy(false); setStatus(vaultStatus()); syncOptions() })
   }
   const short = pass.length < VAULT_MIN_PASSPHRASE
+  const stored = normalizeVaultOptions(vaultOptions())
+  const chosen = normalizeVaultOptions(opts)
+  const changed = JSON.stringify(chosen) !== JSON.stringify(stored)
   return (
     <div className="space-y-3 rounded-xl bg-bg p-3">
       <p className="text-xs text-mu">
         {status.enabled
-          ? 'Provider keys, endpoint header blocks, search and reader keys, MCP headers and env values, share tokens, sandbox keys and the Gist token are sealed with your passphrase and blanked in browser storage. A reload starts locked, and those fields are read-only until you unlock here, so nothing can be typed into them and lost.'
-          : 'Optional. Seal the provider keys, search keys and Gist token with a passphrase so they are not kept as plain text in this browser. A reload then starts locked until you unlock it. Forgetting the passphrase means re-entering the keys.'}
+          ? 'Provider keys, endpoint header blocks, search and reader keys, MCP headers and env values, share tokens, sandbox keys and the Gist token are sealed with your passphrase and blanked in browser storage. A reload starts locked, and those fields are read-only until you unlock here, so nothing can be typed into them and lost. Its work factors can be raised below.'
+          : 'Optional. Seal the provider keys, search keys and Gist token with a passphrase so they are not kept as plain text in this browser. A reload then starts locked until you unlock it. Forgetting the passphrase means re-entering the keys. The work factors below are chosen before the vault is created.'}
       </p>
       {!status.enabled && <>
         <Field label="Vault passphrase"><Input type="password" value={pass} set={setPass} placeholder={`At least ${VAULT_MIN_PASSPHRASE} characters`} aria-label="Vault passphrase" /></Field>
-        <Btn v="soft" icon={Lock} disabled={busy || short} onClick={() => run(() => enableVault(pass), 'Key vault enabled. A reload will start locked.')}>Enable vault</Btn>
+        <VaultSecurity options={chosen} setOptions={setOpts} busy={busy} />
+        <Btn v="soft" icon={Lock} disabled={busy || short} onClick={() => run(() => enableVault(pass, chosen), 'Key vault enabled. A reload will start locked.')}>Enable vault</Btn>
       </>}
       {status.enabled && !status.unlocked && <>
         <Field label="Unlock"><Input type="password" value={pass} set={setPass} placeholder="Vault passphrase" aria-label="Vault passphrase" onKeyDown={(ev) => { if (ev.key === 'Enter' && pass && !busy) run(() => unlockVault(pass), 'Key vault unlocked.') }} /></Field>
         <Btn v="solid" icon={LockOpen} disabled={busy || !pass} onClick={() => run(() => unlockVault(pass), 'Key vault unlocked.')}>Unlock</Btn>
+        <VaultSecurity options={stored} setOptions={setOpts} locked busy={false} />
+      </>}
+      {status.enabled && status.unlocked && <>
+        <VaultSecurity options={chosen} setOptions={setOpts} busy={busy} onApply={changed ? () => run(() => changeVaultSecurity(chosen), 'Vault security updated.') : undefined} />
       </>}
       {status.enabled && status.unlocked && <div className="flex flex-wrap gap-2">
         <Btn v="soft" icon={Lock} disabled={busy} onClick={() => { lockVault(); setStatus(vaultStatus()); notice('Key vault locked. Keys are no longer in memory.') }}>Lock now</Btn>

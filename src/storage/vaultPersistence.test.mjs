@@ -20,7 +20,8 @@ globalThis.localStorage = {
 const { useS } = await import('../store.ts')
 const { persistStorage } = await import('../persistence.ts')
 const { VAULT_KEY, openVault } = await import('./keyVault.ts')
-const { disableVault, enableVault, lockVault, unlockVault } = await import('./vaultRuntime.ts')
+const { VAULT_OPTION_DEFAULTS } = await import('./vaultKdf.ts')
+const { changeVaultSecurity, disableVault, enableVault, lockVault, unlockVault } = await import('./vaultRuntime.ts')
 
 const PASS = 'correct horse battery'
 const SECRETS = [
@@ -57,7 +58,7 @@ function seed() {
 test('enabling the vault leaves no credential on disk', async () => {
   seed()
   assert.ok(disk().includes('sk-live-key'), 'the fixture must start with a plain copy')
-  await enableVault(PASS)
+  await enableVault(PASS, VAULT_OPTION_DEFAULTS)
   settle()
   for (const secret of SECRETS) assert.ok(!disk().includes(secret), `${secret} must not remain in storage`)
   assert.ok(values.has(VAULT_KEY))
@@ -72,7 +73,7 @@ test('locking clears memory and disk without losing the sealed values', async ()
   assert.equal(s.gistToken, '')
   assert.equal(s.codeRun.sandbox.piston.key, '')
   for (const secret of SECRETS) assert.ok(!disk().includes(secret))
-  const sealed = await openVault(PASS)
+  const { secrets: sealed } = await openVault(PASS)
   assert.equal(sealed.eps.e1, 'sk-live-key')
   assert.equal(sealed.headers.e1, 'Authorization: Bearer hdr-secret')
   assert.equal(sealed.mcps.m1.env.API_KEY, 'mcp-env-live')
@@ -90,8 +91,43 @@ test('a credential that arrives while locked is kept and sealed at unlock', asyn
   await unlockVault(PASS)
   assert.equal(useS.getState().eps[0].key, 'sk-typed-while-locked', 'the newer value wins over the sealed one')
   assert.equal(useS.getState().eps[0].headers, 'Authorization: Bearer hdr-secret', 'the rest is restored')
-  const sealed = await openVault(PASS)
+  const { secrets: sealed } = await openVault(PASS)
   assert.equal(sealed.eps.e1, 'sk-typed-while-locked', 'and it is in the sealed record, not just in memory')
+})
+
+test('a credential edited after enabling is resealed, not lost on reload', async () => {
+  const s = useS.getState()
+  s.patch({ codeRun: { ...s.codeRun, sandbox: { ...s.codeRun.sandbox, judge0: { ...s.codeRun.sandbox.judge0, key: 'judge-after-enable' } } } })
+  settle()
+  // The runtime watcher subscribes inside enableVault; the debounce is 600ms.
+  await new Promise((r) => setTimeout(r, 1200))
+  const { secrets } = await openVault(PASS)
+  assert.equal(secrets.sandbox.judge0, 'judge-after-enable', 'the edit reached the sealed record')
+})
+
+test('locking flushes an edit still waiting inside the reseal debounce', async () => {
+  const s = useS.getState()
+  s.patch({ codeRun: { ...s.codeRun, sandbox: { ...s.codeRun.sandbox, judge0: { ...s.codeRun.sandbox.judge0, key: 'judge-edit-then-lock' } } } })
+  lockVault()
+  // The flush starts before the store is cleared and before the passphrase is
+  // forgotten; give the seal time to finish.
+  await new Promise((r) => setTimeout(r, 400))
+  const { secrets } = await openVault(PASS)
+  assert.equal(secrets.sandbox.judge0, 'judge-edit-then-lock')
+  await unlockVault(PASS)
+})
+
+test('changing security re-encrypts the record without locking', async () => {
+  const before = values.get(VAULT_KEY)
+  const options = { hash: 'SHA-512', iterations: 100_000, lanes: 2, memoryMiB: 0, cipher: 'AES-GCM-256', postQuantum: true }
+  await changeVaultSecurity(options)
+  const after = values.get(VAULT_KEY)
+  assert.notEqual(after, before, 'the record is actually replaced')
+  assert.deepEqual(JSON.parse(after).kdf, options)
+  const { secrets, options: stored } = await openVault(PASS)
+  assert.deepEqual(stored, options)
+  assert.equal(secrets.eps.e1, 'sk-typed-while-locked')
+  assert.equal(useS.getState().eps[0].key, 'sk-typed-while-locked', 'the vault stays unlocked')
 })
 
 test('removing the vault writes the credentials back to disk', () => {

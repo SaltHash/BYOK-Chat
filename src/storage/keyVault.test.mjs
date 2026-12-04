@@ -16,8 +16,9 @@ globalThis.localStorage = {
 const {
   VAULT_KEY, hasCredentials, removeVault, openVault, sealVault, storedHasCredentials,
   stripVaultSecrets, stripStoredSecrets, vaultArmed, vaultEnabled, vaultRecord,
-  vaultSecretsFrom, canonicalSecrets,
+  vaultSecretsFrom, canonicalSecrets, vaultOptions,
 } = await import('./keyVault.ts')
+const { VAULT_OPTION_DEFAULTS } = await import('./vaultKdf.ts')
 
 const payload = (state) => JSON.stringify({ version: 1, state })
 
@@ -94,14 +95,49 @@ test('seal then open gives every credential back, and the record holds no plaint
   assert.ok(vaultArmed(), 'a device with a vault always writes a stripped copy')
   const raw = vaultRecord()
   assert.ok(raw && raw.length > 100)
+  assert.match(raw, /BYOK-VAULT-v3/, 'new records use the self-describing envelope')
   for (const secret of SECRETS) assert.ok(!raw.includes(secret), 'the sealed record must not contain the credential')
-  assert.deepEqual(await openVault('correct horse battery'), secrets)
+  const opened = await openVault('correct horse battery')
+  assert.deepEqual(opened.secrets, secrets)
+  assert.deepEqual(opened.options, VAULT_OPTION_DEFAULTS, 'the default vault keeps the legacy cost')
+})
+
+test('the chosen work factors are authenticated in the record and come back on open', async () => {
+  const secrets = vaultSecretsFrom(liveState())
+  const options = { hash: 'SHA-512', iterations: 100_000, lanes: 2, memoryMiB: 4, cipher: 'AES-GCM-192', postQuantum: false }
+  await sealVault(secrets, 'correct horse battery', options)
+  assert.deepEqual(JSON.parse(vaultRecord()).kdf, options)
+  assert.deepEqual(vaultOptions(), options)
+  const opened = await openVault('correct horse battery')
+  assert.deepEqual(opened.secrets, secrets)
+  assert.deepEqual(opened.options, options)
+})
+
+test('post-quantum pins SHA-512 and AES-256 in the header', async () => {
+  const secrets = vaultSecretsFrom(liveState())
+  await sealVault(secrets, 'correct horse battery', { ...VAULT_OPTION_DEFAULTS, hash: 'SHA-256', cipher: 'AES-GCM-128', postQuantum: true })
+  const opened = await openVault('correct horse battery')
+  assert.equal(opened.options.postQuantum, true)
+  assert.equal(opened.options.hash, 'SHA-512')
+  assert.equal(opened.options.cipher, 'AES-GCM-256')
+  assert.deepEqual(opened.secrets, secrets)
+})
+
+test('absurd options are clamped before any work starts', async () => {
+  const secrets = vaultSecretsFrom(liveState())
+  await sealVault(secrets, 'correct horse battery', {
+    hash: 'SHA-256', iterations: 1e12, lanes: 99, memoryMiB: -1e9, cipher: 'AES-GCM-128', postQuantum: false,
+  })
+  const opened = await openVault('correct horse battery')
+  // Four lanes are allowed, but the total budget is not: 2,000,000 / 4.
+  assert.deepEqual(opened.options, { hash: 'SHA-256', iterations: 500_000, lanes: 4, memoryMiB: 0, cipher: 'AES-GCM-128', postQuantum: false })
+  assert.deepEqual(opened.secrets, secrets)
 })
 
 test('a record sealed by the first build still opens, with the new sections empty', async () => {
   // v1 payload: no headers, MCP, share or sandbox sections.
   await sealVault({ eps: { e1: 'sk-old' }, search: { tavily: 'tv-old' }, reader: 'r-old', gist: 'g-old' }, 'correct horse battery')
-  const opened = await openVault('correct horse battery')
+  const { secrets: opened } = await openVault('correct horse battery')
   assert.equal(opened.eps.e1, 'sk-old')
   assert.deepEqual(opened.headers, {})
   assert.deepEqual(opened.mcps, {})

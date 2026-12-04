@@ -154,3 +154,62 @@ export function splitToolTrail(text: string, rounds?: { text?: string; calls: Tr
   if (rest.trim()) out.push({ text: rest.trim(), calls: [] })
   return out.some((s) => s.calls.length) ? out : null
 }
+
+/** One place a committed tool round ends the prose before it. `end` is an
+ *  offset into the reply text, so the caller can cut the text it is allowed to
+ *  show (the paced prefix) at exactly the same place. */
+export type TrailCut = { end: number; calls: TrailCall[] }
+
+/** Where each saved round's prose ends, with the calls made at that point.
+ *
+ *  `splitToolTrail` answers the same question for a finished reply, where the
+ *  whole text is on screen and segment strings are enough. A streaming reply
+ *  needs offsets instead: its text is released a frame at a time, and the
+ *  trail may only appear once the prose before it has actually been shown.
+ *  Returns null when the saved rounds do not line up with the text (older
+ *  replies, resumed text), exactly like `splitToolTrail`. */
+export function trailCuts(text: string, rounds?: { text?: string; calls: TrailCall[] }[]): TrailCut[] | null {
+  if (!rounds?.length) return null
+  const cuts: TrailCut[] = []
+  let at = 0
+  for (const round of rounds) {
+    const own = round.text ?? ''
+    if (own.trim()) {
+      const found = text.indexOf(own, at)
+      if (found < 0) return null
+      // Anything between the previous cut and this round must be whitespace:
+      // the newline the loop inserted between two rounds, never real prose.
+      if (text.slice(at, found).trim()) return null
+      at = found + own.length
+      cuts.push({ end: at, calls: [...round.calls] })
+    } else if (cuts.length) {
+      // A round that wrote nothing belongs to the run before it.
+      cuts[cuts.length - 1].calls.push(...round.calls)
+    } else {
+      cuts.push({ end: at, calls: [...round.calls] })
+    }
+  }
+  return cuts.some((cut) => cut.calls.length) ? cuts : null
+}
+
+/** The prose and trail pieces of a reply that is still arriving.
+ *
+ *  `raw` is everything received; `paced` is the prefix the paced body has
+ *  released to the screen. A cut only takes effect once `paced` has reached
+ *  it, so a trail can never appear in the middle of prose the reader has not
+ *  seen yet — which is what made the old renderer swap its whole body for an
+ *  unpaced copy of itself at the first tool round. Every piece but the last is
+ *  finished writing; the last one is still growing and is the only one that
+ *  fades. */
+export function liveTrailParts(raw: string, paced: string, rounds?: { text?: string; calls: TrailCall[] }[]): TrailSegment[] {
+  const parts: TrailSegment[] = []
+  let from = 0
+  for (const cut of trailCuts(raw, rounds) ?? []) {
+    if (cut.end > paced.length) break
+    parts.push({ text: paced.slice(from, cut.end).trim(), calls: cut.calls })
+    from = cut.end
+  }
+  // The newline between two rounds is the loop's separator, not prose.
+  parts.push({ text: paced.slice(from).replace(/^\n+/, ''), calls: [] })
+  return parts
+}

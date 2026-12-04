@@ -20,6 +20,7 @@ import type { EndpointAuth } from './endpointAuth'
 import { blobPut } from './storage/durable'
 import { normVoice, BLANK_VOICE, type VoicePrefs } from './voice'
 import { DEFAULT_SKILL_STATE, normSkills, getSkillInstructions, validateCustomSkill, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState } from './skills'
+import { withPinnedStandIn } from './pinnedWire'
 import { AGENT_FOLLOW_UP_READS, AGENT_FOLLOW_UP_SEARCHES, AGENT_FOLLOW_UPS_MAX, PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, RESEARCH_MIN_SEARCHES, RESEARCH_REASONING_CHARS, RESEARCH_REPORT_ASK, RESEARCH_TIERS, agentAsk, agentEvidenceDigest, agentEvidenceSearches, agentFollowUpNote, agentResultNote, agentRoundsUsed, agentSources, agentSystemNote, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, normResearchAgentRounds, parseResearchPlan, planPreview, parseResearchRequest, normResearchDepth, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchDelegationAsk, researchMinAsk, researchKeepFullRounds, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAgent, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTask, type ResearchTierId } from './research'
 export { tierOf, RESEARCH_TIERS, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, normResearchAgentRounds }
 export type { ResearchState, ResearchTierId, ResearchPlan, ResearchPlanStep, ResearchAgent, ResearchQuestion, ResearchAnswer } from './research'
@@ -2479,6 +2480,7 @@ export const useS = create<S>()(
         // The pinned reply is part of the system prompt: it is re-sent every
         // round and never trimmed away with old history. Its own size is
         // capped at a share of the same context limit.
+        let pinnedStandIn: { id: string; complete: boolean } | null = null
         {
           const g = get()
           const chat = g.chats.find((c) => c.id === id)
@@ -2488,12 +2490,19 @@ export const useS = create<S>()(
             system += `${system ? '\n\n' : ''}${pin.note}`
             log.push({ n: 'Pinned reply', m: '', detail: pin.truncated ? `Included the pinned reply (~${pin.tokens.toLocaleString()} of ${pin.originalTokens.toLocaleString()} estimated tokens; truncated to fit the configured ${g.prefs.pinContextPercent ?? 50}% context share).` : `Included the pinned reply (~${pin.tokens.toLocaleString()} estimated tokens).`, at: Date.now() })
           }
+          // A complete copy now rides in the system prompt, so the history
+          // copy would charge the reader for the same text twice.
+          if (pin) {
+            const pinnedId = pinnedReplyOf(chat)?.id
+            if (pinnedId) pinnedStandIn = { id: pinnedId, complete: !pin.truncated }
+          }
         }
         let trimLogged = false
         const histFor = () => {
           const c = get().chats.find((x) => x.id === id)
           const h = withCompaction(hist(), c?.compact)
-          if (h.length <= 1) return h
+          const stand = (list: Msg[]) => (pinnedStandIn ? withPinnedStandIn(list, pinnedStandIn.id, pinnedStandIn.complete) : list)
+          if (h.length <= 1) return stand(h)
           const { limit, cpt, reserve } = budgetOf()
           const keepStart = isHandoff(h[0]) ? 1 : 0
           const { msgs, dropped, estimated, budget } = trimHistory(h, { limit, reserve, charsPerToken: cpt, sys: system, keepStart })
@@ -2501,7 +2510,7 @@ export const useS = create<S>()(
             trimLogged = true
             log.push({ n: 'Context trim', m: '', detail: `Dropped ${dropped} older message${dropped > 1 ? 's' : ''} (sent the latest ${msgs.length} of ${h.length}) to fit ~${estimated.toLocaleString()} into a ${budget.toLocaleString()}-token budget. Full history stays in the chat.`, at: Date.now() })
           }
-          return msgs
+          return stand(msgs)
         }
         // Auto-compaction runs at most once per reply, after the system prompt
         // is assembled, so the trigger reflects the real request size. A
