@@ -71,12 +71,18 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
     setText(hex)
     onChange(hex)
   }
-  const fromArea = (e: { clientX: number; clientY: number }) => {
+  /* Move the colour to the pointer: on press, and on every move while the
+   * button is held. A drag that leaves the square stops updating instead of
+   * pinning saturation or brightness to an edge — sliding a few pixels past
+   * the left edge used to drop the saturation to zero and turn the colour
+   * white, and past the top the colour washed out the same way. */
+  const fromArea = (e: { clientX: number; clientY: number }, onlyInside = false) => {
     const r = area.current?.getBoundingClientRect()
     if (!r) return
-    const s = clamp((e.clientX - r.left) / r.width, 0, 1)
-    const v = clamp(1 - (e.clientY - r.top) / r.height, 0, 1)
-    apply(hsvToHex({ h: hue, s, v }))
+    const x = (e.clientX - r.left) / r.width
+    const y = (e.clientY - r.top) / r.height
+    if (onlyInside && (x < 0 || x > 1 || y < 0 || y > 1)) return
+    apply(hsvToHex({ h: hue, s: clamp(x, 0, 1), v: clamp(1 - y, 0, 1) }))
   }
   const fromHue = (e: { clientX: number }) => {
     const r = panel.current?.querySelector<HTMLElement>('[data-hue]')?.getBoundingClientRect()
@@ -119,10 +125,10 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
             ref={area}
             role="slider"
             tabIndex={0}
-            aria-label={`${label} saturation and lightness`}
+            aria-label={`${label} saturation and brightness`}
             aria-valuetext={`${Math.round(hsv.s * 100)}% saturation, ${Math.round(hsv.v * 100)}% brightness`}
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); fromArea(e) }}
-            onPointerMove={(e) => { if (e.buttons) fromArea(e) }}
+            onPointerMove={(e) => { if (e.buttons) fromArea(e, true) }}
             onKeyDown={(e) => {
               const step = e.shiftKey ? 0.1 : 0.02
               const next = { ...hsv }
@@ -134,17 +140,17 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
               e.preventDefault()
               apply(hsvToHex(next))
             }}
-            className="relative h-36 cursor-crosshair touch-none rounded-lg border border-white/20 outline-none focus-visible:ring-2 focus-visible:ring-ac/60"
+            className="relative h-36 cursor-crosshair touch-none rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ac/60"
             style={{
               /* Saturation runs left to right (white to the full colour) and
-                 lightness runs top to bottom (full colour to black). The old
-                 vertical white wash covered the whole top edge, so the
-                 top-right corner showed white instead of the hue at full
-                 strength. */
+                 brightness runs top to bottom (full colour to black). A white
+                 wash over the whole top edge was why the top of the square
+                 read as white at full strength. */
               background: `linear-gradient(to bottom, rgb(0 0 0 / 0) 0%, #000 100%), linear-gradient(to right, #fff 0%, hsl(${hue} 100% 50%) 100%)`,
-              /* Without this the gradients paint under the translucent border,
-                 so the square's rim picks up a tint of the colour inside it. */
-              backgroundClip: 'padding-box',
+              /* The edge is drawn inside the rounded shape instead of as a
+                 border: a translucent border lets the gradient paint under
+                 it, which tinted the rim with the colour inside. */
+              boxShadow: 'inset 0 0 0 1px rgb(0 0 0 / 0.22)',
             }}
           >
             <span
@@ -172,8 +178,8 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
               setHue(h)
               apply(hsvToHex({ h, s: hsv.s || 0.7, v: hsv.v }))
             }}
-            className="relative h-3 cursor-ew-resize touch-none rounded-full border border-white/25 outline-none focus-visible:ring-2 focus-visible:ring-ac/60"
-            style={{ background: 'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)' }}
+            className="relative h-3 cursor-ew-resize touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ac/60"
+            style={{ background: 'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)', boxShadow: 'inset 0 0 0 1px rgb(0 0 0 / 0.22)' }}
           >
             <span aria-hidden="true" className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-transparent shadow-[0_0_0_1px_rgb(0_0_0_/_55%)]" style={{ left: `${hue / 3.6}%` }} />
           </div>
