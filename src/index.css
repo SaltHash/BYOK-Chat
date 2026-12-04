@@ -667,6 +667,27 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
    boundary. */
 .sd-stream { contain: layout style; }
 
+/* A transcript keeps a window of message rows mounted, and each one is a whole
+   markdown document: headings, tables, a copy control on every code line.
+   Offscreen rows used to stay in the scroller's layer tree, so every scroll
+   frame painted around content nobody was looking at. `auto` skips style,
+   layout and paint for the rows outside the viewport while keeping them in
+   find-in-conversation, the tab order and the accessibility tree. The intrinsic
+   sizes are a guess for a row that has never been rendered (`auto` remembers
+   the measured height after that); an assistant reply is tall and a user
+   prompt is not, so the two start from different guesses. The row that is
+   still streaming is left out of this on purpose (see Chat.tsx): its fade
+   spans are mid-animation, and skipping them is what would replay them. */
+.msg-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 18rem;
+  contain-intrinsic-block-size: auto 18rem;
+}
+.msg-row[data-msg-role="user"] {
+  contain-intrinsic-size: auto 6rem;
+  contain-intrinsic-block-size: auto 6rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* The text is still paced word by word; it simply appears without moving. */
   .sd-fade { animation: none; }

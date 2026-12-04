@@ -10,10 +10,13 @@
  * The vault is opt-in and changes nothing on the wire: sync already blanks
  * these fields (src/storage/syncShaping.ts), so this is strictly the at-rest
  * copy. When enabled, the persisted payload keeps the credential *fields* but
- * blanks their values, and the real values are sealed with AES-GCM-256 under a
- * PBKDF2-SHA256 key derived from the passphrase (`backupCrypto.ts`, the same
- * audited primitive the encrypted backup uses). A reload starts locked: the app
- * has no credentials until the passphrase is entered.
+ * blanks their values, and the real values are sealed by `vaultKdf.ts` in a
+ * self-describing envelope (AES-GCM, with the KDF's hash, iterations, lanes,
+ * memory mixing and post-quantum pin recorded and authenticated in its
+ * header). The old `backupCrypto` envelope still opens, so records written by
+ * earlier builds are not lost; a new or resealed record always uses the new
+ * one, whose work factors the reader can raise from Settings. A reload starts
+ * locked: the app has no credentials until the passphrase is entered.
  *
  * The cover list is deliberate rather than "every string that looks secret":
  * it is exactly what `syncShaping` refuses to upload, so the two boundaries
@@ -24,7 +27,11 @@
  * profile, not of live script execution (that is SEC-02's CSP).
  */
 
-import { decryptBackup, encryptBackup } from './backupCrypto'
+import { decryptBackup } from './backupCrypto'
+import {
+  isVaultEnvelope, normalizeVaultOptions, openVaultEnvelope, sealVaultEnvelope, vaultOptionsOf,
+  VAULT_OPTION_DEFAULTS, type VaultOptions,
+} from './vaultKdf'
 
 export const VAULT_KEY = 'byok.vault.v1'
 /** Shortest passphrase accepted. Below this the PBKDF2 stretching buys nothing
@@ -107,6 +114,22 @@ export function armVault(on: boolean): void { armed = on }
 /** The in-memory passphrase, kept only while unlocked so a credential edit can
  *  reseal. Never persisted; dropping it is what "Lock now" does. */
 let livePassphrase = ''
+
+/* The work factors the next reseal uses. Opening a record adopts the options it
+ * was sealed with, so an edit cannot silently downgrade a vault the reader
+ * hardened. A legacy record has no header; the defaults describe exactly what it
+ * used, and are what its first reseal upgrades it to. */
+let liveOptions: VaultOptions = VAULT_OPTION_DEFAULTS
+
+/** The options stored in the record, or the session's when the record is a
+ *  legacy one (or there is no vault yet). Public header only: no passphrase is
+ *  needed to show what a vault costs to open. */
+export const vaultOptions = (): VaultOptions => vaultOptionsOf(vaultRecord() ?? '') ?? liveOptions
+
+/** Adopt the options a decrypted record declared, so reseals keep them. */
+export function rememberVaultOptions(options: VaultOptions): void {
+  liveOptions = normalizeVaultOptions(options)
+}
 
 export const vaultUnlocked = (): boolean => livePassphrase.length > 0
 export function rememberPassphrase(passphrase: string): void { livePassphrase = passphrase }
@@ -223,23 +246,38 @@ export function canonicalSecrets(secrets: VaultSecrets): string {
 }
 
 /** Seal the given credentials and store the ciphertext. The record itself is
- *  a single JSON row; the plaintext never touches storage. */
-export async function sealVault(secrets: VaultSecrets, passphrase: string): Promise<void> {
+ *  a single JSON row; the plaintext never touches storage. `options` defaults
+ *  to the ones the current vault was opened with, so an edited credential
+ *  keeps the reader's chosen work factors. */
+export async function sealVault(secrets: VaultSecrets, passphrase: string, options: VaultOptions = liveOptions): Promise<void> {
   if (passphrase.length < VAULT_MIN_PASSPHRASE) throw Error(`Use at least ${VAULT_MIN_PASSPHRASE} characters for the vault passphrase.`)
-  const record = await encryptBackup(JSON.stringify(secrets), passphrase)
+  const o = normalizeVaultOptions(options)
+  const record = await sealVaultEnvelope(JSON.stringify(secrets), passphrase, o)
   localStorage.setItem(VAULT_KEY, record)
   cachedRecord = record
   armed = true
+  liveOptions = o
 }
 
-/** Decrypt the stored record. Throws a user-facing message on a wrong
+/** Decrypt the stored record, and report the work factors it carries so the
+ *  session can reseal with them. Throws a user-facing message on a wrong
  *  passphrase or a damaged record; never partially applies anything. */
-export async function openVault(passphrase: string): Promise<VaultSecrets> {
+export async function openVault(passphrase: string): Promise<{ secrets: VaultSecrets; options: VaultOptions }> {
   const record = vaultRecord()
   if (!record) throw Error('There is no key vault on this device.')
   if (!passphrase) throw Error('Enter the vault passphrase.')
   let parsed: any
-  try { parsed = JSON.parse(await decryptBackup(record, passphrase)) } catch { throw Error('Wrong passphrase, or the vault record is damaged.') }
+  let options = VAULT_OPTION_DEFAULTS
+  if (isVaultEnvelope(record)) {
+    try {
+      const opened = await openVaultEnvelope(record, passphrase)
+      parsed = JSON.parse(opened.plaintext)
+      options = opened.options
+    } catch { throw Error('Wrong passphrase, or the vault record is damaged.') }
+  } else {
+    // A record from an earlier build: PBKDF2-SHA256 at 250,000, AES-256-GCM.
+    try { parsed = JSON.parse(await decryptBackup(record, passphrase)) } catch { throw Error('Wrong passphrase, or the vault record is damaged.') }
+  }
   if (!parsed || typeof parsed !== 'object' || typeof parsed.eps !== 'object' || typeof parsed.search !== 'object') {
     throw Error('That vault record is not in a format this build understands.')
   }
@@ -250,15 +288,18 @@ export async function openVault(passphrase: string): Promise<VaultSecrets> {
     if (Object.keys(env).length || headers) mcps[id] = { env, headers }
   }
   return {
-    v: 2,
-    eps: strings(parsed.eps),
-    headers: strings(parsed.headers),
-    search: strings(parsed.search),
-    reader: str(parsed.reader),
-    gist: str(parsed.gist),
-    mcps,
-    shares: strings(parsed.shares),
-    sandbox: strings(parsed.sandbox),
+    options,
+    secrets: {
+      v: 2,
+      eps: strings(parsed.eps),
+      headers: strings(parsed.headers),
+      search: strings(parsed.search),
+      reader: str(parsed.reader),
+      gist: str(parsed.gist),
+      mcps,
+      shares: strings(parsed.shares),
+      sandbox: strings(parsed.sandbox),
+    },
   }
 }
 
@@ -273,6 +314,15 @@ export async function resealVault(secrets: VaultSecrets): Promise<boolean> {
   await sealVault(secrets, livePassphrase)
   lastSealed = text
   return true
+}
+/** Re-encrypt with the passphrase from the current unlock and new work factors.
+ *  Used by Settings → Key vault → Security. `sealVault` writes the new record
+ *  before it changes the in-memory account of it, so a failed write throws and
+ *  leaves the previous record in place. */
+export async function resealVaultWith(secrets: VaultSecrets, options: VaultOptions): Promise<void> {
+  if (!vaultUnlocked()) throw Error('Unlock the vault before changing its security settings.')
+  await sealVault(secrets, livePassphrase, options)
+  lastSealed = canonicalSecrets(secrets)
 }
 export function markVaultSealed(secrets: VaultSecrets): void { lastSealed = canonicalSecrets(secrets) }
 
@@ -304,5 +354,6 @@ export function removeVault(): void {
   cachedRecord = null
   armed = false
   lastSealed = ''
+  liveOptions = VAULT_OPTION_DEFAULTS
   forgetPassphrase()
 }

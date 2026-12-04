@@ -1,16 +1,17 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen } from 'lucide-react'
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
 import { clampWorkspaceFrac, roundFrac, CHAT_WIDTH } from '../layout'
+import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
 import { focusComposer, startPointerDrag } from '../hooks'
 import { useProcessLogEpoch } from '../uiSignals'
 import { followStep, stickAfterScroll } from '../throttle'
 import { fadeCutoff, splitFadeUnits } from '../streamFade'
-import { arrivalFadeMs, fadeMsOf, pieceIsFresh, segmentFade } from '../replyFade'
+import { arrivalFadeMs, fadeMsOf } from '../replyFade'
 import { CI, fmtDuration } from '../meta'
 import { toolLabel } from '../toolLabels'
-import { summarizeToolCalls, splitToolTrail, type ToolKind, type TrailCall } from '../toolSummary'
+import { liveTrailParts, summarizeToolCalls, splitToolTrail, type ToolKind, type TrailCall } from '../toolSummary'
 import { formatMsgDateTime, formatMsgTime } from '../time'
 import { exactCost, formatCost, messageCostOf, outputTokensOf } from '../replyMetrics'
 import { Btn, Chip, Input, Pill, cx, ImageLightbox, TextLightbox, ZoomableImage, type Ic } from './ui'
@@ -227,8 +228,9 @@ const trailLink = (url: string, title?: string): TrailLink | null => {
  *  become source pills that open in a new tab; any other calls stay collapsed
  *  in a compact summary. A page read that is already covered by a search
  *  result in the same section is shown only once. */
-function ToolTrail({ calls }: { calls: TrailCall[] }) {
-  const [open, setOpen] = useState(false)
+function ToolTrail({ calls, stateKey }: { calls: TrailCall[]; stateKey?: string }) {
+  const [open, setOpen] = useState(() => (stateKey ? openTrails.get(stateKey) === true : false))
+  const toggle = () => setOpen((v) => { if (stateKey) openTrails.set(stateKey, !v); return !v })
   const searchPrefs = useS((s) => s.search)
   const seen = new Set<string>()
   const searches: { query: string; provider: string; links: TrailLink[] }[] = []
@@ -282,7 +284,7 @@ function ToolTrail({ calls }: { calls: TrailCall[] }) {
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         title={open ? 'Hide the tool calls behind this text' : 'Show the tool calls behind this text'}
         className="inline-flex max-w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-mu transition-colors hover:bg-surf hover:text-tx focus-visible:bg-surf focus-visible:text-tx"
       >
@@ -526,6 +528,48 @@ const fadeStarted = new Set<string>()
  * gets the whole-body fade instead. */
 const fadePainted = new Set<string>()
 
+/* Which tool trails the reader has opened, keyed by message and part. The live
+ * body is replaced by the saved pieces when the reply finishes, so without
+ * this a tool summary opened while the answer streamed would silently close at
+ * the end — the one action a reader takes on that row is the one the handoff
+ * would undo. The map is tiny (one entry per opened trail) and lives for the
+ * session, like the fade marks above. */
+const openTrails = new Map<string, boolean>()
+
+/* The finished blocks inside a part that is still being written.
+ *
+ * A live reply is re-rendered once per released word and the markdown parser
+ * sees the whole part each time. The blocks before the one still being written
+ * never change again, so they are handed to `<Md>` once each; React's memo then
+ * leaves them alone and a release only re-parses the block at the end. The
+ * block that just finished is kept in the live part for one more block, so its
+ * last words can finish fading before it is committed as settled text. */
+function LiveBlocks({ text, fade, cites }: { text: string; fade: number; cites?: CiteMap }) {
+  const [settled, setSettled] = useState<string[]>([])
+  const settledLen = settled.reduce((n, part) => n + part.length, 0)
+  /* A retry can hand us a shorter buffer than the blocks already committed;
+   * those blocks belong to the attempt that was abandoned. */
+  const valid = settledLen <= text.length ? settled : []
+  const base = valid === settled ? settledLen : 0
+  const tail = text.slice(base)
+  const ends = useMemo(() => blockEnds(tail), [tail])
+  useEffect(() => {
+    if (ends.length < 2) return
+    setSettled((prev) => [...prev, tail.slice(0, ends[ends.length - 2])])
+  }, [ends, tail])
+  useEffect(() => {
+    if (settledLen > text.length) setSettled([])
+  }, [settledLen, text.length])
+  const liveParts = useMemo(() => splitBlocks(tail), [tail])
+  const parts = valid.concat(liveParts)
+  /* `live` runs remend (the incomplete-markdown pass) over the blocks still
+   * being written, so a half-typed **bold**, link or fence renders as the thing
+   * it will become instead of flashing its raw syntax. Settled blocks are
+   * complete already, and carry no fade: their words were faded while they were
+   * the live part. */
+  return <>{parts.map((part, i) => <Md key={i} t={part} blocks cites={cites} live={i >= valid.length} fade={i >= valid.length ? fade : 0} />)}</>
+}
+
 /* The reply body while it is arriving.
  *
  * `useSmoothedStream` hands out the text one frame at a time, always ending on
@@ -536,8 +580,17 @@ const fadePainted = new Set<string>()
  * on screen, and a reply read back from history never mounts it at all. Pacing
  * and fading are latched separately: a reply mounted again while it streams
  * keeps the pacing (its remaining words still arrive one by one) but drops the
- * fade, because its words are already on screen. */
-function LiveReply({ mid, chunks, busy }: { mid: string; chunks: string[]; busy: boolean }) {
+ * fade, because its words are already on screen.
+ *
+ * Tool rounds are part of this one body rather than a second renderer. The
+ * body used to be swapped for a separate list of pieces the moment the first
+ * round committed: that rebuilt every paragraph around the call, dropped the
+ * fade spans it had just drawn, and left everything written after the round
+ * unpaced — so the prose flashed and the answer arrived in clumps. Here the
+ * same paced text is only cut where a committed round ends it, and a cut takes
+ * effect once the paced text has reached it. A finished piece keeps its place
+ * (it is plain, settled text), and only the piece still being written fades. */
+function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: string[]; rounds?: { text?: string; calls: TrailCall[] }[]; cites?: CiteMap; busy: boolean }) {
   const prefs = useS((s) => s.prefs)
   const full = useMemo(() => chunks.join(''), [chunks])
   const latch = useRef<{ md: boolean; pace: boolean; fadeMs: number; resume: boolean } | null>(null)
@@ -571,56 +624,38 @@ function LiveReply({ mid, chunks, busy }: { mid: string; chunks: string[]; busy:
   }, [mid])
   const { md, pace, fadeMs, resume } = latch.current
   const text = useSmoothedStream(full, { pace, done: !busy, resume })
+  /* The pieces around the rounds that have already committed, cut from the
+   * paced text at the offsets the saved rounds mark. Rounds that the paced
+   * text has not reached yet are still shown by the activity indicator.
+   *
+   * A cut takes effect as soon as the paced text reaches it. The word that is
+   * released in that same frame goes into the sealed part and appears with the
+   * trail instead of fading on its own; waiting for it would mean either
+   * showing that word twice or flashing it once at partial opacity and then at
+   * full, and a missing fade on the last word before a tool call is the calmer
+   * of the three. Everything before it was released in earlier frames and
+   * faded normally. */
+  const parts = useMemo(() => liveTrailParts(full, text, rounds), [full, text, rounds])
   const painted = useRef(false)
   useEffect(() => {
     if (painted.current || !fadeMs || !text) return
     const raf = requestAnimationFrame(() => { painted.current = true; fadePainted.add(mid) })
     return () => cancelAnimationFrame(raf)
   }, [text, fadeMs, mid])
-  /* Finished blocks. The markdown parse runs once per render, so re-parsing the
-   * whole reply for every released word made a long answer cost ~190 ms per
-   * update — a decade of frames, and the reason the text arrived in clumps.
-   * The blocks before the one still being written never change again, so they
-   * are handed to `<Md>` once each; React's memo then leaves them alone and a
-   * release only re-parses the block at the end. The block that just finished
-   * is kept in the live part for one more block, so its last words can finish
-   * fading before it is committed as settled text. */
-  const [settled, setSettled] = useState<string[]>(() => (resume && md ? splitBlocks(text).slice(0, -1) : []))
-  const settledLen = settled.reduce((n, part) => n + part.length, 0)
-  const tail = text.slice(settledLen)
-  const ends = useMemo(() => (md ? blockEnds(tail) : []), [md, tail])
-  useEffect(() => {
-    if (ends.length < 2) return
-    setSettled((prev) => [...prev, tail.slice(0, ends[ends.length - 2])])
-  }, [ends, tail])
-  const liveParts = useMemo(() => splitBlocks(tail), [tail])
-  const parts = settled.concat(liveParts)
   const style = fadeMs > 0 ? ({ '--sd-fade-ms': `${fadeMs}ms` } as CSSProperties) : undefined
-  if (md) {
-    /* `live` runs remend (the incomplete-markdown pass) over the blocks still
-     * being written, so a half-typed **bold**, link or fence renders as the
-     * thing it will become instead of flashing its raw syntax. Settled blocks
-     * are complete already, and carry no fade: their words were faded while
-     * they were the live part. */
-    return (
-      <div className="sd-stream md leading-7" style={style}>
-        {parts.map((part, i) => (
-          <Md key={i} t={part} blocks live={i >= settled.length} fade={i >= settled.length ? fadeMs : 0} />
-        ))}
-      </div>
-    )
-  }
-  /* Plain text, out of the markdown parser but faded by the same units it
-   * uses: one span per word. A provider chunk is not a unit the reader sees —
-   * an endpoint that sends a sentence, or the whole reply, in one chunk faded
-   * only its first word and showed the rest at once — while the mock endpoint's
-   * word-sized chunks faded perfectly. Stable positions keep the nodes of words
-   * already on screen, so only words that are new mount and animate. `.md` plus
-   * `whitespace-pre-wrap` gives the plain text the same font, size, line height
-   * and width as the markdown that replaces it. */
   return (
-    <div className="sd-stream md whitespace-pre-wrap leading-7" style={style}>
-      <StreamedText text={text} fadeMs={fadeMs} />
+    <div className={cx('sd-stream md leading-7', !md && 'whitespace-pre-wrap')} style={style}>
+      {parts.map((part, i) => {
+        const live = i === parts.length - 1
+        return (
+          <Fragment key={i}>
+            {part.text && (live
+              ? md ? <LiveBlocks text={part.text} fade={fadeMs} cites={cites} /> : <StreamedText text={part.text} fadeMs={fadeMs} />
+              : md ? <Md t={part.text} blocks cites={cites} /> : <span>{part.text}</span>)}
+            {part.calls.length > 0 && <ToolTrail calls={part.calls} stateKey={`${mid}:${i}`} />}
+          </Fragment>
+        )
+      })}
     </div>
   )
 }
@@ -940,46 +975,6 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
   const togglePayload = (k: string) => setExpanded((v) => ({ ...v, [k]: !v[k] }))
   const live = useLive((s) => s.tools[m.id])
   const liveChunks = useLive((s) => s.chunks[m.id])
-  /* The pieces around the tool rounds are derived here rather than beside the
-   * render below, so the fade decision can consult them on every render that
-   * draws them (see `segTrail`). */
-  const streamText = liveChunks?.length ? liveChunks.join('') : ''
-  const streamingSegments = liveChunks?.length ? splitToolTrail(streamText, m.toolRounds) : null
-  const streamingTrail = !!streamingSegments?.some((s) => s.calls.length)
-  /* The fade setting in the units the renderer takes. A reply whose prose
-   * streamed around tool calls renders its pieces directly (there is no paced
-   * live body for them); without this their words appeared with no fade at
-   * all, unlike every other streaming path. */
-  const liveFadeMs = fadeMsOf(prefs.streamFade)
-  /* What each trail segment was first rendered with. See `segmentFade`: a
-   * segment whose duration changes while it is mounted is re-parsed, and an
-   * animation that starts over takes words the reader already read back to
-   * transparent. The answer is remembered so it never changes. */
-  const segFades = useRef<number[]>([])
-  /* Whether the pieces were already the live body in the previous render. The
-   * render that first draws them replaces the paced body, so its text has been
-   * on screen; a piece appearing after that is the model writing again after a
-   * tool round. Set from a layout effect, so the first piece render still
-   * counts as new. */
-  const segTrail = useRef(false)
-  useLayoutEffect(() => { segTrail.current = streamingTrail }, [streamingTrail])
-  const liveSegFade = (i: number, count: number, text: string) => {
-    /* A piece that already carries text when the pieces first appear is prose
-     * that has been on screen — the opening piece the paced body was showing,
-     * or a whole reply remounted while it streamed (a chat switch) — so it must
-     * not fade: taking readable text back to transparent is the flash this is
-     * meant to prevent. New writing is a piece that appears later (the answer
-     * after a tool round), which already carries its first words by the time it
-     * is seen, and an empty piece, which is new by definition. */
-    const fresh = pieceIsFresh(segTrail.current, text)
-    const fade = segmentFade(segFades.current[i], i === count - 1, liveFadeMs, fresh)
-    segFades.current[i] = fade
-    // Text sitting on screen with no fade span of its own still counts as
-    // painted: the reply must not fade as a whole once it finishes. A piece
-    // that does fade is marked from the DOM, once its spans are really there.
-    if (!fresh && fade === 0) fadePainted.add(m.id)
-    return fade
-  }
   /* A reply can finish before it is ever painted — a fast endpoint, or one
    * whose whole answer arrived within a frame — so the live body above never
    * mounts and its word-by-word fade never runs; the text simply appears. The
@@ -1061,21 +1056,16 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
   // after render so it can wrap text inside the already-rendered markdown.
   const contentRef = useRef<HTMLDivElement>(null)
   /* The mark `arrivalFade` consults. The live body is the only thing that knows
-   * whether this reply's words faded on screen, and both live paths — the paced
-   * renderer and the segments around tool rounds — put their fade spans inside
-   * this container. Reading them back after the render is exact: a frame
-   * callback cancelled by the next chunk (the earlier approach) marked only
-   * some replies, and the rest flashed transparent once the answer was already
-   * readable. The query runs until the first span appears, then this is a Set
-   * lookup. */
+   * whether this reply's words faded on screen, and every word it fades —
+   * before or after a tool round — lives inside this container. Reading the
+   * spans back after the render is exact: a frame callback cancelled by the
+   * next chunk (the earlier approach) marked only some replies, and the rest
+   * flashed transparent once the answer was already readable. The query runs
+   * until the first span appears, then this is a Set lookup. */
   useLayoutEffect(() => {
     if (!liveChunks?.length || fadePainted.has(m.id)) return
     if (contentRef.current?.querySelector('.sd-fade')) fadePainted.add(m.id)
   }, [liveChunks, m.id])
-  // A new reply body starts over, so the remembered fades go with it.
-  useEffect(() => {
-    if (!liveChunks?.length) segFades.current = []
-  }, [liveChunks])
   useLayoutEffect(() => {
     applySearchHighlights(contentRef.current, searchQuery, searchOpen)
   }, [searchQuery, searchOpen, citedText, m.id])
@@ -1150,7 +1140,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
   }
   if (m.r === 'user')
     return (
-      <div id={`msg-${m.id}`} data-msg-role="user" className={cx('ml-auto max-w-[85%] space-y-2 rounded-xl p-1', flash && 'ring-2 ring-ac')}>
+      <div id={`msg-${m.id}`} data-msg-role="user" className={cx('msg-row ml-auto max-w-[85%] space-y-2 rounded-xl p-1', flash && 'ring-2 ring-ac')}>
         <div className="flex flex-wrap items-center justify-end gap-1.5" role="group" aria-label="Attachments">
           {prefs.showTimestamps && m.at != null && <time dateTime={new Date(m.at).toISOString()} title={formatMsgDateTime(m.at)} className="text-xs text-mu">{formatMsgTime(m.at)}</time>}
           {m.att?.map((a, i) => <SentAtt key={`${i}-${a.name}`} a={a} />)}
@@ -1159,7 +1149,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
       </div>
     )
   return (
-    <div id={`msg-${m.id}`} data-msg-role="assistant" className={cx('group space-y-2 rounded-xl p-1', flash && 'ring-2 ring-ac')}>
+    <div id={`msg-${m.id}`} data-msg-role="assistant" className={cx('group space-y-2 rounded-xl p-1', !liveChunks?.length && 'msg-row', flash && 'ring-2 ring-ac')}>
       <div className="flow-root leading-7">
         {m.err ? (
           <div className="space-y-3 rounded-xl border border-er/30 bg-er/10 p-4">
@@ -1221,49 +1211,17 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
           const active = runningCalls.length > 0 || (last && busy && !typed)
           return (
             <>
-              {(m.t || hasTrail || streamingTrail || !!(blocks && blocks.length)) && (
+              {(m.t || hasTrail || !!(liveChunks && liveChunks.length) || !!(blocks && blocks.length)) && (
                 <div ref={contentRef} className={cx('inline', arrivalFade > 0 && 'sd-fade')} style={arrivalFade > 0 ? ({ '--sd-fade-ms': `${arrivalFade}ms` } as CSSProperties) : undefined}>
                   {liveChunks && liveChunks.length ? (
-                    streamingTrail ? (
-                      streamingSegments!.map((seg, i) => {
-                        /* The fade has to be decided once per segment, so it is
-                         * read here rather than inside the JSX: the duration it
-                         * returns is both what the renderer gets and what the
-                         * `--sd-fade-ms` of this piece's own wrapper is set to
-                         * (the whole body's style only carries the arrival fade). */
-                        const fade = liveSegFade(i, streamingSegments!.length, seg.text)
-                        return (
-                          /* The key is the settled branch's: when the stream
-                           * ends the body switches to the saved segments, and
-                           * matching keys let React keep the pieces, the code
-                           * blocks and the images instead of rebuilding the
-                           * whole reply. */
-                          <div key={`seg-${i}`} className={i ? 'mt-3' : undefined} style={fade > 0 ? ({ '--sd-fade-ms': `${fade}ms` } as CSSProperties) : undefined}>
-                            {/* Only the piece still being written fades: the ones
-                                before it are finished text the reader already saw.
-                                The tail is still incomplete markdown, so it is
-                                rendered `live` (remend closes a half-typed **bold**,
-                                `code` or [link): without it the block re-parses into
-                                a new shape as each token lands, recreating the fade
-                                spans and replaying the animation on words the reader
-                                already read — the whole tail flashing on every
-                                token. Settled pieces are complete, so they render
-                                without it. */}
-                            {seg.text && <Md t={seg.text} cites={cites} live={i === streamingSegments!.length - 1} fade={fade} />}
-                            {seg.calls.length > 0 && <ToolTrail calls={seg.calls} />}
-                          </div>
-                        )
-                      })
-                    ) : (
-                      <LiveReply mid={m.id} chunks={liveChunks} busy={busy} />
-                    )
+                    <LiveReply mid={m.id} chunks={liveChunks} rounds={m.toolRounds} cites={cites} busy={busy} />
                   ) : blocks ? (
                     <ReplyBlockView blocks={blocks} cites={cites} sources={sources} citeOff={searchPrefs?.citeStyle === 'off'} />
                   ) : hasTrail ? (
                     segments!.map((seg, i) => (
                       <div key={`seg-${i}`} className={i ? 'mt-3' : undefined}>
                         {seg.text && <Md t={searchPrefs?.citeStyle === 'off' ? stripCitations(seg.text) : linkifyCitations(seg.text, sources)} cites={cites} />}
-                        {seg.calls.length > 0 && <ToolTrail calls={seg.calls} />}
+                        {seg.calls.length > 0 && <ToolTrail calls={seg.calls} stateKey={`${m.id}:${i}`} />}
                       </div>
                     ))
                   ) : (
@@ -1856,18 +1814,23 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   /* ---- long transcripts, find, rail ----
    * Past a couple hundred messages, mounting every row makes typing and
    * scrolling feel old. A moving window keeps the DOM bounded; the button at
-   * the top (and a jump from find, the rail, or the sidebar) widens it. */
-  const WINDOW_SIZE = 120
-  const [windowFrom, setWindowFrom] = useState(0)
-  // A different chat starts at its newest window; the same chat only trims as
-  // it grows, so revealing older messages is never undone by a new reply.
+   * the top (and a jump from find, the rail, or the sidebar) widens it.
+   *
+   * The window is tagged with the chat it belongs to, so switching chats
+   * renders at the newest messages immediately. Starting at message 0 and
+   * correcting in an effect mounted a whole history for one frame first, and
+   * that one frame is the slowest thing a long chat ever does. */
+  const [win, setWin] = useState(() => ({ chat: s.chat, from: newestWindow(c?.msgs.length ?? 0) }))
+  const windowFrom = win.chat === s.chat ? win.from : newestWindow(c?.msgs.length ?? 0)
+  const setWindowFrom = (next: number | ((v: number) => number)) => setWin((prev) => {
+    const base = prev.chat === s.chat ? prev.from : newestWindow(c?.msgs.length ?? 0)
+    const from = typeof next === 'function' ? next(base) : next
+    return prev.chat === s.chat && prev.from === from ? prev : { chat: s.chat, from }
+  })
+  // The same chat only trims as it grows, so revealing older messages is never
+  // undone by a new reply.
   useEffect(() => {
-    const n = c?.msgs.length ?? 0
-    setWindowFrom(Math.max(0, n - WINDOW_SIZE))
-  }, [s.chat])
-  useEffect(() => {
-    const n = c?.msgs.length ?? 0
-    setWindowFrom((v) => Math.min(v, Math.max(0, n - WINDOW_SIZE)))
+    setWindowFrom((v) => trimWindow(v, c?.msgs.length ?? 0))
   }, [c?.msgs.length])
   const flashMsg = useS((st) => st.flashMsg)
   useEffect(() => {
@@ -2049,7 +2012,9 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               </div>
             </nav>
           )}
-          <div ref={box} onScroll={(e) => { if (quote) setQuote(null); onScrollBox(e) }} onMouseUp={captureQuote} className="absolute inset-0 overflow-y-auto overflow-x-auto" style={glass ? { paddingBottom: composerH + (empty ? 32 : 56) } : { paddingBottom: composerH + (empty ? 32 : 56), WebkitMaskImage: `linear-gradient(to bottom, black calc(100% - ${composerH + 32}px), rgba(0,0,0,0.1) calc(100% - ${composerH}px))`, maskImage: `linear-gradient(to bottom, black calc(100% - ${composerH + 32}px), rgba(0,0,0,0.1) calc(100% - ${composerH}px))` }}>
+          {/* A temporary chat's own floor carries the faint dotted grid; no
+              other chat does, so the two canvases never look alike. */}
+          <div ref={box} onScroll={(e) => { if (quote) setQuote(null); onScrollBox(e) }} onMouseUp={captureQuote} className="absolute inset-0 overflow-y-auto overflow-x-auto" style={{ paddingBottom: composerH + (empty ? 32 : 56) }}>
             {c && c.msgs.length ? (
               <div className="mx-auto flex flex-col" style={{ maxWidth: CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: 'var(--ui-msg-gap)' }}>
                 {windowFrom > 0 && (
@@ -2099,6 +2064,19 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               </div>
             )}
           </div>
+          {/* Without the glass composer, the transcript used to be masked at the
+              bottom. A mask puts the whole scroller behind a mask layer, and
+              every scroll frame re-composites it, so a long chat paid for the
+              fade on each pixel it moved. The same fade is a gradient strip on
+              its own layer: content still dissolves into the canvas just above
+              the composer, and the list stays a plain scroller. */}
+          {!glass && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 z-[5]"
+              style={{ bottom: composerH, height: 32, background: 'linear-gradient(to bottom, transparent, var(--bg))' }}
+            />
+          )}
                     {/* The workspace card sits in the corner of the transcript: it
               overlays nothing the reader needs first, and collapses to a
               single line when it would. While the files panel is open the

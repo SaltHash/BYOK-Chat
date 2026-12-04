@@ -15,9 +15,10 @@ import { useS } from '../store'
 import { persistStorage } from '../persistence'
 import {
   armVault, canonicalSecrets, forgetPassphrase, hasCredentials, hasSecrets, markVaultSealed, openVault,
-  rememberPassphrase, removeVault, resealVault, sealVault, storedHasCredentials, stripStoredSecrets,
-  vaultEnabled, vaultSecretsFrom, vaultUnlocked, type VaultSecrets,
+  rememberPassphrase, rememberVaultOptions, removeVault, resealVault, resealVaultWith, sealVault,
+  storedHasCredentials, stripStoredSecrets, vaultEnabled, vaultSecretsFrom, vaultUnlocked, type VaultSecrets,
 } from './keyVault'
+import type { VaultOptions } from './vaultKdf'
 
 const SEAL_DEBOUNCE_MS = 600
 
@@ -91,35 +92,74 @@ function mergeSecrets(secrets: VaultSecrets): void {
 
 /** Turn the vault on for this device: seal what is in memory, then blank the
  *  copy already on disk. The plaintext stays in the live store, so the app
- *  keeps working until the next reload; that reload starts locked. */
-export async function enableVault(passphrase: string): Promise<void> {
+ *  keeps working until the next reload; that reload starts locked. The options
+ *  are normalized by the vault, so even a caller that skips the UI's clamping
+ *  cannot ask for unbounded work. */
+export async function enableVault(passphrase: string, options: VaultOptions): Promise<void> {
   const secrets = vaultSecretsFrom(useS.getState())
-  await sealVault(secrets, passphrase)
+  await sealVault(secrets, passphrase, options)
   rememberPassphrase(passphrase)
+  rememberVaultOptions(options)
   markVaultSealed(secrets)
   stripStoredSecrets()
   notify()
+  /* Start watching for credential edits now, not at the next boot: a key
+   * entered right after this call would otherwise never be resealed and would
+   * be gone at the next reload. `startVaultRuntime` is idempotent. */
+  startVaultRuntime()
 }
 
 /** Decrypt and restore. Throws on a wrong passphrase, and applies nothing in
  *  that case, so a failed unlock cannot half-fill the settings. If a credential
  *  arrived while locked, it is kept and sealed along with the rest. */
 export async function unlockVault(passphrase: string): Promise<void> {
-  const opened = await openVault(passphrase)
+  const { secrets, options } = await openVault(passphrase)
   rememberPassphrase(passphrase)
-  markVaultSealed(opened)
-  mergeSecrets(opened)
+  // Keep the reader's work factors for every later reseal of this record.
+  rememberVaultOptions(options)
+  markVaultSealed(secrets)
+  mergeSecrets(secrets)
   notify()
   const merged = vaultSecretsFrom(useS.getState())
-  if (canonicalSecrets(merged) !== canonicalSecrets(opened)) {
+  if (canonicalSecrets(merged) !== canonicalSecrets(secrets)) {
     await resealVault(merged)
     markVaultSealed(merged)
   }
 }
 
+/** Change the vault's work factors without locking it, re-encrypting the
+ *  credentials currently in the store. Only while unlocked: a new envelope
+ *  needs the passphrase-derived key, and the plaintext has to be re-read from
+ *  memory. Values are normalized inside the vault, so an absurd number can
+ *  never reach the KDF. */
+export async function changeVaultSecurity(options: VaultOptions): Promise<void> {
+  if (!vaultUnlocked()) throw Error('Unlock the vault before changing its security settings.')
+  /* A credential edit may have a reseal pending or already in flight with the
+   * old options. Cancel the timer, let any running seal land, and block new
+   * ones while this write happens, so the new record cannot be overwritten by
+   * an older seal finishing late. */
+  if (timer) { clearTimeout(timer); timer = null }
+  changing = true
+  try {
+    if (sealTask) await sealTask
+    const secrets = vaultSecretsFrom(useS.getState())
+    await resealVaultWith(secrets, options)
+    markVaultSealed(secrets)
+  } finally {
+    changing = false
+    // An edit made during the change still needs a seal of its own.
+    scheduleSeal()
+  }
+  notify()
+}
+
 /** Drop every credential from memory and from the live store. The sealed
  *  record stays, so the next unlock restores them. */
 export function lockVault(): void {
+  // An edit made in the last moment may still sit inside the reseal debounce;
+  // sealing it has to happen before the passphrase is forgotten, or the edit
+  // is lost at the next reload even though the reader saw it accepted.
+  flushPendingSeal()
   forgetPassphrase()
   const s = useS.getState()
   const keys = { ...s.search.keys }
@@ -179,25 +219,48 @@ function warnLockedCredential(): void {
 /** Reseal credential edits made while unlocked. Best-effort: a failed write
  *  keeps the previous record, which still holds the last successful set. */
 let timer: ReturnType<typeof setTimeout> | null = null
-let sealing = false
+/** The seal in flight, if any. Edits and security changes are serialized
+ *  through it so an older record cannot land after a newer one. */
+let sealTask: Promise<void> | null = null
+/** True while the record is being re-sealed with new options. */
+let changing = false
+function sealNow(): Promise<void> {
+  if (sealTask) return sealTask
+  const task = resealVault(vaultSecretsFrom(useS.getState()))
+    .then(() => undefined)
+    .catch(() => { /* keep the previous record */ })
+    .finally(() => { sealTask = null })
+  sealTask = task
+  return task
+}
+/** Seal an edit that is still inside the debounce window (locking or removing
+ *  the vault forgets what the seal needs). The credentials are read before the
+ *  caller clears the store. */
+function flushPendingSeal(): void {
+  if (timer) { clearTimeout(timer); timer = null }
+  if (!vaultUnlocked()) return
+  void sealNow()
+}
 function scheduleSeal(): void {
-  if (!vaultUnlocked() || sealing) return
+  if (!vaultUnlocked() || sealTask || changing) return
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => {
     timer = null
-    if (!vaultUnlocked() || sealing) return
-    sealing = true
-    void resealVault(vaultSecretsFrom(useS.getState()))
-      .catch(() => { /* keep the previous record */ })
-      .finally(() => { sealing = false })
+    if (!vaultUnlocked() || sealTask || changing) return
+    void sealNow()
   }, SEAL_DEBOUNCE_MS)
 }
 
-/** Start watching credential fields. Safe to call once, after hydration, so the
- *  value observed is the restored one and not an empty early state. */
+/** Start watching credential fields. Idempotent: `main.tsx` calls it after
+ *  hydration (so the value observed is the restored one, not an empty early
+ *  state), and enabling a vault mid-session calls it again once the record
+ *  exists. */
+let watching = false
 export function startVaultRuntime(): void {
   if (!vaultEnabled()) return
   notify()
+  if (watching) return
+  watching = true
   useS.subscribe((s, prev) => {
     if (s.eps === prev.eps && s.search === prev.search && s.gistToken === prev.gistToken &&
       s.mcps === prev.mcps && s.shares === prev.shares && s.codeRun === prev.codeRun) return
