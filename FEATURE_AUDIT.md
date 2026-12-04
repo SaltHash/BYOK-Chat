@@ -196,7 +196,7 @@ Standard defaults requiring approval: Location, Clipboard, Workspace files, Code
 | 8.4 | **Memory deduplication** | Near-duplicate merge on add; manual duplicate scan with merge. | Add bulk merge and a diff preview before keeping the longer memory. |
 | 8.5 | **Memory tool** | Model can store/update/delete; approval is now configurable. | Add a “propose memory” confirmation path instead of silent writes under Full. |
 | 8.6 | **Built-in skills** | Curated instruction sets with enable switches. | Add versioning and “updated since” notices. |
-| 8.7 | **Custom skills** | User-authored skill instructions, a name-derived id, validation (retired and built-in ids refused, instructions stored whole at any length); the skill tool loads them into context, and the model can save one itself with `create_skill`. | Add a test-with-sample-prompt preview and per-skill token estimates. |
+| 8.7 | **Custom skills** | User-authored skill instructions, a name-derived id, validation (built-in ids refused, a name an older build dropped is free again, instructions stored whole at any length); state an earlier build left behind for a dropped name, or without instructions, is cleaned up on load; the skill tool loads them into context, and the model can save one itself with `create_skill`. | Add a test-with-sample-prompt preview and per-skill token estimates. |
 | 8.8 | **Skill discovery** | Skills are enabled in Settings, searchable and installable from public online catalogues (`src/skillCatalog.ts`: Anthropic Agent Skills, Superpowers and OpenAI Skills, chosen in the catalogue card and fetched over CORS only when it is opened), and offered via the tool. | Add automatic skill suggestions based on the prompt, with user confirmation. |
 
 ## 9. Widgets and side panels

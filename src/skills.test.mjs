@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { BUILTIN_SKILLS, RETIRED_SKILL_IDS, DEFAULT_SKILL_STATE, normSkills, resolveSkill, enabledSkills, getSkillInstructions, composeSystemPrompt, validateCustomSkill, slugifySkillId, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME } = await import('./skills.ts')
+const { BUILTIN_SKILLS, DEFAULT_SKILL_STATE, normSkills, resolveSkill, enabledSkills, getSkillInstructions, composeSystemPrompt, validateCustomSkill, slugifySkillId, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME } = await import('./skills.ts')
 const { ARTIFACT_CLASSES } = await import('./artifacts.ts')
+const { uniqueSkillId } = await import('./skillCatalog.ts')
 
 test('prompt writing, creative writing, artifacts and workspaces ship built in', () => {
   const ids = BUILTIN_SKILLS.map((s) => s.id)
@@ -18,10 +19,11 @@ test('prompt writing, creative writing, artifacts and workspaces ship built in',
   assert.ok(DEFAULT_SKILL_STATE.every((s) => !('auto' in s)), 'no auto/always modes')
 })
 
-test('the general-purpose skills are retired, not shipped', () => {
+test('the general-purpose skills are not shipped', () => {
   const ids = BUILTIN_SKILLS.map((s) => s.id)
-  assert.deepEqual([...RETIRED_SKILL_IDS].sort(), ['code-review', 'debugging', 'frontend-design', 'modular-code', 'prompt-architect', 'software-engineering', 'testing'])
-  for (const id of RETIRED_SKILL_IDS) assert.ok(!ids.includes(id), `${id} must not ship as a built-in skill`)
+  for (const id of ['code-review', 'debugging', 'frontend-design', 'modular-code', 'prompt-architect', 'software-engineering', 'testing']) {
+    assert.ok(!ids.includes(id), `${id} must not ship as a built-in skill`)
+  }
 })
 
 test('prompt-writing is the single prompt-authoring skill, and writing stays creative prose', () => {
@@ -70,15 +72,45 @@ test('built-in skills can be deleted and restored', () => {
   assert.equal(restored.find((s) => s.id === 'writing').deleted, undefined)
 })
 
-test('stored state for retired skills is dropped instead of becoming a custom skill', () => {
-  const { skills } = normSkills([
+test('a leftover entry is cleaned up, and a skill saved today is not', () => {
+  // Flags left by skills an older build shipped: no instructions, so nothing
+  // can be loaded from them and they only tie up the name.
+  const leftover = normSkills([
     { id: 'frontend-design', enabled: true },
-    { id: 'prompt-architect', enabled: true, name: 'Prompt architect', description: 'Old skill.', instructions: 'Old text.' },
     { id: 'modular-code', enabled: true },
     { id: 'software-engineering', enabled: true },
-    { id: 'code-review', enabled: true },
-  ])
-  for (const id of RETIRED_SKILL_IDS) assert.ok(!skills.some((s) => s.id === id), `${id} should be dropped`)
+    { id: 'code-review', deleted: true },
+    { id: 'half-written', enabled: true, name: 'Half written', description: 'Use sometimes.', instructions: '   ' },
+  ]).skills
+  for (const id of ['frontend-design', 'modular-code', 'software-engineering', 'code-review', 'half-written']) {
+    assert.ok(!leftover.some((s) => s.id === id), `${id} should be cleaned up`)
+  }
+  // An entry saved before this build under one of those names is a leftover
+  // too, text or not: it is what made the name unusable.
+  assert.ok(!normSkills([
+    { id: 'prompt-architect', enabled: true, name: 'Prompt architect', description: 'Old skill.', instructions: 'Old text.' },
+  ]).skills.some((s) => s.id === 'prompt-architect'))
+  // A skill saved today under a legacy name carries the marker and survives.
+  const saved = validateCustomSkill({ id: 'frontend-design', name: 'Frontend design', description: 'Use for UI work.', instructions: 'Design it.' })
+  assert.equal(normSkills([saved]).skills.find((s) => s.id === 'frontend-design')?.instructions, 'Design it.')
+  // A skill an earlier build saved under any other name keeps its text.
+  const kept = normSkills([
+    { id: 'webapp-testing', enabled: true, name: 'Webapp testing', description: 'Use for browsers.', instructions: 'Drive the page.' },
+  ]).skills
+  assert.equal(kept.find((s) => s.id === 'webapp-testing')?.instructions, 'Drive the page.')
+  // Built-in ids keep their flag entry, which is how they stay on or off.
+  assert.ok(normSkills([{ id: 'writing', enabled: false }]).skills.some((s) => s.id === 'writing'))
+})
+
+test('a cleaned-up name can be used again, by the reader or by an install', () => {
+  const states = normSkills([{ id: 'frontend-design', enabled: true }]).skills
+  assert.ok(!states.some((s) => s.id === 'frontend-design'))
+  // Writing it by hand works, and survives the next reload under that name.
+  const mine = validateCustomSkill({ id: 'frontend-design', name: 'Frontend design', description: 'Use for UI work.', instructions: 'Design it.' })
+  assert.equal(mine.id, 'frontend-design')
+  assert.equal(normSkills([...states, mine]).skills.find((s) => s.id === 'frontend-design')?.instructions, 'Design it.')
+  // And an install lands on the plain id, with no -2 suffix.
+  assert.equal(uniqueSkillId('frontend-design', states.map((s) => s.id)), 'frontend-design')
 })
 
 test('malformed stored skills are skipped with useful warnings', () => {
@@ -194,7 +226,8 @@ test('the workspaces skill sends file-based work to a workspace, not an artifact
 test('custom skill validation rejects bad input with useful errors', () => {
   assert.throws(() => validateCustomSkill({ id: '!!!', instructions: 'x', description: 'd' }), /letters/)
   assert.throws(() => validateCustomSkill({ id: 'writing', instructions: 'x', description: 'd' }), /built-in/)
-  assert.throws(() => validateCustomSkill({ id: 'frontend-design', instructions: 'x', description: 'd' }), /retired/)
+  // A name an older build shipped and dropped is available again.
+  assert.equal(validateCustomSkill({ id: 'frontend-design', instructions: 'x', description: 'd' }).id, 'frontend-design')
   assert.throws(() => validateCustomSkill({ id: 'mine', instructions: '   ', description: 'd' }), /needs instructions/)
   assert.throws(() => validateCustomSkill({ id: 'mine', instructions: 'x', description: '  ' }), /description/)
   const skill = validateCustomSkill({ id: 'API Docs!', name: 'API docs', instructions: 'Follow the docs.', description: 'Use for API docs questions.' })

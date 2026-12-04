@@ -84,13 +84,16 @@ test('reading a document fills the listing and keeps a long body whole', () => {
   assert.equal(long.instructions, body)
 })
 
-test('a free id is picked, skipping taken, retired and built-in names', () => {
+test('a free id is picked, skipping taken and built-in names', () => {
   assert.equal(uniqueSkillId('webapp-testing', []), 'webapp-testing')
   assert.equal(uniqueSkillId('webapp-testing', ['webapp-testing']), 'webapp-testing-2')
   assert.equal(uniqueSkillId('webapp-testing', ['webapp-testing', 'webapp-testing-2']), 'webapp-testing-3')
-  // Retired ids are dropped on load, so reusing one would make it vanish.
-  assert.equal(uniqueSkillId('frontend-design', []), 'frontend-design-2')
-  assert.equal(uniqueSkillId('Debugging', []), 'debugging-2')
+  // A name an older build shipped and dropped is free again, so an install
+  // keeps it instead of arriving as `frontend-design-2`.
+  assert.equal(uniqueSkillId('frontend-design', []), 'frontend-design')
+  assert.equal(uniqueSkillId('Debugging', []), 'debugging')
+  // A skill this build does ship is still skipped: an install cannot replace it.
+  assert.equal(uniqueSkillId('writing', []), 'writing-2')
   assert.equal(uniqueSkillId('!!!', []), 'skill')
 })
 

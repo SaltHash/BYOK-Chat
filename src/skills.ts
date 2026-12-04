@@ -32,11 +32,19 @@ export type SkillDef = {
   builtin?: boolean
 }
 
+/** Marker on skill state written by this build. Entries saved by an earlier
+ *  build carry no marker, which is how `normSkills` tells a leftover from a
+ *  skill the reader adds or installs today under a name an older build shipped. */
+export const SKILL_STATE_VERSION = 2
+
 export type SkillState = {
   id: string
   enabled: boolean
   /** Built-in the user deleted from the catalog; kept so it can be restored. */
   deleted?: boolean
+  /** `SKILL_STATE_VERSION` when this build saved the skill; absent when an
+   *  earlier build wrote it. */
+  v?: number
   name?: string
   description?: string
   instructions?: string
@@ -319,18 +327,19 @@ Never paste a whole file into the reply; the workspace is where the user reads i
   },
 ]
 
-/** Skills this build retired. Stored state for them is dropped instead of being
- *  reinterpreted as a custom skill. The general-purpose ones (software
- *  engineering, debugging, testing, code review) went with the rest of the old
- *  catalog: their guidance is ordinary good practice, and the online catalogues
- *  carry deeper versions of the same craft. Prompt writing, creative writing,
- *  the artifact-design skill and the workspace skill ship built in, where a
- *  bundled instruction set earns its place. */
-export const RETIRED_SKILL_IDS = [
+/** Names an earlier build shipped as built-ins and later dropped, including the
+ *  general-purpose ones (software engineering, debugging, testing, code review),
+ *  whose guidance is ordinary good practice the online catalogues cover more
+ *  deeply. State saved for them without a `v` marker is a leftover and is
+ *  cleaned up by `normSkills`, so the name is free to be written or installed
+ *  again: installing `frontend-design` used to arrive as `frontend-design-2`
+ *  for good, with nothing on screen to explain it. */
+export const LEGACY_SKILL_IDS = [
   'software-engineering', 'debugging', 'testing', 'code-review',
   'frontend-design', 'prompt-architect', 'modular-code',
 ]
 
+/** Every shipped skill is on by default. */
 export const DEFAULT_SKILL_STATE: SkillState[] = BUILTIN_SKILLS.map((s) => ({ id: s.id, enabled: true }))
 
 /** Resolve stored skill states over the built-ins. Malformed entries are skipped and reported. */
@@ -344,17 +353,29 @@ export function normSkills(raw: unknown): { skills: SkillState[]; warnings: stri
       continue
     }
     const id = (entry as SkillState).id.trim()
-    if (RETIRED_SKILL_IDS.includes(id)) continue
+    const e = entry as SkillState
+    // An entry saved by an earlier build has no marker. Keep it when it is a
+    // usable skill under a name this build still uses; everything else is a
+    // leftover — a flag from a skill an older build shipped, or a skill whose
+    // instructions never arrived — and is cleaned up here so its id is free
+    // again. Leftovers used to be dropped silently while still holding their
+    // id, which is why installing `frontend-design` came out as
+    // `frontend-design-2` with nothing on screen to explain it. A skill this
+    // build saves carries the marker, so it survives even under such a name.
+    const builtin = BUILTIN_SKILLS.some((d) => d.id === id)
+    const marked = e.v === SKILL_STATE_VERSION
+    const hasInstructions = typeof e.instructions === 'string' && e.instructions.trim().length > 0
+    if (!builtin && !marked && (!hasInstructions || LEGACY_SKILL_IDS.includes(id))) continue
     if (byId.has(id)) {
       warnings.push(`Skipped a duplicate skill entry for "${id}".`)
       continue
     }
-    const e = entry as SkillState
     // Tolerate legacy fields (auto, triggers) from older versions; they no longer do anything.
     byId.set(id, {
       id,
       enabled: e.enabled !== false,
       ...(e.deleted === true ? { deleted: true } : {}),
+      ...(e.v === SKILL_STATE_VERSION ? { v: SKILL_STATE_VERSION } : {}),
       ...((typeof e.name === 'string' && e.name.trim()) ? { name: e.name.trim().slice(0, 80) } : {}),
       ...((typeof e.description === 'string') ? { description: e.description.slice(0, 500) } : {}),
       ...((typeof e.instructions === 'string') ? { instructions: e.instructions } : {}),
@@ -423,7 +444,6 @@ export function composeSystemPrompt(base: string, skills: ResolvedSkill[]): stri
 export function validateCustomSkill(input: { id?: string; name?: string; description?: string; instructions?: string; source?: string }): SkillState {
   const id = slugifySkillId(input.id || input.name || '')
   if (!id) throw new Error('Give the skill a name using letters, numbers, or hyphens.')
-  if (RETIRED_SKILL_IDS.includes(id)) throw new Error(`"${id}" was a built-in skill this version retired, and stored skills with that id are dropped on load. Use another name.`)
   if (BUILTIN_SKILLS.some((d) => d.id === id)) throw new Error(`"${id}" is a built-in skill. Edit it instead of adding a new one.`)
   // Kept whole, however long: a skill is only loaded when it is chosen, and a
   // cut-off ending is worse than a large one.
@@ -436,6 +456,7 @@ export function validateCustomSkill(input: { id?: string; name?: string; descrip
   return {
     id,
     enabled: true,
+    v: SKILL_STATE_VERSION,
     name,
     description,
     instructions,

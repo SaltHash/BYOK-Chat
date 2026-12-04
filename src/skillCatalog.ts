@@ -22,7 +22,7 @@
  * Only public instructions are fetched, nothing about the user or the project,
  * and only when the reader opens the catalogue.
  */
-import { BUILTIN_SKILLS, RETIRED_SKILL_IDS, slugifySkillId, validateCustomSkill, type SkillState } from './skills'
+import { BUILTIN_SKILLS, slugifySkillId, validateCustomSkill, type SkillState } from './skills'
 
 export type SkillSource = {
   id: string
@@ -267,13 +267,15 @@ export function applyDoc(listing: SkillListing, markdown: string): SkillListing 
   }
 }
 
-/** First free skill id based on `base`. A built-in's id would be refused by
- *  `validateCustomSkill`, and a retired one is dropped by `normSkills`, so both
- *  are treated as taken. */
+/** First free skill id based on `base`. A built-in's id is treated as taken
+ *  because `validateCustomSkill` refuses it. An id an older build shipped and
+ *  later dropped is free again: its leftover state is cleaned up on load, so an
+ *  install of `frontend-design` keeps that name instead of becoming
+ *  `frontend-design-2`. */
 export function uniqueSkillId(base: string, taken: Iterable<string>): string {
   const used = new Set<string>()
   for (const id of taken) used.add(String(id ?? ''))
-  const reserved = (id: string) => used.has(id) || RETIRED_SKILL_IDS.includes(id) || BUILTIN_SKILLS.some((b) => b.id === id)
+  const reserved = (id: string) => used.has(id) || BUILTIN_SKILLS.some((b) => b.id === id)
   const start = slugifySkillId(base) || 'skill'
   if (!reserved(start)) return start
   const stem = start.slice(0, 36).replace(/-+$/, '')
