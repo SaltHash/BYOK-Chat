@@ -84,7 +84,7 @@ export type Attempt = { n: string; m: string; detail?: string; ms?: number; err?
 export type Try = Attempt
 export type Attachment = { name: string; kind: 'img' | 'pdf' | 'txt' | 'media'; size: string; mime?: string; data?: string; text?: string; source?: string; pages?: number; /** Original extracted character count, before the per-file budget. */ chars?: number; /** The text in the prompt is a head/tail excerpt, not the whole file. */ truncated?: boolean; /** Neutral name shown to the model instead of the real file name. */ modelName?: string }
 export type Att = Attachment
-export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; reasoning?: string; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
+export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; reasoning?: string; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; /** System-prompt and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
 export type Msg = Message
 export type Snap = { t: string; by?: string; epName?: string; model?: string; modelLabel?: string; effort?: string; tokens?: number; tokensOut?: number; took?: number; tps?: number; log?: Try[]; err?: boolean; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; workspaceIds?: string[] }
 export type ReplyMetric = 'tps' | 'tokens' | 'time' | 'cost'
@@ -513,6 +513,18 @@ export const BLANK: Record<Kind, () => any> = {
   mcps: () => ({ id: uid(), name: 'New MCP server', transport: 'http' as const, url: '', headers: '', on: true }),
 }
 const ZERO = (): Stats => ({ tin: 0, tout: 0, historyIn: 0, explicitIn: 0, sent: 0, chats: 0, since: Date.now(), cost: 0 })
+
+/** Two small counts frozen on a completed reply. The saved copy drops the
+ *  system prompt and the tool payloads they measured (see storage/lean.ts), so
+ *  the token breakdown would otherwise lose its largest parts on reload. */
+const frozenTokens = (system: string, rounds: { calls?: { arguments?: string; result?: string }[] }[], charsPerToken: number) => {
+  const chars = rounds.reduce((n, r) => n + (r.calls ?? []).reduce((a, c) => a + (c?.arguments?.length ?? 0) + String(c?.result ?? '').length, 0), 0)
+  const cpt = Math.min(10, Math.max(1, Number(charsPerToken) || 4))
+  return {
+    ...(system ? { sysTokens: Math.max(1, Math.ceil(system.length / cpt)) } : {}),
+    ...(chars > 0 ? { toolTokens: Math.max(1, Math.ceil(chars / cpt)) } : {}),
+  }
+}
 /* The permanent usage ledger is read once at store creation. It lives in its
  * own localStorage key rather than the persisted payload (see
  * storage/usageLedger.ts): it is written only when an attempt is added, so a
@@ -2412,7 +2424,7 @@ export const useS = create<S>()(
             txt = txtCandidate.trim()
             if (!txt) throw Error('The model returned no report text.')
             log.push({ n: e.name, m: e.model, detail: `Deep research (${tier.label}) on “${query.slice(0, 80)}”: ${usedSearches} searches, ${usedReads} reads${delegation ? `, ${agentRoundsUsed(agentsNow())} subagent round(s)` : ''}`, ms: Date.now() - t0, tin, tout, contextTin: contextTin || tin, contextTout: contextTout || tout, cacheRead, cacheWrite, cost: usageCost, at: Date.now() })
-            edit(chatId, mid, (m) => ({ ...m, t: txt, tokens: tin + tout, tokensOut: tout, took: Date.now() - t0, effort: researchEffort, toolRounds: compactResearchRounds(liveRounds.length ? liveRounds : x.rounds, researchKeepFullRounds(tier)), toolFinal: txt, sys: system, log, research: m.research ? { ...m.research, status: 'done', finishedAt: Date.now() } : m.research }))
+            edit(chatId, mid, (m) => ({ ...m, t: txt, tokens: tin + tout, tokensOut: tout, took: Date.now() - t0, effort: researchEffort, toolRounds: compactResearchRounds(liveRounds.length ? liveRounds : x.rounds, researchKeepFullRounds(tier)), toolFinal: txt, ...frozenTokens(system, liveRounds.length ? liveRounds : x.rounds, contextBudget(get(), [e]).cpt), sys: system, log, research: m.research ? { ...m.research, status: 'done', finishedAt: Date.now() } : m.research }))
             celebrate(get().prefs.cues === true)
             ok = true
             break
@@ -2968,7 +2980,7 @@ export const useS = create<S>()(
               // the tool result — a newly created workspace only has an id in
               // its result).
               const workspaceIds = extractWorkspaceIds(toolRounds.flatMap((r) => r.calls))
-              edit(id, mid, (m) => ({ ...m, ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut, tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
+              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut, tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
               break
             } catch (x: any) {
               if (r.stopped) break
