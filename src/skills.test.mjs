@@ -4,9 +4,9 @@ import assert from 'node:assert/strict'
 const { BUILTIN_SKILLS, RETIRED_SKILL_IDS, DEFAULT_SKILL_STATE, normSkills, resolveSkill, enabledSkills, getSkillInstructions, composeSystemPrompt, validateCustomSkill, slugifySkillId, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME } = await import('./skills.ts')
 const { ARTIFACT_CLASSES } = await import('./artifacts.ts')
 
-test('prompt writing, creative writing and artifacts ship built in', () => {
+test('prompt writing, creative writing, artifacts and workspaces ship built in', () => {
   const ids = BUILTIN_SKILLS.map((s) => s.id)
-  assert.deepEqual([...ids].sort(), ['artifacts', 'prompt-writing', 'writing'])
+  assert.deepEqual([...ids].sort(), ['artifacts', 'prompt-writing', 'workspaces', 'writing'])
   for (const skill of BUILTIN_SKILLS) {
     assert.ok(skill.name.trim(), `${skill.id} needs a name`)
     assert.ok(skill.description.trim(), `${skill.id} needs a description`)
@@ -41,7 +41,7 @@ test('prompt-writing is the single prompt-authoring skill, and writing stays cre
 test('model decides: catalog lists skills, instructions load by id', () => {
   const states = normSkills(undefined).skills
   const enabled = enabledSkills(states)
-  assert.equal(enabled.length, 3)
+  assert.equal(enabled.length, 4)
   const sys = composeSystemPrompt('Base prompt.', enabled)
   assert.match(sys, /# Available skills/)
   assert.match(sys, new RegExp(SKILL_TOOL_NAME))
@@ -109,6 +109,15 @@ test('prompt composition lists the catalog instead of inlining instructions', ()
   assert.match(composed, /- writing: /)
   assert.match(composed, /- prompt-writing: /)
   assert.match(composed, /- artifacts: /)
+  assert.match(composed, /- workspaces: /)
+})
+
+test('descriptions stay short enough to scan in the catalog', () => {
+  for (const skill of BUILTIN_SKILLS) {
+    assert.ok(skill.description.length <= 300, `${skill.id} description is ${skill.description.length} characters; keep it to a sentence or two`)
+    const sentences = skill.description.split(/(?<=[.!?])\s+/).filter(Boolean)
+    assert.ok(sentences.length <= 3, `${skill.id} description runs to ${sentences.length} sentences`)
+  }
 })
 
 test('the artifacts skill ships on and teaches when and how to use artifacts', () => {
@@ -118,6 +127,10 @@ test('the artifacts skill ships on and teaches when and how to use artifacts', (
   // The description is a third-person trigger, not an offer.
   assert.match(skill.description, /visual aid/i)
   assert.match(skill.description, /even if the user did not ask/i)
+  // The boundary with workspaces is in the description, not only the body, so
+  // the model sees it before it decides to load the skill.
+  assert.match(skill.description, /not for full websites/i)
+  assert.match(skill.description, /workspace/i)
   assert.doesNotMatch(skill.description, /\bI can\b|\byou can\b/i)
   assert.match(skill.instructions, /^# Artifacts\n/)
   // The user's rule, stated as an instruction rather than a preference.
@@ -156,6 +169,26 @@ test('the artifacts skill ships on and teaches when and how to use artifacts', (
   assert.ok(enabledSkills(states).some((s) => s.id === 'artifacts'))
   assert.match(getSkillInstructions('artifacts', states).instructions, /show_artifact/)
   assert.equal(getSkillInstructions('artifacts', [{ id: 'artifacts', enabled: false }]), null)
+})
+
+test('the workspaces skill sends file-based work to a workspace, not an artifact', () => {
+  const skill = BUILTIN_SKILLS.find((s) => s.id === 'workspaces')
+  assert.ok(skill)
+  assert.equal(skill.name, 'Workspaces')
+  assert.match(skill.description, /website/i)
+  assert.match(skill.description, /workspace/i)
+  assert.match(skill.description, /artifact/i)
+  assert.doesNotMatch(skill.description, /\bI can\b|\byou can\b/i)
+  assert.match(skill.instructions, /^# Workspaces\n/)
+  assert.match(skill.instructions, /A full website is never an artifact/)
+  assert.match(skill.instructions, /workspace_upsert/)
+  assert.match(skill.instructions, /createNew/)
+  assert.match(skill.instructions, /one page per file|one file per call/i)
+  // Ships on for a new store and for an existing one that never saw the id.
+  assert.ok(DEFAULT_SKILL_STATE.some((s) => s.id === 'workspaces' && s.enabled))
+  const states = normSkills([{ id: 'writing', enabled: true }]).skills
+  assert.match(getSkillInstructions('workspaces', states).instructions, /workspace_upsert/)
+  assert.equal(getSkillInstructions('workspaces', [{ id: 'workspaces', enabled: false }]), null)
 })
 
 test('custom skill validation rejects bad input with useful errors', () => {

@@ -190,7 +190,7 @@ Return the prompt as a clean, copyable block — not wrapped in commentary. Afte
   {
     id: 'artifacts',
     name: 'Artifacts',
-    description: 'Builds compact, app-styled HTML artifacts for visual answers: comparisons, dashboards, diagrams, timelines, calculators, checklists and mockups, including chart panels inside a larger visual or a chart when the graph tool is off. Use whenever a visual aid would clarify the answer or quickly portray requested information, even if the user did not ask for an artifact.',
+    description: 'Builds app-styled HTML artifacts for visual answers: comparisons, dashboards, diagrams, timelines, calculators and mockups. Use whenever a visual aid would clarify the answer, even if the user did not ask. Not for full websites or file-based projects, which belong in a workspace.',
     instructions: `# Artifacts
 
 An artifact is a small, self-contained HTML view rendered inside the reply by show_artifact. The app owns the styling, so you write semantic HTML and it appears in the user's own theme. The artifact is the app's visual channel, and a good one is the difference between an answer the user reads and one they understand at a glance.
@@ -212,7 +212,7 @@ Also use one when the user asks for a visual, diagram, table, dashboard, timelin
 
 ## When to answer without one
 
-Skip it when the answer is a single fact, a one- or two-line reply, an opinion, a greeting, or prose the user asked for (an email, a story, a paragraph). A plain list of facts can stay a short Markdown list, but a comparison, a choice or a set of numbers still deserves an artifact when it is small. Do not turn code into an artifact: code belongs in a workspace file or a code block. Never make an artifact just to decorate a text answer.
+Skip it when the answer is a single fact, a one- or two-line reply, an opinion, a greeting, or prose the user asked for (an email, a story, a paragraph). A plain list of facts can stay a short Markdown list, but a comparison, a choice or a set of numbers still deserves an artifact when it is small. Do not turn code into an artifact: code belongs in a workspace file or a code block. A website, an app or any project with files of its own is not an artifact — one HTML view in a conversation cannot be a site — so build that in a workspace. Never make an artifact just to decorate a text answer.
 
 ## Artifact or graph?
 
@@ -273,15 +273,59 @@ The app strips your styling and supplies a deliberate palette, type scale, spaci
 Before calling the tool, ask: **would the user understand this faster by looking at it than by reading the next paragraph?** If yes, make the artifact. If it would only decorate the answer, leave it out.`,
     builtin: true,
   },
+  // Workspaces and artifacts are the app's two output channels, and the split
+  // is easy to get wrong: an artifact looks like a web page, so a model that
+  // has only the artifact skill builds a "website" out of one HTML view with
+  // no files behind it. This skill names the boundary and how to build a
+  // project once it is in a workspace.
+  {
+    id: 'workspaces',
+    name: 'Workspaces',
+    description: 'Use for file-based projects like websites, apps, scripts and document sets, written to a Workspace the user can preview, version and download. Not for quick visual answers, which belong in an artifact.',
+    instructions: `# Workspaces
+
+A workspace is a set of real files that sit beside the reply: a file tree, previews, diffs between versions and a download button. It is the app's project channel, where anything the user will keep, run, host or edit as files belongs — and the only place a website should be built.
+
+## Pick the channel before you start
+
+- **Workspace** — a website, web app, script, command-line tool, data set, or a set of documents. Anything with more than one file, and anything the user will download, run, hand to someone else or keep editing.
+- **Artifact** — a quick visual answer drawn inside the reply: a comparison, a dashboard, a diagram, a timeline, a calculator, a mockup. See the Artifacts skill.
+- **Plain text** — a fact, a short explanation, an opinion, prose the user asked for.
+
+A full website is never an artifact. An artifact is one small HTML view inside a conversation: it has no files of its own, no routes, no server and no pages. "Build me a website", "a landing page", "a working app", or anything the user will open as a site is a workspace project, however small it looks.
+
+A workspace is also too heavy for a glance. It creates files, versions and a panel, so opening one to show three numbers buries the answer instead of giving it. If the reply alone answers the question, keep it in the reply. When both could work, ask what the user keeps: what they save or run is a workspace, what they read once stays in the reply.
+
+## Build it as a project
+
+- One file per call: workspace_upsert changes a single file each time. Independent files may be written in the same response.
+- Structure it like the real thing: index.html with styles.css and app.js, src/ for code, README.md for how to run it, a data folder for data. A single-file page is right only when the project really is one page.
+- Write complete files. No placeholders, no "rest unchanged", no excerpts. If a file would be enormous, split it into smaller modules (one file is capped at 200,000 characters).
+- Keep it runnable. The user may download and open it, so relative paths must resolve, imports must point at real files, and the entry point must work without your help.
+- Prefer patch for edits, after reading the lines you are changing. A whole-file rewrite hides the diff and makes review harder.
+
+## Name it, then stay in it
+
+Create the project once with createNew and a workspaceName a person would recognise, then pass workspaceId on every later call so files keep landing in the same place. Give each change a short revisionName ("Add pricing section", "Fix nav overflow"); revisions are how the user steps back through the work.
+
+## Say what the files will and will not do
+
+The app previews HTML, Markdown, SVG and CSV, compares revisions, and downloads the project as a zip. The HTML preview is static and sandboxed: scripts, forms and external stylesheet links are stripped, so a page looks right only if its CSS is inline (a style element), and interactivity does not run there. Build the project properly, then say plainly what the preview does not show instead of letting the user find out.
+
+## Answer beside the files
+
+Never paste a whole file into the reply; the workspace is where the user reads it. Say what you changed, where to look, and any assumption you had to make in a sentence or two — not one line per call. When the request leaves a decision only the user can make (real content, a brand, a domain), choose something reasonable, name the choice, and build the rest.`,
+    builtin: true,
+  },
 ]
 
 /** Skills this build retired. Stored state for them is dropped instead of being
  *  reinterpreted as a custom skill. The general-purpose ones (software
  *  engineering, debugging, testing, code review) went with the rest of the old
  *  catalog: their guidance is ordinary good practice, and the online catalogues
- *  carry deeper versions of the same craft. Prompt writing, creative writing
- *  and the artifact-design skill ship built in, where a bundled instruction
- *  set earns its place. */
+ *  carry deeper versions of the same craft. Prompt writing, creative writing,
+ *  the artifact-design skill and the workspace skill ship built in, where a
+ *  bundled instruction set earns its place. */
 export const RETIRED_SKILL_IDS = [
   'software-engineering', 'debugging', 'testing', 'code-review',
   'frontend-design', 'prompt-architect', 'modular-code',
