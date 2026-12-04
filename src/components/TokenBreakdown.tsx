@@ -9,52 +9,70 @@ const tokensLabel = (n: number) => `${fmtInt(n)} token${Math.round(n) === 1 ? ''
 const repliesLabel = (n: number) => `${fmtInt(n)} repl${Math.round(n) === 1 ? 'y' : 'ies'}`
 const callsLabel = (n: number) => `${fmtInt(n)} call${Math.round(n) === 1 ? '' : 's'}`
 
-/** One group of bars (input or output), each bar sized against the largest
- *  part in its group. The bright stretch of an input bar is the part of that
- *  category the provider reported as cached, drawn over the dim full bar. */
-function PartSection({ title, total, parts, cachedKnown, note }: {
+/** One tall bar for a whole group (input or output): its parts stacked bottom
+ *  to top, the bar sized against the larger group. The cached part of an input
+ *  part is the lighter stretch at the bottom of that part's segment. */
+function BarColumn({ title, total, parts, max, cachedKnown }: {
   title: string
   total: number
   parts: PartBar[]
+  max: number
   cachedKnown: boolean
+}) {
+  const height = total > 0 ? Math.max(total / max * 100, 3) : 0
+  return (
+    <div className="flex h-full w-24 flex-col items-center">
+      <span className="mb-1 text-xs font-medium tabular-nums" title={tokensLabel(total)}>{compactTokens(total)}</span>
+      <div className="flex min-h-0 w-full flex-1 items-end justify-center" aria-hidden="true">
+        <div className="relative flex w-14 flex-col-reverse overflow-hidden rounded-md bg-hov sm:w-20" style={{ height: `${height}%` }}>
+          {parts.filter((p) => p.tokens > 0).map((p) => (
+            <div
+              key={p.id}
+              title={`${p.label}: ${tokensLabel(p.tokens)} (${percentOf(p.tokens, total)})${p.cached > 0 ? `, ${percentOf(p.cached, p.tokens)} cached` : ''}`}
+              className="relative w-full"
+              style={{ height: `${p.tokens / total * 100}%`, background: p.color }}
+            >
+              {p.cached > 0 && (
+                <div className="absolute inset-x-0 bottom-0" style={{ height: `${p.cached / p.tokens * 100}%`, background: 'var(--tx)', opacity: 0.3 }} />
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      <span className="mt-1 text-xs text-mu">{title}{cachedKnown && ' · lighter is cached'}</span>
+    </div>
+  )
+}
+
+/** The parts of one group with their numbers: the bars show the shape, this
+ *  carries the exact tokens, shares and cached share. */
+function Legend({ title, total, parts, note }: {
+  title: string
+  total: number
+  parts: PartBar[]
   note?: string
 }) {
-  const max = Math.max(...parts.map((p) => p.tokens), 1)
   return (
-    <Surface className="space-y-2.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <h4 className="text-sm font-medium">{title}</h4>
-        <span className="text-xs tabular-nums text-mu" title={tokensLabel(total)}>{compactTokens(total)} tokens</span>
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-2 text-xs text-mu">
+        <span className="font-medium text-tx">{title}</span>
+        <span className="tabular-nums" title={tokensLabel(total)}>{compactTokens(total)} tokens</span>
       </div>
-      <div className="space-y-2">
-        {parts.map((p) => {
-          const cached = p.tokens > 0 ? p.cached / p.tokens * 100 : 0
-          return (
-            <div key={p.id} className="space-y-1" title={p.cached > 0 ? `${p.note} ${fmtInt(p.cached)} of these tokens were cached.` : p.note}>
-              <div className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="min-w-0 truncate">{p.label}</span>
-                <span className="shrink-0 tabular-nums text-mu">
-                  <span className="font-medium text-tx">{compactTokens(p.tokens)}</span>
-                  {p.tokens > 0 && ` · ${percentOf(p.tokens, total)}`}
-                  {p.cached > 0 && ` · ${percentOf(p.cached, p.tokens)} cached`}
-                </span>
-              </div>
-              <div className="relative h-2 overflow-hidden rounded-full bg-hov" aria-hidden="true">
-                <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${p.tokens / max * 100}%`, background: p.color }} />
-                {cached > 0 && <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${p.cached / max * 100}%`, background: 'var(--tx)', opacity: 0.3 }} />}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-      {cachedKnown && (
-        <p className="flex items-center gap-1.5 text-[11px] text-mu">
-          <span aria-hidden="true" className="size-1.5 rounded-sm bg-tx" />
-          Bright part: cached input
-        </p>
-      )}
+      {parts.map((p) => (
+        <div key={p.id} className="flex items-baseline justify-between gap-2 text-xs">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span aria-hidden="true" className="size-2 shrink-0 rounded-sm" style={{ background: p.color }} />
+            <span className="truncate">{p.label}</span>
+          </span>
+          <span className="shrink-0 tabular-nums text-mu">
+            <span className="font-medium text-tx">{compactTokens(p.tokens)}</span>
+            {total > 0 && ` · ${percentOf(p.tokens, total)}`}
+            {p.cached > 0 && ` · ${percentOf(p.cached, p.tokens)} cached`}
+          </span>
+        </div>
+      ))}
       {note && <p className="text-[11px] leading-4 text-mu">{note}</p>}
-    </Surface>
+    </div>
   )
 }
 
@@ -80,6 +98,9 @@ export function TokenBreakdownDialog({ chatId, close }: { chatId: string; close:
   const averages = split.averages
   const cost = averages.cost == null ? '—' : `${averages.estimatedCost ? '≈ ' : ''}${money(averages.cost, snap.decimals)}`
   const research = split.researchCalls > 0
+  const inputParts = split.parts.filter((p) => p.kind === 'input')
+  const outputParts = split.parts.filter((p) => p.kind === 'output')
+  const max = Math.max(split.totals.input, split.totals.output, 1)
   return (
     <Dialog title="Token breakdown" icon={Layers} sub={`${title} · tokens and per-reply averages`} close={close} width="xl" scroll>
       {!split.replies ? (
@@ -99,9 +120,26 @@ export function TokenBreakdownDialog({ chatId, close }: { chatId: string; close:
             <StatTile label="Cached input" value={split.cachedKnown ? percentOf(split.totals.cached, split.totals.input) : '—'}
               sub={split.cachedKnown ? tokensLabel(split.totals.cached) : 'none reported'} />
           </div>
-          <PartSection title="Input" total={split.totals.input} parts={split.parts.filter((p) => p.kind === 'input')} cachedKnown={split.cachedKnown} />
-          <PartSection title="Output" total={split.totals.output} parts={split.parts.filter((p) => p.kind === 'output')} cachedKnown={false}
-            note="Hidden output is billed but never shown: reasoning and tool-call arguments." />
+          <Surface className="space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h4 className="text-sm font-medium">All input in one bar, all output in the other</h4>
+              <span className="text-xs text-mu">share of each side</span>
+            </div>
+            <div className="flex h-44 items-stretch justify-center gap-8 sm:h-52">
+              <BarColumn title="Input" total={split.totals.input} parts={inputParts} max={max} cachedKnown={split.cachedKnown} />
+              <BarColumn title="Output" total={split.totals.output} parts={outputParts} max={max} cachedKnown={false} />
+            </div>
+            <div className="grid gap-4 border-t border-bor pt-3 sm:grid-cols-2">
+              <Legend title="Input" total={split.totals.input} parts={inputParts} />
+              <Legend title="Output" total={split.totals.output} parts={outputParts}
+                note="Hidden output is billed but never shown: reasoning and tool-call arguments." />
+            </div>
+            {split.cachedKnown && (
+              <p className="text-[11px] leading-4 text-mu">
+                The lighter stretch inside the input bar is the cached part of each request part.
+              </p>
+            )}
+          </Surface>
           <Surface className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
