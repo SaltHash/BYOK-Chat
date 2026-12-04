@@ -72,17 +72,21 @@ export function ColorPicker({ value, onChange, label, role = 'accent', theme }: 
     onChange(hex)
   }
   /* Move the colour to the pointer: on press, and on every move while the
-   * button is held. A drag that leaves the square stops updating instead of
-   * pinning saturation or brightness to an edge — sliding a few pixels past
-   * the left edge used to drop the saturation to zero and turn the colour
-   * white, and past the top the colour washed out the same way. */
-  const fromArea = (e: { clientX: number; clientY: number }, onlyInside = false) => {
+   * button is held.
+   *
+   * An edge still clamps, so sliding a few pixels past the left side gives the
+   * leftmost colour rather than nothing. Only a pointer that has left the
+   * square altogether stops counting: leaving the window can report a corner
+   * of the viewport, and clamping that reading dropped the colour to white
+   * however far from the square the pointer really was. */
+  const DRAG_SLACK = 16
+  const fromArea = (e: { clientX: number; clientY: number }, clampToEdge = true) => {
     const r = area.current?.getBoundingClientRect()
     if (!r) return
-    const x = (e.clientX - r.left) / r.width
-    const y = (e.clientY - r.top) / r.height
-    if (onlyInside && (x < 0 || x > 1 || y < 0 || y > 1)) return
-    apply(hsvToHex({ h: hue, s: clamp(x, 0, 1), v: clamp(1 - y, 0, 1) }))
+    const x = e.clientX - r.left
+    const y = e.clientY - r.top
+    if (clampToEdge && (x < -DRAG_SLACK || y < -DRAG_SLACK || x > r.width + DRAG_SLACK || y > r.height + DRAG_SLACK)) return
+    apply(hsvToHex({ h: hue, s: clamp(x / r.width, 0, 1), v: clamp(1 - y / r.height, 0, 1) }))
   }
   const fromHue = (e: { clientX: number }) => {
     const r = panel.current?.querySelector<HTMLElement>('[data-hue]')?.getBoundingClientRect()
