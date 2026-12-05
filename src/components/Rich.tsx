@@ -1,4 +1,4 @@
-import { createElement, memo, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createElement, memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -503,9 +503,17 @@ export default memo(function Rich({ t, bare = false, cites, blocks = false, live
       {src}
     </ReactMarkdown>
   )
+  /* The duration the caller handed us is set here as well as on their own
+   * container: a fade span reads `--sd-fade-ms` from its nearest ancestor that
+   * sets it, and 200ms is the stylesheet's fallback. Keeping the prop and the
+   * variable together means a caller that passes `fade` but forgets the style
+   * gets the setting it asked for instead of a silent 200ms. With `blocks`
+   * there is no container of our own — the caller already wraps the pieces and
+   * sets the variable there. */
+  const fadeStyle = fadeOn ? ({ '--sd-fade-ms': `${fade}ms` } as CSSProperties) : undefined
   /* `blocks` renders the elements without the `.md` container: a streamed reply
    * is one document split across two renders (settled blocks and the block
    * still arriving), and both halves have to live in a single `.md` so the
    * spacing between them is the same as in the finished reply. */
-  return blocks ? body : <div className="md leading-7">{body}</div>
+  return blocks ? body : <div className="md leading-7" style={fadeStyle}>{body}</div>
 })
