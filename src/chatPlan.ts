@@ -1,6 +1,6 @@
 import { TOOLS } from './meta'
-import { can } from './engine'
-import { enabledSkills, normSkills, composeSystemPrompt } from './skills'
+import { can, toolsFor } from './engine'
+import { enabledSkills, normSkills, composeSystemPrompt, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME } from './skills'
 import { modelsOf, usable } from './models'
 import { qualityEffects, qualityPrompt, type GlobalPrompt, type Quality, type QualityEffect } from './flair'
 import { applyPromptVars, dateContext } from './promptVars'
@@ -42,6 +42,31 @@ export const applyCommandTemplate = (c: Cmd | undefined, t: string) =>
 
 export const composeFullInput = (b: string, ctx: string[] = [], fx = '') =>
   b + (ctx.length ? '\n\n[tool results]\n' + ctx.join('\n') : '') + fx
+
+/** The fixed per-request overhead that is not user-visible prompt text: the
+ *  skill catalog appended to the system prompt, and the tool definitions sent
+ *  with every call. Shared by the context meter and the token breakdown so
+ *  both show the same request size. Frozen per reply once it has run; this is
+ *  the fallback for replies saved before those counts existed. */
+export function requestOverhead(
+  s: { tools?: Record<string, boolean>; skills?: unknown },
+  opts: { charsPerToken?: number; toolsOn?: boolean; skillsOn?: boolean; provider?: Ep['type'] } = {},
+): { skillTokens: number; toolDefTokens: number; toolCount: number } {
+  const cpt = Math.min(10, Math.max(1, Math.floor(Number(opts.charsPerToken) || 4)))
+  const skills = opts.skillsOn === false ? [] : enabledSkills(normSkills(s.skills).skills)
+  const catalog = composeSystemPrompt('', skills)
+  const enabled: Record<string, boolean> = opts.toolsOn === false ? {} : { ...(s.tools ?? {}) }
+  if (opts.toolsOn !== false && opts.skillsOn !== false) {
+    enabled[SKILL_CREATE_TOOL_NAME] = true
+    if (skills.length) enabled[SKILL_TOOL_NAME] = true
+  }
+  const defs = toolsFor(enabled, opts.provider ?? 'openai')
+  return {
+    skillTokens: catalog ? Math.ceil(catalog.length / cpt) : 0,
+    toolDefTokens: defs.length ? Math.ceil(JSON.stringify(defs).length / cpt) : 0,
+    toolCount: defs.length,
+  }
+}
 
 /** Pure request planner: picks pool/candidates/system prompt/validation error. */
 export function planRequest(s: PlanState, um: Msg, defaultFeatures: Record<FeatureId, boolean>) {

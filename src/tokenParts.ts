@@ -24,7 +24,7 @@
 import type { Attempt, Chat, Ep, Message } from './store'
 import { attemptCost } from './usage'
 
-export type TokenPartId = 'system' | 'history' | 'docs' | 'prompt' | 'toolCalls' | 'reply' | 'reasoning'
+export type TokenPartId = 'system' | 'skills' | 'toolDefs' | 'history' | 'docs' | 'prompt' | 'toolCalls' | 'reply' | 'reasoning'
 export type TokenPartKind = 'input' | 'output'
 
 export type TokenPartDef = {
@@ -38,11 +38,13 @@ export type TokenPartDef = {
 }
 
 export const TOKEN_PARTS: TokenPartDef[] = [
-  { id: 'system', label: 'System prompt', kind: 'input', color: 'var(--ac)', note: 'Global prompt, prompt, qualities, memory and the pinned reply.' },
+  { id: 'system', label: 'System prompt', kind: 'input', color: 'var(--ac)', note: 'Global prompt, prompt, qualities, memory, project files and the pinned reply.' },
+  { id: 'skills', label: 'Skills', kind: 'input', color: 'var(--c3)', note: 'The enabled skill catalog: ids and descriptions. Full instructions are only sent when a skill is used.' },
+  { id: 'toolDefs', label: 'Tool definitions', kind: 'input', color: 'var(--mu)', note: 'Tool names, descriptions and parameter schemas sent with every request.' },
   { id: 'history', label: 'Conversation', kind: 'input', color: 'var(--c2)', note: 'Earlier messages still sent with the request.' },
-  { id: 'docs', label: 'Attached files', kind: 'input', color: 'var(--c3)', note: 'Text extracted from the files attached to these messages.' },
-  { id: 'prompt', label: 'Your message', kind: 'input', color: 'var(--c5)', note: 'The message a reply answered, without its attachments.' },
-  { id: 'toolCalls', label: 'Tool calls', kind: 'input', color: 'var(--c4)', note: 'Tool arguments and results sent back to the model.' },
+  { id: 'docs', label: 'Attached files', kind: 'input', color: 'var(--c5)', note: 'Text extracted from the files attached to these messages.' },
+  { id: 'prompt', label: 'Your message', kind: 'input', color: 'var(--c4)', note: 'The message a reply answered, without its attachments.' },
+  { id: 'toolCalls', label: 'Tool calls', kind: 'input', color: 'var(--c3)', note: 'Tool arguments and results sent back to the model.' },
   { id: 'reply', label: 'Reply', kind: 'output', color: 'var(--ac)', note: 'Answer text shown in the chat.' },
   { id: 'reasoning', label: 'Reasoning', kind: 'output', color: 'var(--c4)', note: 'Hidden output the provider bills: reasoning and tool-call arguments.' },
 ]
@@ -93,10 +95,28 @@ const toolChars = (m: Message): number =>
   (m.toolRounds ?? []).reduce((n, round) =>
     n + (round.calls ?? []).reduce((a, c) => a + (c.arguments?.length ?? 0) + String(c.result ?? '').length, 0), 0)
 
-/** System-prompt tokens: measured from the prompt when this device still has
- *  it, else the count frozen when the reply finished (`sysTokens`). */
-const systemTokens = (m: Message, cpt: number): number =>
-  (m.sys ?? '') !== '' ? est((m.sys as string).length, cpt) : count(m.sysTokens)
+/** The skill catalog is appended to the system prompt, but it is a separate
+ *  fixed cost the reader can act on (turn skills off, trim descriptions), so
+ *  it gets its own part instead of hiding inside the system prompt. */
+const SKILLS_SECTION = '\n\n# Available skills'
+
+/** Split the system prompt into its own text and the skill catalog appended to
+ *  it. A reply whose `sys` was pruned keeps the frozen counts instead. */
+const systemAndSkillsTokens = (
+  m: Message,
+  cpt: number,
+  fallbackSkillTokens: number,
+): { system: number; skills: number } => {
+  const sys = m.sys ?? ''
+  if (sys !== '') {
+    const at = sys.indexOf(SKILLS_SECTION)
+    const skillChars = at < 0 ? 0 : sys.length - at
+    return { system: est(sys.length - skillChars, cpt), skills: est(skillChars, cpt) }
+  }
+  const frozenTotal = count(m.sysTokens)
+  const skills = count(m.skillTokens) || fallbackSkillTokens
+  return { system: Math.max(0, frozenTotal - skills), skills }
+}
 
 /** Tool-round tokens: measured from the payloads when they are still on the
  *  message, else the count frozen when the reply finished (`toolTokens`). */
@@ -175,6 +195,10 @@ export type SplitInput = {
   charsPerToken?: number
   /** Count deep-research helper calls in the averages too. */
   includeResearch?: boolean
+  /** Skill-catalog tokens for replies saved before `skillTokens` was frozen. */
+  skillTokens?: number
+  /** Tool-definition tokens for replies saved before `toolDefTokens` was frozen. */
+  toolDefTokens?: number
 }
 
 const emptyAverages = (replies: number): SplitAverages => ({
@@ -193,7 +217,7 @@ const noSplit = (): TokenSplit => ({
   cachedKnown: false,
 })
 
-export function tokenSplit({ chats, chatId, eps = [], charsPerToken = 4, includeResearch = false }: SplitInput): TokenSplit {
+export function tokenSplit({ chats, chatId, eps = [], charsPerToken = 4, includeResearch = false, skillTokens = 0, toolDefTokens = 0 }: SplitInput): TokenSplit {
   const chat = chatId ? chats.find((c) => c.id === chatId) : undefined
   if (!chat) return noSplit()
   const cpt = Math.min(10, Math.max(1, Math.floor(Number(charsPerToken) || 4)))
@@ -264,7 +288,13 @@ export function tokenSplit({ chats, chatId, eps = [], charsPerToken = 4, include
     const askChars = ask ? textOf(ask).length : 0
     const askDocs = ask ? docsChars([ask]) : 0
     const estimates = zeroParts()
-    estimates.system = systemTokens(m, cpt)
+    const sysSkills = systemAndSkillsTokens(m, cpt, count(skillTokens))
+    estimates.system = sysSkills.system
+    estimates.skills = sysSkills.skills
+    // The tool schemas are sent with the request but are not part of the
+    // system text; counting them here stops the apportionment from inflating
+    // the system prompt to cover them.
+    estimates.toolDefs = count(m.toolDefTokens) || count(toolDefTokens)
     estimates.history = est(Math.max(0, earlierChars - earlierDocs), cpt)
     estimates.docs = est(earlierDocs + askDocs, cpt)
     estimates.prompt = est(Math.max(0, askChars - askDocs), cpt)

@@ -42,7 +42,7 @@ test('a reply splits reported tokens across the parts that spent them', () => {
   assert.equal(s.totals.input, 650)
   assert.deepEqual(
     s.parts.filter((p) => p.kind === 'input').map((p) => p.id),
-    ['system', 'history', 'docs', 'prompt', 'toolCalls'],
+    ['system', 'skills', 'toolDefs', 'history', 'docs', 'prompt', 'toolCalls'],
   )
   // The estimates (281 tokens) scale to the reported 650, and integer rounding
   // stays on the largest part so the bars add up exactly.
@@ -121,6 +121,21 @@ test('a saved reply keeps its frozen system and tool tokens', () => {
   assert.equal(partOf(s, 'system').tokens, 231)
   assert.equal(partOf(s, 'toolCalls').tokens, 231)
   assert.equal(s.totals.input, 650)
+})
+
+test('skills and tool definitions are their own parts, not the system prompt', () => {
+  const withSkills = { ...first, sys: `${SYS}\n\n# Available skills\n- pdf: Read PDFs.` }
+  const s = split([...earlier, ask, withSkills], { toolDefTokens: 80 })
+  assert.ok(partOf(s, 'skills').tokens > 0)
+  assert.equal(partOf(s, 'toolDefs').tokens > 0, true)
+  assert.equal(partOf(s, 'system').tokens + partOf(s, 'skills').tokens + partOf(s, 'toolDefs').tokens > 0, true)
+  assert.equal(s.totals.input, 650)
+  // The frozen split survives a reply whose system text was pruned.
+  const lean = { ...withSkills, sys: undefined, sysTokens: 149, skillTokens: 25, toolDefTokens: 80 }
+  const frozen = split([...earlier, ask, lean])
+  assert.equal(partOf(frozen, 'skills').tokens > 0, true)
+  assert.equal(partOf(frozen, 'system').tokens > 0, true)
+  assert.equal(partOf(frozen, 'toolDefs').tokens > 0, true)
 })
 
 test('deep research tokens and failed attempts are reported', () => {

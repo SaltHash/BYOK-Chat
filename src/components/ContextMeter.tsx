@@ -1,11 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Layers, TrendingUp } from 'lucide-react'
-import { useS, featOn } from '../store'
+import { useS, featOn, type Ep } from '../store'
 import { attemptLogsFromRows, chatAttemptLogs, deriveUsage, lastReplyBy } from '../usage'
 import { estimateHistoryTokens } from '../engine'
 import { compactThreshold, normCompactAt, withCompaction } from '../compaction'
 import { qualityPrompt } from '../flair'
+import { dateContext } from '../promptVars'
+import { requestOverhead } from '../chatPlan'
+import { normToolMode } from '../toolApprovals'
 import { Pop, cx } from './ui'
 import { TokenBreakdownDialog } from './TokenBreakdown'
 
@@ -41,10 +44,21 @@ function ContextBar({ limit, cpt, busy }: { limit: number; cpt: number; busy: bo
   const at = useS((s) => normCompactAt(s.prefs.compactAt))
   const global = useS((s) => s.globalPrompt)
   const prompt = useS((s) => s.prompts.find((p) => p.id === s.pr)?.text ?? '')
+  // The request also carries the skill catalog and the tool definitions; the
+  // old estimate counted neither, so a 8k request could read as 2k here.
+  const toolStates = useS((s) => s.tools)
+  const skillStates = useS((s) => s.skills)
+  const toolsOn = useS((s) => featOn(s, 'tools') && normToolMode(s.toolMode) !== 'off')
+  const skillsOn = useS((s) => featOn(s, 'skills'))
+  const provider = useS((s) => (s.sel?.k === 'ep' ? s.eps.find((e) => e.id === s.sel!.id)?.type : undefined) ?? s.eps.find((e) => e.on)?.type ?? 'openai')
+  const overhead = useMemo(
+    () => requestOverhead({ tools: toolStates, skills: skillStates }, { charsPerToken: cpt, toolsOn, skillsOn, provider: provider as Ep['type'] }),
+    [toolStates, skillStates, cpt, toolsOn, skillsOn, provider],
+  )
   const [working, setWorking] = useState(false)
   const qPrompt = (global?.qualities?.length ?? 0) ? qualityPrompt(global.qualities) : ''
-  const sysLen = [(global?.on ? global.text : ''), qPrompt].filter(Boolean).join('\n\n') + prompt
-  const used = estimateHistoryTokens(withCompaction(msgs ?? [], compact), sysLen, cpt)
+  const sysLen = [dateContext(), (global?.on ? global.text : ''), qPrompt, prompt].filter(Boolean).join('\n\n')
+  const used = estimateHistoryTokens(withCompaction(msgs ?? [], compact), sysLen, cpt) + overhead.skillTokens + overhead.toolDefTokens
   const max = Math.max(1, limit)
   const pct = Math.max(0, Math.min(100, used / max * 100))
   const threshold = compactThreshold(max, at)

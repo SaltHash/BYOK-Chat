@@ -5,7 +5,7 @@ import { DEFAULT_TOOLS, KEYS, WIDGETS } from './meta'
 import { uid } from './uid'
 export { uid }
 import { clampInt } from './clamp'
-import { est, redact, stream, wire, trimHistory, estimateHistoryTokens, estimateTokens, runToolLoop, type ToolCall, type ToolResult, searchWeb, formatSearch, fetchPage, formatPage, can, ocrImage, clearSessionCache, setDynamicTools, DYNAMIC_TOOLS, type ToolSpec, type PageExcerpt } from './engine'
+import { est, redact, stream, wire, trimHistory, estimateHistoryTokens, estimateTokens, runToolLoop, toolsFor, type ToolCall, type ToolResult, searchWeb, formatSearch, fetchPage, formatPage, can, ocrImage, clearSessionCache, setDynamicTools, DYNAMIC_TOOLS, type ToolSpec, type PageExcerpt } from './engine'
 import { DEFAULT_TOOL_APPROVAL, cancelToolApprovals, needsToolApproval, normToolApproval, normToolMode, requestToolApproval, type ToolMode } from './toolApprovals'
 import { answerUserQuestion, cancelUserQuestions, clearOrphanQuestions, normalizeQuestionInput, queueOrphanQuestion, requestUserQuestion, useQuestions } from './questions'
 import { continueNote, normRunJournal, type RunEntry, type RunJournal } from './runJournal'
@@ -85,7 +85,7 @@ export type Attempt = { n: string; m: string; detail?: string; ms?: number; err?
 export type Try = Attempt
 export type Attachment = { name: string; kind: 'img' | 'pdf' | 'txt' | 'media'; size: string; mime?: string; data?: string; text?: string; source?: string; pages?: number; /** Original extracted character count, before the per-file budget. */ chars?: number; /** The text in the prompt is a head/tail excerpt, not the whole file. */ truncated?: boolean; /** Neutral name shown to the model instead of the real file name. */ modelName?: string }
 export type Att = Attachment
-export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; reasoning?: string; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; /** System-prompt and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
+export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; reasoning?: string; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; /** System-prompt, skill-catalog, tool-definition and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; skillTokens?: number; toolDefTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
 export type Msg = Message
 export type Snap = { t: string; by?: string; epName?: string; model?: string; modelLabel?: string; effort?: string; tokens?: number; tokensOut?: number; took?: number; tps?: number; log?: Try[]; err?: boolean; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; workspaceIds?: string[] }
 export type ReplyMetric = 'tps' | 'tokens' | 'time' | 'cost'
@@ -518,11 +518,17 @@ const ZERO = (): Stats => ({ tin: 0, tout: 0, historyIn: 0, explicitIn: 0, sent:
 /** Two small counts frozen on a completed reply. The saved copy drops the
  *  system prompt and the tool payloads they measured (see storage/lean.ts), so
  *  the token breakdown would otherwise lose its largest parts on reload. */
-const frozenTokens = (system: string, rounds: { calls?: { arguments?: string; result?: string }[] }[], charsPerToken: number) => {
+const frozenTokens = (system: string, rounds: { calls?: { arguments?: string; result?: string }[] }[], charsPerToken: number, toolDefChars = 0) => {
   const chars = rounds.reduce((n, r) => n + (r.calls ?? []).reduce((a, c) => a + (c?.arguments?.length ?? 0) + String(c?.result ?? '').length, 0), 0)
   const cpt = Math.min(10, Math.max(1, Number(charsPerToken) || 4))
+  // The skill catalog is appended to the system prompt; freeze its share so
+  // the breakdown can still separate it after the prompt text is pruned.
+  const skillsAt = system.indexOf('\n\n# Available skills')
+  const skillChars = skillsAt < 0 ? 0 : system.length - skillsAt
   return {
     ...(system ? { sysTokens: Math.max(1, Math.ceil(system.length / cpt)) } : {}),
+    ...(skillChars > 0 ? { skillTokens: Math.max(1, Math.ceil(skillChars / cpt)) } : {}),
+    ...(toolDefChars > 0 ? { toolDefTokens: Math.max(1, Math.ceil(toolDefChars / cpt)) } : {}),
     ...(chars > 0 ? { toolTokens: Math.max(1, Math.ceil(chars / cpt)) } : {}),
   }
 }
@@ -2711,15 +2717,10 @@ export const useS = create<S>()(
             // has never seen in this conversation turn.
             const seenWorkspacePaths = new Set<string>()
             let responseTokensIn = 0, responseTokensOut = 0
+            let toolDefChars = 0
             try {
               r.ctl = new AbortController()
-              const x = await runToolLoop(e, system, (rounds) => {
-                const partial = { id: mid, r: 'assistant' as const, t: resume?.text ?? '', toolRounds: rounds }
-                // Every provider request is rebuilt from history, so the note
-                // must accompany each round, not just the resumed one.
-                const note = resume ? [{ id: `${mid}-resume`, r: 'user' as const, t: resume.note ?? continueNote() }] : []
-                return wire(e, [...histFor(), ...note, partial])
-              }, (() => {
+              const enabledTools = (() => {
                 const g = get(), GF = g.features ?? DEFAULT_FEATURES
                 // The composer lock can turn every schema off; keeping the
                 // per-tool switches intact means choosing Full restores them.
@@ -2740,7 +2741,18 @@ export const useS = create<S>()(
                   if ((p.skills ?? []).length) base[SKILL_TOOL_NAME] = true
                 }
                 return base
-              })(), (t) => {
+              })()
+              // The tool schemas ride with every request but are not part of the
+              // system text. Measure them so the token breakdown can show them
+              // as their own cost instead of inflating the system prompt.
+              toolDefChars = JSON.stringify(toolsFor(enabledTools, e.type)).length
+              const x = await runToolLoop(e, system, (rounds) => {
+                const partial = { id: mid, r: 'assistant' as const, t: resume?.text ?? '', toolRounds: rounds }
+                // Every provider request is rebuilt from history, so the note
+                // must accompany each round, not just the resumed one.
+                const note = resume ? [{ id: `${mid}-resume`, r: 'user' as const, t: resume.note ?? continueNote() }] : []
+                return wire(e, [...histFor(), ...note, partial])
+              }, enabledTools, (t) => {
                 txt += t
                 edit(id, mid, (m) => ({ ...m, t: txt }))
                 useLive.getState().pushChunk(mid, t)
@@ -3035,7 +3047,7 @@ export const useS = create<S>()(
               // the tool result — a newly created workspace only has an id in
               // its result).
               const workspaceIds = extractWorkspaceIds(toolRounds.flatMap((r) => r.calls))
-              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut, tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
+              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt, toolDefChars), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut, tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
               break
             } catch (x: any) {
               if (r.stopped) break
