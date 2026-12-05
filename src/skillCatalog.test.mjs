@@ -211,7 +211,9 @@ test('installing a listing whose body was not read fetches it then', async () =>
   assert.equal(listing.id, 'pdf')
   const state = await installListing(listing, [], fetchFn)
   assert.equal(calls.length, 1)
-  assert.equal(state.id, 'pdf')
+  // The app now ships its own PDF skill, so a catalogue install lands beside it
+  // instead of replacing it.
+  assert.equal(state.id, 'pdf-2')
   assert.equal(state.instructions, 'Read every page.')
   assert.equal(state.name, 'PDF')
 })

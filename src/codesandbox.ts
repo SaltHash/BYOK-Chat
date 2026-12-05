@@ -18,7 +18,11 @@
  * Python stays off by default and is opt-in.
  */
 
-import { BLANK_SANDBOX, availableCodeLanguages, normSandbox, runRemoteCode, type SandboxPrefs } from './sandbox'
+import {
+  BLANK_SANDBOX, availableCodeLanguages, checkSandboxFiles, mimeOfFileName, normSandbox,
+  runRemoteCode, safeSandboxName, safeSandboxPath,
+  type SandboxInputFile, type SandboxOutputFile, type SandboxPrefs,
+} from './sandbox'
 import { clampInt } from './clamp'
 
 export type CodeLang = 'javascript' | 'python'
@@ -96,7 +100,15 @@ export type CodeResult = {
   ms: number
   truncated: boolean
   timedOut?: boolean
+  /** Files the snippet created that the app could read back. */
+  files?: SandboxOutputFile[]
+  /** Output files that were asked for but could not be read back. */
+  outputErrors?: string[]
 }
+
+/** Files and outputs a single run carries. Local JavaScript has no filesystem,
+ *  so only the Python sandbox accepts them. */
+export type CodeFileOpts = { files?: SandboxInputFile[]; outputs?: string[] }
 
 export const codeLangLabel = (lang: CodeLang): string => (lang === 'python' ? 'Python' : 'JavaScript')
 
@@ -116,6 +128,8 @@ export function formatCodeResult(lang: CodeLang, r: CodeResult): string {
   if (r.timedOut) parts.push(`stopped after ${r.ms}ms: the code did not finish, which usually means an infinite loop`)
   else if (!r.ok) parts.push(`error: ${r.error || 'the code failed'}`)
   else if (!logs && (r.value == null || !String(r.value).length)) parts.push('(no output)')
+  if (r.files?.length) parts.push(`files returned to the user: ${r.files.map((f) => f.name).join(', ')}`)
+  if (r.outputErrors?.length) parts.push(`could not return: ${r.outputErrors.join('; ')}`)
   if (r.truncated) parts.push(`[output truncated at ${r.logs.length.toLocaleString()} characters]`)
   return parts.join('\n\n')
 }
@@ -231,10 +245,29 @@ const blockNetwork = () => {
   try { self.fetch = () => blocked('Network access') } catch { /* ignore */ }
   try { self.XMLHttpRequest = function () { blocked('Network access') } } catch { /* ignore */ }
 }
+const b64decode = (s) => {
+  const bin = self.atob(String(s || ''))
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+const b64encode = (bytes) => {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
+  return self.btoa(bin)
+}
 self.onmessage = async (event) => {
-  const { id, code } = event.data || {}
+  const { id, code, files, outputs } = event.data || {}
   if (!py) { post({ id, ok: false, logs: '', error: 'The Python runtime is still loading.', truncated }); return }
   try {
+    /* Attachments are written into the working directory before user code
+     * runs, so a snippet can open them by the name the user was shown. */
+    for (const file of (Array.isArray(files) ? files : [])) {
+      const rel = String(file && file.name || 'file.bin')
+      const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+      try { if (dir) py.FS.mkdirTree('/home/pyodide/' + dir) } catch { /* the write below reports it */ }
+      py.FS.writeFile('/home/pyodide/' + rel, b64decode(file.b64))
+    }
     /* Prebuilt wheels come from the Pyodide index (numpy, pandas, scipy, …).
      * This is the only network use after boot, and it ends before user code
      * runs. */
@@ -251,7 +284,11 @@ self.onmessage = async (event) => {
     if (value !== undefined && value !== null) {
       try { result = String(value) } catch { result = '(result could not be printed)' }
     }
-    post({ id, ok: true, logs: out.join(''), value: result, truncated })
+    const made = []
+    for (const path of (Array.isArray(outputs) ? outputs : [])) {
+      try { made.push({ name: String(path), b64: b64encode(py.FS.readFile('/home/pyodide/' + String(path))) }) } catch { /* not created */ }
+    }
+    post({ id, ok: true, logs: out.join(''), value: result, truncated, files: made })
   } catch (err) {
     let detail = err && err.stack ? err.stack : String(err)
     if (!PACKAGES && /ModuleNotFoundError/.test(detail)) {
@@ -305,7 +342,7 @@ function runJavascript(code: string, timeoutMs: number, maxOutput: number): Prom
     worker.onmessage = (e) => {
       const d = e.data || {}
       if (typeof d !== 'object' || !('ok' in d)) return
-      finish({ ok: !!d.ok, logs: clipText(d.logs, maxOutput + 2000), value: d.value == null ? null : clipText(d.value, maxOutput), error: d.error, truncated: !!d.truncated })
+      finish({ ok: !!d.ok, logs: clipText(d.logs, maxOutput + 2000), value: d.value == null ? null : clipText(d.value, maxOutput), error: d.error, truncated: !!d.truncated, ...(Array.isArray(d.files) && d.files.length ? { files: d.files } : {}) })
     }
     worker.onerror = (e) => {
       e.preventDefault?.()
@@ -331,6 +368,8 @@ function runPythonWorker(
   timeoutMs: number,
   maxOutput: number,
   packages: boolean,
+  files: SandboxInputFile[],
+  outputs: string[],
 ): Promise<PyAttempt> {
   return new Promise((resolve) => {
     const started = performance.now()
@@ -364,12 +403,12 @@ function runPythonWorker(
         if (packages) {
           packageTimer = setTimeout(() => finish({ ok: false, logs: '', error: 'Python packages did not finish downloading. Check the Pyodide URL and your network connection.', truncated: false }), 60000)
         } else startExec()
-        worker.postMessage({ id: 1, code })
+        worker.postMessage({ id: 1, code, files, outputs })
         return
       }
       if (d.type === 'packages-ready') { if (packageTimer) clearTimeout(packageTimer); startExec(); return }
       if (typeof d !== 'object' || !('ok' in d)) return
-      finish({ ok: !!d.ok, logs: clipText(d.logs, maxOutput + 2000), value: d.value == null ? null : clipText(d.value, maxOutput), error: d.error, truncated: !!d.truncated })
+      finish({ ok: !!d.ok, logs: clipText(d.logs, maxOutput + 2000), value: d.value == null ? null : clipText(d.value, maxOutput), error: d.error, truncated: !!d.truncated, ...(Array.isArray(d.files) && d.files.length ? { files: d.files } : {}) })
     }
     worker.onerror = (e) => {
       e.preventDefault?.()
@@ -380,10 +419,18 @@ function runPythonWorker(
   })
 }
 
-async function runPython(code: string, timeoutMs: number, maxOutput: number, indexUrl: string, packages: boolean): Promise<CodeResult> {
-  const modern = await runPythonWorker(pyWorkerSource(indexUrl, maxOutput, 'module', packages), 'module', code, timeoutMs, maxOutput, packages)
+async function runPython(
+  code: string,
+  timeoutMs: number,
+  maxOutput: number,
+  indexUrl: string,
+  packages: boolean,
+  files: SandboxInputFile[] = [],
+  outputs: string[] = [],
+): Promise<CodeResult> {
+  const modern = await runPythonWorker(pyWorkerSource(indexUrl, maxOutput, 'module', packages), 'module', code, timeoutMs, maxOutput, packages, files, outputs)
   if (modern.kind === 'done') return modern.result
-  const legacy = await runPythonWorker(pyWorkerSource(indexUrl, maxOutput, 'classic', packages), 'classic', code, timeoutMs, maxOutput, packages)
+  const legacy = await runPythonWorker(pyWorkerSource(indexUrl, maxOutput, 'classic', packages), 'classic', code, timeoutMs, maxOutput, packages, files, outputs)
   if (legacy.kind === 'done') return legacy.result
   const error = (modern.kind === 'failed' && modern.error)
     || (legacy.kind === 'failed' && legacy.error)
@@ -394,25 +441,36 @@ async function runPython(code: string, timeoutMs: number, maxOutput: number, ind
 /** Execute one snippet. Throws only for configuration problems (unsupported
  *  language, oversized code); execution failures come back as a CodeResult so
  *  the model can read stdout plus the error and try a fix. */
-export async function runCode(lang: CodeLang, code: string, prefs: CodeRunPrefs): Promise<CodeResult> {
+export async function runCode(lang: CodeLang, code: string, prefs: CodeRunPrefs, opts: CodeFileOpts = {}): Promise<CodeResult> {
   const p = normCodeRun(prefs)
   if (lang !== 'javascript' && lang !== 'python') throw Error(`Unsupported language: ${String(lang)}. Use javascript or python.`)
   if (lang === 'python' && !p.python) throw Error('Python is disabled. Enable Python in Settings → Tools → Code execution (it downloads the Pyodide runtime).')
   const source = String(code ?? '')
   if (!source.trim()) throw Error('Provide code to run.')
   if (source.length > CODE_MAX_CHARS) throw Error(`Code is too long (${source.length.toLocaleString()} characters). The limit is ${CODE_MAX_CHARS.toLocaleString()}.`)
+  const files = opts.files ?? []
+  const outputs = opts.outputs ?? []
+  if (files.length || outputs.length) {
+    if (lang !== 'python') throw Error('The JavaScript sandbox has no filesystem, so it cannot receive attached files or return generated ones. Use Python, or a remote sandbox.')
+    checkSandboxFiles(files)
+  }
   if (workerUnavailable()) throw Error('Code execution needs a browser with Web Workers and Blob URLs.')
-  return lang === 'python'
-    ? runPython(source, p.timeoutMs, p.maxOutput, pyodideIndexUrl(p.pyodideUrl), p.pyPackages)
-    : runJavascript(source, p.timeoutMs, p.maxOutput)
+  if (lang !== 'python') return runJavascript(source, p.timeoutMs, p.maxOutput)
+  const r = await runPython(source, p.timeoutMs, p.maxOutput, pyodideIndexUrl(p.pyodideUrl), p.pyPackages, files, outputs.map(safeSandboxPath))
+  // The worker knows the paths; the download chip needs a bare name and type.
+  return r.files?.length
+    ? { ...r, files: r.files.map((f) => ({ name: safeSandboxName(f.name), b64: f.b64, mime: mimeOfFileName(f.name) })) }
+    : r
 }
 
 /** Execute one snippet wherever the user pointed `run_code`: the local worker
  *  sandbox, or a BYOK remote runner (E2B, Piston, Judge0, a custom endpoint).
  *  The result shape is identical so the model reads one format. */
-export async function runCodeWithSandbox(lang: CodeLang, code: string, prefs: CodeRunPrefs): Promise<CodeResult> {
+export async function runCodeWithSandbox(lang: CodeLang, code: string, prefs: CodeRunPrefs, opts: CodeFileOpts = {}): Promise<CodeResult> {
   const p = normCodeRun(prefs)
-  if (p.sandbox.provider === 'local') return runCode(lang, code, p)
+  const files = opts.files ?? []
+  const outputs = (opts.outputs ?? []).map(safeSandboxPath)
+  if (p.sandbox.provider === 'local') return runCode(lang, code, p, { files, outputs })
   const languages = availableCodeLanguages(p)
   if (!languages.includes(lang)) {
     throw Error(`That code sandbox is not configured. Add its key or endpoint in Settings → Tools → Code execution, or switch code execution back to this browser.`)
@@ -420,7 +478,7 @@ export async function runCodeWithSandbox(lang: CodeLang, code: string, prefs: Co
   const source = String(code ?? '')
   if (!source.trim()) throw Error('Provide code to run.')
   if (source.length > CODE_MAX_CHARS) throw Error(`Code is too long (${source.length.toLocaleString()} characters). The limit is ${CODE_MAX_CHARS.toLocaleString()}.`)
-  const r = await runRemoteCode(p.sandbox, lang, source, { timeoutMs: Math.max(p.timeoutMs, 15_000) })
+  const r = await runRemoteCode(p.sandbox, lang, source, { timeoutMs: Math.max(p.timeoutMs, 15_000), files, outputs })
   return {
     ok: r.ok,
     logs: r.logs,
@@ -428,5 +486,7 @@ export async function runCodeWithSandbox(lang: CodeLang, code: string, prefs: Co
     ...(r.error ? { error: r.error } : {}),
     ms: r.ms,
     truncated: r.truncated || r.logs.length + String(r.value ?? '').length >= p.maxOutput,
+    ...(r.files?.length ? { files: r.files.map((f) => ({ name: safeSandboxName(f.name), b64: f.b64, mime: f.mime || mimeOfFileName(f.name) })) } : {}),
+    ...(r.outputErrors?.length ? { outputErrors: r.outputErrors } : {}),
   }
 }

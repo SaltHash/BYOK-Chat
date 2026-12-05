@@ -52,6 +52,20 @@ export type SandboxPrefs = {
 
 export type Judge0KeyHeader = 'x-auth-token' | 'x-rapidapi-key'
 
+/** A file the model asked to place in the sandbox: an attachment from the
+ *  conversation, already base64 as it is stored in the chat. */
+export type SandboxInputFile = { name: string; b64: string; mime?: string }
+/** A file the sandbox produced and the app hands back to the user. */
+export type SandboxOutputFile = { name: string; b64: string; mime?: string }
+
+/** A PDF, spreadsheet or scan is often a few megabytes, so the old text-only
+ *  limits would refuse exactly the files this feature exists for. Every cap is
+ *  checked before a request leaves the browser. */
+export const SANDBOX_FILE_MAX_BYTES = 15 * 1024 * 1024
+export const SANDBOX_FILES_MAX_BYTES = 25 * 1024 * 1024
+export const SANDBOX_FILES_MAX_COUNT = 8
+export const SANDBOX_OUTPUT_MAX_BYTES = 25 * 1024 * 1024
+
 export const E2B_DEFAULT_BASE = 'https://api.e2b.app'
 export const E2B_DEFAULT_HOST = 'https://sandbox.e2b.app'
 export const E2B_DEFAULT_TEMPLATE = 'code-interpreter-v1'
@@ -156,6 +170,118 @@ export function availableCodeLanguages(prefs: { python?: boolean; sandbox?: unkn
 
 export const codeLangLabelOf = (lang: SandboxLang): string => (lang === 'python' ? 'Python' : 'JavaScript')
 
+/* ---- files in and out -------------------------------------------------- */
+
+/** A bare file name, safe to join to a working directory. */
+export function safeSandboxName(raw: unknown): string {
+  const base = String(raw ?? '').replace(/\\/g, '/').split('/').filter(Boolean).pop() || 'file'
+  const clean = base.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '').slice(0, 80)
+  return clean || 'file.bin'
+}
+
+/** A relative path inside the working directory. Parent traversal is refused
+ *  rather than silently rewritten, so a file cannot land outside the sandbox. */
+export function safeSandboxPath(raw: unknown): string {
+  const path = String(raw ?? '').trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/{2,}/g, '/')
+  if (!path || path.split('/').some((seg) => seg === '..' || seg === '')) {
+    throw new SandboxError(`Use a relative file path inside the sandbox, like report.pdf; got "${String(raw ?? '')}".`)
+  }
+  return path
+}
+
+const B64_ALPHABET = /^[A-Za-z0-9+/]*={0,2}$/
+
+/** Decode base64 to bytes without Node-only APIs. */
+export function base64ToBytes(b64: string): Uint8Array {
+  const raw = String(b64 ?? '').replace(/\s+/g, '')
+  if (!B64_ALPHABET.test(raw)) throw new SandboxError('That file is not valid base64, so it could not be sent to the sandbox.')
+  if (typeof atob !== 'function') throw new SandboxError('This browser cannot decode files for the sandbox.')
+  const bin = atob(raw)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+/** Encode bytes as base64 in chunks, so a large PDF does not overflow the
+ *  argument list of String.fromCharCode. */
+export function bytesToBase64(bytes: Uint8Array): string {
+  if (typeof btoa !== 'function') throw new SandboxError('This browser cannot read files from the sandbox.')
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(bin)
+}
+
+/** A reasonable content type from the extension, for download links and the
+ *  upload request. */
+export function mimeOfFileName(name: string): string {
+  const ext = String(name ?? '').toLowerCase().split('.').pop() ?? ''
+  switch (ext) {
+    case 'pdf': return 'application/pdf'
+    case 'png': return 'image/png'
+    case 'jpg': case 'jpeg': return 'image/jpeg'
+    case 'gif': return 'image/gif'
+    case 'webp': return 'image/webp'
+    case 'svg': return 'image/svg+xml'
+    case 'csv': return 'text/csv'
+    case 'txt': case 'md': return 'text/plain'
+    case 'json': return 'application/json'
+    case 'xlsx': return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    case 'docx': return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    case 'pptx': return 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    case 'zip': return 'application/zip'
+    default: return 'application/octet-stream'
+  }
+}
+
+/** Bytes of a base64 file, refusing anything over the per-file cap. */
+export function fileBytes(file: { name: string; b64: string }): Uint8Array {
+  if (file.b64.length > Math.ceil(SANDBOX_FILE_MAX_BYTES / 3) * 4 + 4) {
+    throw new SandboxError(`${file.name} is larger than ${Math.round(SANDBOX_FILE_MAX_BYTES / (1024 * 1024))} MB, which is the limit for files sent to the sandbox.`)
+  }
+  return base64ToBytes(file.b64)
+}
+
+/** Refuse a set of input files that would exceed the sandbox limits. */
+export function checkSandboxFiles(files: SandboxInputFile[] = []): void {
+  if (files.length > SANDBOX_FILES_MAX_COUNT) {
+    throw new SandboxError(`Send at most ${SANDBOX_FILES_MAX_COUNT} files to the sandbox in one run.`)
+  }
+  const names = new Set<string>()
+  let total = 0
+  for (const file of files) {
+    const name = safeSandboxName(file.name)
+    if (names.has(name.toLowerCase())) throw new SandboxError(`Two files would both be named ${name} in the sandbox; use different files.`)
+    names.add(name.toLowerCase())
+    total += fileBytes({ name, b64: file.b64 }).length
+  }
+  if (total > SANDBOX_FILES_MAX_BYTES) {
+    throw new SandboxError(`Those files add up to more than ${Math.round(SANDBOX_FILES_MAX_BYTES / (1024 * 1024))} MB, which is the limit for one run.`)
+  }
+}
+
+/** Text that identifies a generated file in a tool result, so the reply can
+ *  render a download link beside it. The bytes live in local blob storage. */
+export const FILE_REF_RE = /\[file:(file-[a-zA-Z0-9_-]{1,80})\]/g
+
+export function fileRefsFrom(text: string): string[] {
+  const out: string[] = []
+  for (const m of String(text ?? '').matchAll(FILE_REF_RE)) {
+    if (!out.includes(m[1])) out.push(m[1])
+  }
+  return out
+}
+
+export function fileRefsFromRounds(rounds?: { calls: { result?: string }[] }[] | null): string[] {
+  const out: string[] = []
+  for (const round of rounds ?? []) for (const call of round.calls ?? []) {
+    for (const id of fileRefsFrom(call?.result ?? '')) if (!out.includes(id)) out.push(id)
+  }
+  return out
+}
+
 /** A system-prompt paragraph that tells the model exactly what it can run,
  *  and what the sandbox cannot do. Empty when `run_code` is not offered. */
 export function codeRunNote(prefs: {
@@ -172,16 +298,27 @@ export function codeRunNote(prefs: {
   }
   const both = langs.length > 1
   const only = both ? `${codeLangLabelOf(langs[0])} and ${codeLangLabelOf(langs[1])}` : codeLangLabelOf(langs[0])
-  const place = sandbox.provider === 'local'
+  const local = sandbox.provider === 'local'
+  const place = local
     ? 'a throwaway Web Worker on the user’s device'
     : `a remote ${sandboxProviderLabel(sandbox.provider)} sandbox`
-  const libraries = sandbox.provider === 'local' && prefs.pyPackages === true && langs.includes('python')
-    ? `No third-party JavaScript libraries are available, and Python gets only the packages Pyodide can fetch on demand. Do not assume any other package is installed.`
-    : 'No third-party libraries are available. Use only the language’s standard library; a package install command cannot run.'
+  const libraries = local
+    ? (prefs.pyPackages === true && langs.includes('python')
+      ? 'No third-party JavaScript libraries are available, and Python gets only the packages Pyodide can fetch on demand. Do not assume any other package is installed.'
+      : 'No third-party libraries are available. Use only the language’s standard library; a package install command cannot run.')
+    // A hosted template ships real packages — the E2B code interpreter template
+    // includes pypdf, pdfplumber, reportlab and friends. Saying otherwise would
+    // make the model refuse work its sandbox can do, and guessing would make it
+    // write code against a package that is not there.
+    : 'The sandbox template may ship Python packages (the E2B code interpreter template usually includes pypdf, pdfplumber and reportlab). Check with an import before relying on one, never run a package install, and if a package is missing say so plainly rather than pretending it worked.'
+  const fileLine = local
+    ? '- Pass files already attached to the conversation with `files` (the names shown in the attachments list), and name files the snippet creates in `outputs` so the user gets them back. Both work in the Python sandbox, which has a working directory; the JavaScript sandbox has no filesystem.'
+    : '- Pass files already attached to the conversation with `files` (the names shown in the attachments list) to place them in the working directory, and name files the snippet creates in `outputs` so the user gets a download link. Read and write them by their bare names, like document-1.pdf.'
   return [
     '## Code execution',
     `- \`run_code\` runs in ${place}. You can run ${only}${both ? ' — pick the language per call' : ' only; do not offer the other one'}.`,
-    `- ${libraries} The sandbox has no access to the user’s files and each run starts fresh, so pass data in the snippet and print everything the answer needs.`,
+    `- ${libraries} The sandbox has no access to the user’s device and each run starts fresh, so print everything the answer needs.`,
+    fileLine,
     '- Results are text: stdout, the final value, and any error. Numbers, dates and transformations are better verified with a snippet than guessed.',
   ].join('\n')
 }
@@ -247,6 +384,45 @@ export function e2bDeleteRequest(p: SandboxPrefs['e2b'], id: string): RemoteRequ
   }
 }
 
+/** envd's filesystem endpoints live on their own port behind the same sandbox
+ *  host, and need the same access tokens a secure sandbox's `/execute` does. */
+const E2B_FILES_PORT = '49983'
+
+function e2bFileHeaders(p: SandboxPrefs['e2b'], sandbox: E2bAccess, extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = {
+    'E2b-Sandbox-Id': sandbox.id,
+    'E2b-Sandbox-Port': E2B_FILES_PORT,
+    ...extra,
+  }
+  if (sandbox.token) headers['X-Access-Token'] = sandbox.token
+  if (sandbox.trafficToken) headers['e2b-traffic-access-token'] = sandbox.trafficToken
+  return headers
+}
+
+/** Write one file into the sandbox before `/execute` runs. */
+export function e2bUploadRequest(p: SandboxPrefs['e2b'], sandbox: E2bAccess, name: string, bytes: Uint8Array): RemoteRequest {
+  return {
+    url: `${p.host}/files?path=${encodeURIComponent(name)}`,
+    init: {
+      method: 'POST',
+      // The documented raw-body upload is application/octet-stream; the file's
+      // extension carries its type into the sandbox.
+      headers: e2bFileHeaders(p, sandbox, { 'content-type': 'application/octet-stream' }),
+      // A plain ArrayBuffer is a valid BodyInit everywhere; a Uint8Array is not
+      // in every TypeScript DOM lib version.
+      body: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+    },
+  }
+}
+
+/** Read one file the snippet created, so it can be handed back to the user. */
+export function e2bDownloadRequest(p: SandboxPrefs['e2b'], sandbox: E2bAccess, path: string): RemoteRequest {
+  return {
+    url: `${p.host}/files?path=${encodeURIComponent(path)}`,
+    init: { method: 'GET', headers: e2bFileHeaders(p, sandbox) },
+  }
+}
+
 /** Piston: `/execute` takes the runtime name and a single file. The timeout is
  *  sent in milliseconds and covers compile plus run. */
 export function pistonRequest(p: SandboxPrefs['piston'], lang: SandboxLang, code: string, timeoutMs: number): RemoteRequest {
@@ -281,11 +457,25 @@ export function judge0Request(p: SandboxPrefs['judge0'], lang: SandboxLang, code
   }
 }
 
-export function customRequest(p: SandboxPrefs['custom'], lang: SandboxLang, code: string, timeoutMs: number): RemoteRequest {
+export function customRequest(
+  p: SandboxPrefs['custom'],
+  lang: SandboxLang,
+  code: string,
+  timeoutMs: number,
+  files: SandboxInputFile[] = [],
+  outputs: string[] = [],
+): RemoteRequest {
   return {
     url: p.base,
-    init: jsonInit({ language: lang, code, timeout_ms: Math.max(1000, Math.round(timeoutMs)) },
-      p.key ? { authorization: `Bearer ${p.key}` } : {}),
+    init: jsonInit({
+      language: lang,
+      code,
+      timeout_ms: Math.max(1000, Math.round(timeoutMs)),
+      // Only sent when present, so an older runner that knows the original
+      // three fields keeps working unchanged.
+      ...(files.length ? { files: files.map((f) => ({ name: safeSandboxName(f.name), content_base64: f.b64, mime: f.mime || mimeOfFileName(f.name) })) } : {}),
+      ...(outputs.length ? { outputs: outputs.map(safeSandboxPath) } : {}),
+    }, p.key ? { authorization: `Bearer ${p.key}` } : {}),
   }
 }
 
@@ -541,6 +731,28 @@ async function callJson(req: RemoteRequest, timeoutMs: number, fetchFn: FetchLik
   return data
 }
 
+/** The filesystem endpoints send and receive raw bytes; reading them as text
+ *  would corrupt every PDF before it was stored. */
+async function callBytes(req: RemoteRequest, timeoutMs: number, fetchFn: FetchLike, what: string): Promise<Uint8Array> {
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), timeoutMs)
+  try {
+    const res = await fetchFn(req.url, { ...req.init, signal: ac.signal })
+    if (!res.ok) {
+      let detail = ''
+      try { detail = (await res.text()).replace(/\s+/g, ' ').slice(0, 300) } catch { /* no body */ }
+      throw new SandboxError(`${what} returned HTTP ${res.status}${detail ? `: ${detail}` : ''}.`)
+    }
+    return new Uint8Array(await res.arrayBuffer())
+  } catch (error: any) {
+    if (error instanceof SandboxError) throw error
+    const reason = error?.name === 'AbortError' ? `timed out after ${Math.round(timeoutMs / 1000)}s` : String(error?.message ?? error)
+    throw new SandboxError(`${what} could not be reached (${reason}). Check the endpoint, the key and the network.`)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export type RemoteCodeResult = {
   ok: boolean
   logs: string
@@ -548,6 +760,10 @@ export type RemoteCodeResult = {
   error?: string
   ms: number
   truncated: boolean
+  /** Files the snippet created that the app could read back. */
+  files?: SandboxOutputFile[]
+  /** Output files the model asked for that could not be read back. */
+  outputErrors?: string[]
 }
 
 /** Run one snippet on the configured remote runner. Configuration problems
@@ -557,19 +773,26 @@ export async function runRemoteCode(
   sandbox: SandboxPrefs,
   lang: SandboxLang,
   code: string,
-  opts: { timeoutMs: number; fetchFn?: FetchLike } = { timeoutMs: 20_000 },
+  opts: { timeoutMs: number; fetchFn?: FetchLike; files?: SandboxInputFile[]; outputs?: string[] } = { timeoutMs: 20_000 },
 ): Promise<RemoteCodeResult> {
   const s = normSandbox(sandbox)
   const fetchFn = opts.fetchFn ?? ((input, init) => providerFetch(input, init))
   const timeoutMs = Math.max(1000, Math.round(opts.timeoutMs || 20_000))
   const started = Date.now()
-  const done = (r: SandboxRun): RemoteCodeResult => ({
+  const files = opts.files ?? []
+  const outputs = (opts.outputs ?? []).map(safeSandboxPath)
+  checkSandboxFiles(files)
+  if ((files.length || outputs.length) && (s.provider === 'piston' || s.provider === 'judge0')) {
+    throw new SandboxError(`${sandboxProviderLabel(s.provider)} runs a single snippet and has no filesystem, so it cannot receive attached files or return generated ones. Use E2B, a custom runner, or the local Python sandbox for that.`)
+  }
+  const done = (r: SandboxRun, extra: Pick<RemoteCodeResult, 'files' | 'outputErrors'> = {}): RemoteCodeResult => ({
     ok: r.ok,
     logs: r.logs,
     value: r.value,
     ...(r.error ? { error: r.error } : {}),
     ms: Date.now() - started,
     truncated: false,
+    ...extra,
   })
 
   if (s.provider === 'local') throw new SandboxError('Local execution is handled by the browser sandbox.')
@@ -583,10 +806,17 @@ export async function runRemoteCode(
     // Secure sandboxes are reached through the shared host, which refuses a
     // request that carries only the envd token.
     const trafficToken = typeof created.trafficAccessToken === 'string' ? created.trafficAccessToken : ''
+    const access = { id, token, trafficToken }
     try {
+      // The files must be in place before the snippet runs, so an upload
+      // failure stops the run with the upload's own message.
+      for (const file of files) {
+        const name = safeSandboxName(file.name)
+        await callBytes(e2bUploadRequest(s.e2b, access, name, fileBytes({ name, b64: file.b64 })), 45_000, fetchFn, 'The E2B sandbox')
+      }
       /* `/execute` streams its output, so it is the one runner whose body is
        * not a single JSON document. */
-      const body = await callRaw(e2bExecuteRequest(s.e2b, { id, token, trafficToken }, lang, code), timeoutMs + 15_000, fetchFn, 'The E2B sandbox')
+      const body = await callRaw(e2bExecuteRequest(s.e2b, access, lang, code), timeoutMs + 15_000, fetchFn, 'The E2B sandbox')
       const run = parseE2bResponse(body.raw)
       if (!run) {
         // Say what actually came back: a proxy page, an empty body and an
@@ -596,7 +826,8 @@ export async function runRemoteCode(
         const sample = body.raw.replace(/\s+/g, ' ').trim().slice(0, 160)
         throw new SandboxError(`The E2B sandbox answered with something this app could not read (HTTP ${body.status}, ${type}, ${body.raw.length} characters)${sample ? `: ${sample}` : '.'}`)
       }
-      return done(run)
+      const extra = outputs.length ? await readE2bOutputs(s.e2b, access, outputs, fetchFn) : {}
+      return done(run, extra)
     } catch (error: any) {
       // The usual cause is an older platform API that did not return the
       // traffic token this build expected; say so instead of leaving the raw
@@ -624,9 +855,57 @@ export async function runRemoteCode(
 
   if (s.provider === 'custom') {
     if (!s.custom.base) throw new SandboxError('Add the endpoint URL for your code runner in Settings → Tools → Code execution.')
-    const data = await callJson(customRequest(s.custom, lang, code, timeoutMs), timeoutMs + 15_000, fetchFn, 'The code runner')
-    return done(parseCustomRun(data))
+    const data = await callJson(customRequest(s.custom, lang, code, timeoutMs, files, outputs), timeoutMs + 15_000, fetchFn, 'The code runner')
+    return done(parseCustomRun(data), parseCustomFiles(data))
   }
 
   throw new SandboxError('That code sandbox is not supported.')
+}
+
+/** Read the files a run asked for from an E2B sandbox, naming every one that
+ *  could not be brought back instead of dropping it silently. */
+async function readE2bOutputs(
+  p: SandboxPrefs['e2b'],
+  access: E2bAccess,
+  outputs: string[],
+  fetchFn: FetchLike,
+): Promise<Pick<RemoteCodeResult, 'files' | 'outputErrors'>> {
+  const files: SandboxOutputFile[] = []
+  const errors: string[] = []
+  let total = 0
+  for (const path of outputs) {
+    try {
+      const bytes = await callBytes(e2bDownloadRequest(p, access, path), 45_000, fetchFn, 'The E2B sandbox')
+      if (bytes.length > SANDBOX_OUTPUT_MAX_BYTES) { errors.push(`${path} is too large to return.`); continue }
+      total += bytes.length
+      if (total > SANDBOX_OUTPUT_MAX_BYTES) { errors.push('The generated files are too large to return together.'); break }
+      files.push({ name: safeSandboxName(path), b64: bytesToBase64(bytes), mime: mimeOfFileName(path) })
+    } catch (error: any) {
+      errors.push(`${path} could not be read back: ${String(error?.message ?? error)}`)
+    }
+  }
+  return { ...(files.length ? { files } : {}), ...(errors.length ? { outputErrors: errors } : {}) }
+}
+
+/** Files a custom runner returned in its JSON answer. Both common field names
+ *  are accepted, and oversized entries are dropped with a reason. */
+export function parseCustomFiles(data: any): Pick<RemoteCodeResult, 'files' | 'outputErrors'> {
+  const rows = Array.isArray(data?.files) ? data.files : []
+  const files: SandboxOutputFile[] = []
+  const errors: string[] = []
+  let total = 0
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue
+    const name = safeSandboxName((row as Record<string, unknown>).name || 'file.bin')
+    const b64 = lineText((row as Record<string, unknown>).content_base64) || lineText((row as Record<string, unknown>).base64) || lineText((row as Record<string, unknown>).b64)
+    if (!b64) { errors.push(`${name} was returned without its content.`); continue }
+    let bytes: Uint8Array
+    try { bytes = base64ToBytes(b64) } catch { errors.push(`${name} was returned with invalid base64.`); continue }
+    if (bytes.length > SANDBOX_OUTPUT_MAX_BYTES) { errors.push(`${name} is too large to return.`); continue }
+    total += bytes.length
+    if (total > SANDBOX_OUTPUT_MAX_BYTES) { errors.push('The generated files are too large to return together.'); break }
+    const mime = lineText((row as Record<string, unknown>).mime) || mimeOfFileName(name)
+    files.push({ name, b64, mime })
+  }
+  return { ...(files.length ? { files } : {}), ...(errors.length ? { outputErrors: errors } : {}) }
 }

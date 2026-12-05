@@ -1,6 +1,6 @@
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen } from 'lucide-react'
+import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye } from 'lucide-react'
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
 import { clampWorkspaceFrac, roundFrac, CHAT_WIDTH } from '../layout'
 import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
@@ -14,7 +14,7 @@ import { toolLabel } from '../toolLabels'
 import { liveTrailParts, summarizeToolCalls, splitToolTrail, type ToolKind, type TrailCall } from '../toolSummary'
 import { formatMsgDateTime, formatMsgTime } from '../time'
 import { exactCost, formatCost, messageCostOf, outputTokensOf } from '../replyMetrics'
-import { Btn, Chip, Input, Pill, cx, ImageLightbox, TextLightbox, ZoomableImage, type Ic } from './ui'
+import { Btn, Chip, Input, Pill, cx, ImageLightbox, PdfLightbox, TextLightbox, ZoomableImage, type Ic } from './ui'
 import { Composer } from './Composer'
 import { ProjectOverview } from './ProjectOverview'
 import { Header } from './Header'
@@ -49,6 +49,7 @@ import { SourcesPanel, scrollToSource } from './Sources'
 import { claimForCitation, collectMessageSources, linkifyCitations, messageForCopy, parsePageExcerpt, parseSearchEvidence, stripCitations, type CiteSource } from '../citations'
 import { findWritingPath, extractWorkspaceIds, type WorkspaceCallLike } from '../workspace'
 import { imageRefsFromRounds, imageSrc, type GeneratedImage } from '../imagegen'
+import { fileRefsFromRounds } from '../sandbox'
 import { blobGet } from '../storage/durable'
 import { normVoice, speak, speechAvailable, voiceOn } from '../voice'
 
@@ -425,6 +426,51 @@ function GeneratedImages({ rounds }: { rounds?: Msg['toolRounds'] }) {
   return <div className="space-y-3">{ids.map((id) => <ImageGroup key={id} id={id} />)}</div>
 }
 
+/* A file a sandboxed run produced (a merged PDF, a filled form). The bytes live
+ * in local blob storage like generated images, so the reply holds only a link
+ * and the chat text never carries megabytes of base64. */
+function FileChip({ id }: { id: string }) {
+  const [file, setFile] = useState<{ name?: string; mime?: string; b64?: string } | null>(null)
+  const [missing, setMissing] = useState(false)
+  const [preview, setPreview] = useState(false)
+  useEffect(() => {
+    let live = true
+    void blobGet(id).then((raw) => {
+      if (!live) return
+      if (!raw) { setMissing(true); return }
+      try {
+        const v = JSON.parse(raw)
+        if (v && typeof v.b64 === 'string') setFile(v)
+        else setMissing(true)
+      } catch { setMissing(true) }
+    }).catch(() => { if (live) setMissing(true) })
+    return () => { live = false }
+  }, [id])
+  if (missing) return <p className="text-xs text-mu">This generated file is no longer in local storage.</p>
+  if (!file) return null
+  const name = file.name || 'file'
+  const isPdf = file.mime === 'application/pdf' || /\.pdf$/i.test(name)
+  return (
+    <span className="inline-flex items-center gap-1">
+      <a
+        href={`data:${file.mime || 'application/octet-stream'};base64,${file.b64}`}
+        download={name}
+        className="inline-flex items-center gap-1.5 rounded-xl border border-bor bg-surf px-3 py-2 text-xs text-tx transition-colors hover:bg-bg"
+      >
+        <Download size={14} />{name}
+      </a>
+      {isPdf && <Btn v="soft" compact icon={Eye} title={`Preview ${name}`} onClick={() => setPreview(true)}>Preview</Btn>}
+      {preview && isPdf && <PdfLightbox data={file.b64!} title={name} close={() => setPreview(false)} />}
+    </span>
+  )
+}
+
+function GeneratedFiles({ rounds }: { rounds?: Msg['toolRounds'] }) {
+  const ids = useMemo(() => fileRefsFromRounds(rounds), [rounds])
+  if (!ids.length) return null
+  return <div className="flex flex-wrap gap-2">{ids.map((id) => <FileChip key={id} id={id} />)}</div>
+}
+
 const duration = (ms?: number) => ms == null ? '' : ` ${fmtDuration(ms, useS.getState().widgetPrefs.timeUnit ?? 'auto')}`
 const STEP_CLIP = 180
 const prettyArgs = (raw: string) => {
@@ -725,13 +771,16 @@ function MorphIcon({ kind, size = 15 }: { kind: ActivityKind; size?: number }) {
 /** Whole-second timer for the whole response. Anchored to the moment the reply
  *  began (`m.at`), so the number keeps climbing across tool rounds and prose
  *  instead of restarting on every step. */
-function useElapsedSince(start: number): string {
+function useElapsedSince(start: number, on = true): string {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
+    // A finished reply does not need a clock; only the one running message
+    // ticks, so history costs no timers.
+    if (!on) return
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [start])
+  }, [start, on])
   return formatElapsed(now - start)
 }
 
@@ -840,24 +889,49 @@ function replyDuration(m: Msg) {
 function SentAtt({ a }: { a: NonNullable<Msg['att']>[number] }) {
   const [open, setOpen] = useState(false)
   const [zoom, setZoom] = useState(false)
+  const [pdfOpen, setPdfOpen] = useState(false)
+  const hasPdf = a.kind === 'pdf' && !!a.data
   const src = a.kind === 'img' && a.data ? `data:${a.mime || 'image/*'};base64,${a.data}` : ''
   const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40'
   if (a.text) return (
     <>
+      <span className="inline-flex max-w-full items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`Preview the text of ${a.name} full screen`}
+          title={`Open ${a.name} full screen${a.pages ? ` · ${a.pages} pages` : ''}`}
+          className={cx('flex max-w-[min(100%,22rem)] items-center gap-2 rounded-lg bg-surf px-2.5 py-1.5 text-left text-xs text-mu transition-colors hover:bg-hov hover:text-tx', focus)}
+        >
+          <FileText size={13} className="shrink-0" aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="block truncate font-medium text-tx">{a.name}</span>
+            <span className="mt-0.5 line-clamp-2 break-words">{a.text}</span>
+          </span>
+        </button>
+        {/* The text is what the model read; this shows the pages themselves. */}
+        {hasPdf && <Btn sm icon={Eye} title={`Preview ${a.name} as pages`} aria-label={`Preview ${a.name} as pages`} onClick={() => setPdfOpen(true)} />}
+      </span>
+      {open && <TextLightbox text={a.text} title={a.name} close={() => setOpen(false)} />}
+      {pdfOpen && hasPdf && <PdfLightbox data={a.data!} title={a.name} close={() => setPdfOpen(false)} />}
+    </>
+  )
+  // A scanned PDF has no text layer but is still a real file: open the pages
+  // rather than showing an inert chip.
+  if (hasPdf) return (
+    <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
-        aria-label={`Preview ${a.name} full screen`}
-        title={`Open ${a.name} full screen${a.pages ? ` · ${a.pages} pages` : ''}`}
+        onClick={() => setPdfOpen(true)}
+        aria-label={`Preview ${a.name} as pages`}
+        title={`Preview ${a.name}${a.pages ? ` · ${a.pages} pages` : ''}`}
         className={cx('flex max-w-[min(100%,22rem)] items-center gap-2 rounded-lg bg-surf px-2.5 py-1.5 text-left text-xs text-mu transition-colors hover:bg-hov hover:text-tx', focus)}
       >
-        <FileText size={13} className="shrink-0" aria-hidden="true" />
-        <span className="min-w-0">
-          <span className="block truncate font-medium text-tx">{a.name}</span>
-          <span className="mt-0.5 line-clamp-2 break-words">{a.text}</span>
-        </span>
+        <Eye size={13} className="shrink-0" aria-hidden="true" />
+        <span className="min-w-0 truncate font-medium text-tx">{a.name}</span>
+        <span className="shrink-0 text-xs text-mu">PDF</span>
       </button>
-      {open && <TextLightbox text={a.text} title={a.name} close={() => setOpen(false)} />}
+      {pdfOpen && <PdfLightbox data={a.data!} title={a.name} close={() => setPdfOpen(false)} />}
     </>
   )
   if (src) return (
@@ -975,6 +1049,27 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
   const togglePayload = (k: string) => setExpanded((v) => ({ ...v, [k]: !v[k] }))
   const live = useLive((s) => s.tools[m.id])
   const liveChunks = useLive((s) => s.chunks[m.id])
+  /* The action indicator used to disappear for the rest of a reply as soon as
+   * any text had streamed. A model that paused to think between tool rounds
+   * therefore looked finished while it was still working, and the only thing
+   * left said "Worked for …" in the past tense. A short quiet window keeps the
+   * indicator out of the way of text that is actively arriving, but brings it
+   * back whenever the reply goes quiet with the run still busy. */
+  const liveChunkCount = liveChunks?.length ?? 0
+  const [quiet, setQuiet] = useState(true)
+  useEffect(() => {
+    // Before the first token the reply is genuinely waiting, so the indicator
+    // stays up. Once text is arriving it steps aside, and comes back only if
+    // the stream goes quiet with the run still busy.
+    if (!last || !busy || liveChunkCount === 0) { setQuiet(true); return }
+    setQuiet(false)
+    const timer = window.setTimeout(() => setQuiet(true), 900)
+    return () => window.clearTimeout(timer)
+  }, [last, busy, liveChunkCount])
+  const runningNow = last && busy
+  // Present-tense while the reply runs, so the attribution line never claims
+  // the work is over before the model has answered.
+  const workingFor = useElapsedSince(m.at ?? Date.now(), runningNow)
   /* A reply can finish before it is ever painted — a fast endpoint, or one
    * whose whole answer arrived within a frame — so the live body above never
    * mounts and its word-by-word fade never runs; the text simply appears. The
@@ -1042,9 +1137,11 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
    * — rather than the name of a control. Replies saved before timings were
    * kept fall back to the number of steps, so the trail is still discoverable. */
   const replySteps = (m.log?.length ?? 0) + (m.toolRounds ?? []).reduce((n, r) => n + r.calls.length, 0)
-  const workedLabel = replyTime > 0
-    ? `Worked for ${duration(replyTime).trim()}`
-    : replySteps > 0 ? `${replySteps} step${replySteps === 1 ? '' : 's'}` : 'Process'
+  const workedLabel = runningNow
+    ? `Working for ${workingFor}`
+    : replyTime > 0
+      ? `Worked for ${duration(replyTime).trim()}`
+      : replySteps > 0 ? `${replySteps} step${replySteps === 1 ? '' : 's'}` : 'Process'
   const displayText = m.toolFinal ?? m.t
   // While the live streamed text is on screen this output is not rendered, so
   // skip the whole-text linkify pass that would otherwise rerun per chunk.
@@ -1201,14 +1298,14 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
             : writingPath
               ? [{ name: 'workspace_upsert', arguments: JSON.stringify({ action: 'patch', path: writingPath }) }]
               : []
-          // It shows while a tool runs (even if text already streamed) or before
-          // the first token, and hides the moment prose arrives so it never sits
-          // beside text the model is actively typing — or under a reply that has
-          // finished. `live` alone is not enough: it can hold a call whose round
-          // already committed (or one that never streamed a name), and that made
-          // a bare "Thinking" sit under the message while the answer typed.
-          const typed = (liveChunks?.length ?? 0) > 0 || !!m.t
-          const active = runningCalls.length > 0 || (last && busy && !typed)
+          // It shows while a tool runs (even if text already streamed), while
+          // the model is quiet with the run still busy (thinking before the
+          // next round), and before the first token. Only text actively
+          // arriving keeps it hidden, so it never sits beside prose the model
+          // is typing. `live` alone is not enough: it can hold a call whose
+          // round already committed, and that made a bare "Thinking" sit under
+          // a finished reply.
+          const active = runningNow && (runningCalls.length > 0 || quiet)
           return (
             <>
               {(m.t || hasTrail || !!(liveChunks && liveChunks.length) || !!(blocks && blocks.length)) && (
@@ -1236,6 +1333,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
         {!m.err && <div className="clear-both" aria-hidden="true" />}
       </div>
       {!m.err && <GeneratedImages rounds={m.toolRounds} />}
+      {!m.err && <GeneratedFiles rounds={m.toolRounds} />}
       {m.capped && !m.err && (
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-er/30 bg-er/10 px-3 py-2 text-xs text-mu">
           <TriangleAlert size={13} className="shrink-0 text-er" />

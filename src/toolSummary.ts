@@ -1,5 +1,7 @@
 /** A saved tool call as the transcript needs it: no rendering, just enough to
  *  describe what happened. */
+import { toolLabel } from './toolLabels'
+
 export type TrailCall = { name: string; arguments?: string; result?: string; error?: boolean }
 
 export type ToolKind = 'search' | 'page' | 'write' | 'delete' | 'read' | 'other'
@@ -74,9 +76,19 @@ export function summarizeToolCalls(calls: TrailCall[], opts: { /** Sites one sea
     const n = sources || searches.length
     clauses.push({ kind: 'search', count: n, text: `searched ${plural(n, 'website')}` })
   }
+  // A search that failed fetched nothing, but it still gets its own line: the
+  // collapsed trail must never fall back to the generic "used a tool".
+  const failedSearches = list.filter((c) => c.name === 'search' && c.error)
+  if (failedSearches.length) {
+    clauses.push({ kind: 'other', count: failedSearches.length, text: failedSearches.length === 1 ? 'a web search failed' : `${failedSearches.length} web searches failed` })
+  }
 
   const pages = list.filter((c) => c.name === 'fetch_page' && !c.error)
   if (pages.length) clauses.push({ kind: 'page', count: pages.length, text: `read ${plural(pages.length, 'page')}` })
+  const failedPages = list.filter((c) => c.name === 'fetch_page' && c.error)
+  if (failedPages.length) {
+    clauses.push({ kind: 'other', count: failedPages.length, text: failedPages.length === 1 ? 'a page read failed' : `${failedPages.length} page reads failed` })
+  }
 
   const writes = pathsOf(list.filter((c) => c.name === 'workspace_upsert'), ['create', 'update', 'patch', 'continue', 'move', 'rename'])
   if (writes.length) clauses.push({ kind: 'write', count: writes.length, text: fileList(writes, 'wrote') })
@@ -90,18 +102,46 @@ export function summarizeToolCalls(calls: TrailCall[], opts: { /** Sites one sea
   const reads = pathsOf(list.filter((c) => c.name === 'workspace_upsert' && (str(argsOf(c.arguments).action) || 'create') === 'read'), ['read'])
   if (reads.length) clauses.push({ kind: 'read', count: reads.length, text: `read ${plural(reads.length, 'workspace file')}` })
 
-  const other = list.filter((c) => !['search', 'fetch_page', 'workspace_upsert'].includes(c.name))
-  if (other.length) {
-    const phrase = other.length === 1 ? singleOther(other[0]) : `used ${plural(other.length, 'tool')}`
-    clauses.push({ kind: 'other', count: other.length, text: phrase })
+  // File calls that changed nothing still happened: a refused edit, a dry-run
+  // preview or a listing gets its own specific line instead of disappearing
+  // into a generic count.
+  const ws = list.filter((c) => c.name === 'workspace_upsert')
+  const wsOk = ws.filter((c) => !c.error)
+  const dry = wsOk.filter((c) => { const a = argsOf(c.arguments); return (str(a.action) || 'create') === 'patch' && a.dryRun === true })
+  if (dry.length) {
+    clauses.push({ kind: 'other', count: dry.length, text: dry.length === 1 ? `previewed a patch to ${baseName(str(argsOf(dry[0].arguments).path)) || 'a file'}` : `previewed ${dry.length} patches` })
   }
+  const listed = wsOk.filter((c) => str(argsOf(c.arguments).action) === 'list')
+  if (listed.length) clauses.push({ kind: 'read', count: listed.length, text: listed.length === 1 ? 'listed the workspace' : `listed the workspace ${listed.length} times` })
+  const grepped = wsOk.filter((c) => str(argsOf(c.arguments).action) === 'search')
+  if (grepped.length) clauses.push({ kind: 'read', count: grepped.length, text: grepped.length === 1 ? 'searched the workspace' : `searched the workspace ${grepped.length} times` })
+  const diffed = wsOk.filter((c) => str(argsOf(c.arguments).action) === 'diff')
+  if (diffed.length) clauses.push({ kind: 'read', count: diffed.length, text: diffed.length === 1 ? 'checked a diff' : `checked ${diffed.length} diffs` })
 
-  if (!clauses.length) clauses.push({ kind: 'other', count: list.length, text: `used ${plural(list.length, 'tool')}` })
+  // Every other tool, one clause each, so two different tools never collapse
+  // into "used 2 tools" and a failure is named rather than swallowed.
+  const pushPhrases = (items: TrailCall[]) => {
+    const seen = new Set<string>()
+    for (const call of items) {
+      const text = phraseOf(call)
+      if (seen.has(text)) continue
+      seen.add(text)
+      clauses.push({ kind: 'other', count: 1, text })
+    }
+  }
+  pushPhrases(ws.filter((c) => c.error))
+  pushPhrases(list.filter((c) => !['search', 'fetch_page', 'workspace_upsert'].includes(c.name)))
+
+  // Nothing should reach this line, but if it ever does the fallback still
+  // names the tool instead of printing a count.
+  if (!clauses.length) clauses.push({ kind: 'other', count: list.length, text: phraseOf(list[0]) })
   const title = clauses.map((c, i) => (i ? c.text : c.text.charAt(0).toUpperCase() + c.text.slice(1))).join(', ')
   return { title, clauses }
 }
 
-function singleOther(call: TrailCall) {
+/** A distinct phrase for one call, whether it worked or not. */
+function phraseOf(call: TrailCall): string {
+  if (call.error) return failedPhrase(call)
   const a = argsOf(call.arguments)
   const path = str(a.path)
   switch (call.name) {
@@ -111,18 +151,57 @@ function singleOther(call: TrailCall) {
     case 'show_artifact': return 'opened an artifact'
     case 'memory': return 'updated memory'
     case 'calc': return 'did a calculation'
-    case 'time':
+    case 'time': return 'checked the time'
     case 'date': return 'checked the date'
     case 'ask': return 'asked a question'
     case 'inline_poll': return 'added a question card'
     case 'prompt_chip': return 'added follow-up options'
     case 'use_skill': return 'loaded a skill'
     case 'create_skill': return 'saved a skill'
-    case 'workspace_list': return 'listed the workspace'
+    case 'count': return 'counted text'
+    case 'json': return 'formatted JSON'
+    case 'base64': return 'encoded Base64'
+    case 'hash': return 'hashed text'
+    case 'uuid': return 'generated a UUID'
+    case 'random': return 'generated a number'
+    case 'location': return 'checked the location'
+    case 'clipboard': return 'read the clipboard'
+    case 'navigate': return 'found an app link'
     default: {
       const label = call.name.startsWith('mcp_') ? call.name.slice(4).replace(/_/g, ' ') : call.name.replace(/_/g, ' ')
       return path ? `used ${label} on ${baseName(path)}` : `used ${label}`
     }
+  }
+}
+
+/** What a failed call was doing, in its own words. The tool's own name is
+ *  unique, so two different failures can never read the same. */
+function failedPhrase(call: TrailCall): string {
+  const a = argsOf(call.arguments)
+  const path = str(a.path)
+  switch (call.name) {
+    case 'search': return 'a web search failed'
+    case 'fetch_page': return 'a page read failed'
+    case 'workspace_upsert': {
+      const action = str(a.action) || 'create'
+      const verb: Record<string, string> = { create: 'create', update: 'update', patch: 'change', continue: 'finish', move: 'move', rename: 'rename', delete: 'delete', read: 'read', list: 'list', search: 'search', diff: 'diff' }
+      const name = verb[action] ?? 'change'
+      return path ? `could not ${name} ${baseName(path)}` : `a workspace ${name} failed`
+    }
+    case 'run_code': return 'a code run failed'
+    case 'generate_image': return 'image generation failed'
+    case 'graph': return 'drawing a chart failed'
+    case 'show_artifact': return 'opening an artifact failed'
+    case 'memory': return 'a memory update failed'
+    case 'calc': return 'a calculation failed'
+    case 'time': return 'checking the time failed'
+    case 'date': return 'checking the date failed'
+    case 'ask': return 'a question could not be asked'
+    case 'inline_poll': return 'adding a question card failed'
+    case 'prompt_chip': return 'adding follow-up options failed'
+    case 'use_skill': return 'loading a skill failed'
+    case 'create_skill': return 'saving a skill failed'
+    default: return `${toolLabel(call.name).toLowerCase()} failed`
   }
 }
 

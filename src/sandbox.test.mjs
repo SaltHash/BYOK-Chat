@@ -5,6 +5,8 @@ const {
   BLANK_SANDBOX, normSandbox, sandboxConfigured, availableCodeLanguages, codeRunNote,
   e2bCreateRequest, e2bExecuteRequest, e2bDeleteRequest, pistonRequest, judge0Request, customRequest,
   parseE2bRun, parseE2bStream, parseE2bResponse, parsePistonRun, parseJudge0Run, parseCustomRun,
+  safeSandboxName, safeSandboxPath, base64ToBytes, bytesToBase64, mimeOfFileName, checkSandboxFiles,
+  parseCustomFiles, e2bUploadRequest, e2bDownloadRequest, fileRefsFrom, fileRefsFromRounds,
 } = await import('./sandbox.ts')
 
 const body = (req) => JSON.parse(String(req.init.body))
@@ -55,6 +57,93 @@ test('the model is told which languages and that libraries are unavailable', () 
   assert.equal(off, '')
   const unconfigured = codeRunNote({ on: true, sandbox: { provider: 'custom' } })
   assert.match(unconfigured, /cannot execute code/)
+})
+
+test('a hosted sandbox is described as having packages and file transfer', () => {
+  const note = codeRunNote({ on: true, sandbox: { provider: 'e2b', e2b: { apiKey: 'k' } } })
+  // A template's packages are possible rather than forbidden, so the PDF skill
+  // is not talked out of using pypdf/reportlab where they exist.
+  assert.match(note, /pypdf/)
+  assert.match(note, /Check with an import/)
+  assert.match(note, /never run a package install/)
+  assert.match(note, /files/)
+  assert.match(note, /outputs/)
+  assert.match(note, /download link/)
+  assert.doesNotMatch(note, /No third-party libraries are available/)
+  // The local sandbox keeps its honest warning and explains the Python-only
+  // filesystem.
+  const local = codeRunNote({ on: true, python: true })
+  assert.match(local, /working directory/)
+  assert.match(local, /JavaScript sandbox has no filesystem/)
+})
+
+test('sandbox file names and paths cannot escape the working directory', () => {
+  assert.equal(safeSandboxName('/tmp/../etc/passwd'), 'passwd')
+  assert.equal(safeSandboxName('Q3 report.pdf'), 'Q3_report.pdf')
+  assert.equal(safeSandboxName(''), 'file')
+  assert.equal(safeSandboxPath('out/report.pdf'), 'out/report.pdf')
+  assert.equal(safeSandboxPath('/report.pdf'), 'report.pdf')
+  assert.throws(() => safeSandboxPath('../secret.pdf'), /relative file path/)
+  assert.throws(() => safeSandboxPath(''), /relative file path/)
+  assert.equal(mimeOfFileName('a.PDF'), 'application/pdf')
+  assert.equal(mimeOfFileName('a.unknown'), 'application/octet-stream')
+})
+
+test('base64 files round-trip and are refused when oversized or duplicated', () => {
+  const bytes = new Uint8Array([0, 1, 2, 250, 255])
+  assert.deepEqual(base64ToBytes(bytesToBase64(bytes)), bytes)
+  assert.throws(() => base64ToBytes('not base64!'), /not valid base64/)
+  assert.throws(() => checkSandboxFiles(Array.from({ length: 9 }, (_, i) => ({ name: `f${i}.pdf`, b64: 'AA==' }))), /at most 8/)
+  assert.throws(() => checkSandboxFiles([{ name: 'a/x.pdf', b64: 'AA==' }, { name: 'b/x.pdf', b64: 'AA==' }]), /both be named x.pdf/)
+  assert.doesNotThrow(() => checkSandboxFiles([{ name: 'a.pdf', b64: 'AA==' }]))
+})
+
+test('E2B files go through envd on its own port with the same tokens', () => {
+  const p = normSandbox({ provider: 'e2b', e2b: { apiKey: 'secret' } })
+  const sandbox = { id: 'sbx_1', token: 'tok', trafficToken: 'traffic' }
+  const up = e2bUploadRequest(p.e2b, sandbox, 'document-1.pdf', new Uint8Array([1, 2, 3]))
+  assert.equal(up.url, 'https://sandbox.e2b.app/files?path=document-1.pdf')
+  assert.equal(up.init.method, 'POST')
+  assert.equal(up.init.headers['E2b-Sandbox-Id'], 'sbx_1')
+  assert.equal(up.init.headers['E2b-Sandbox-Port'], '49983')
+  assert.equal(up.init.headers['X-Access-Token'], 'tok')
+  assert.equal(up.init.headers['e2b-traffic-access-token'], 'traffic')
+  assert.equal(up.init.headers['content-type'], 'application/octet-stream')
+  assert.deepEqual(new Uint8Array(up.init.body), new Uint8Array([1, 2, 3]))
+
+  const down = e2bDownloadRequest(p.e2b, sandbox, 'out/merged.pdf')
+  assert.equal(down.url, 'https://sandbox.e2b.app/files?path=out%2Fmerged.pdf')
+  assert.equal(down.init.method, 'GET')
+  assert.equal(down.init.headers['E2b-Sandbox-Port'], '49983')
+})
+
+test('a custom runner receives files only when they are sent', () => {
+  const s = normSandbox({ provider: 'custom', custom: { base: 'https://runner.test/run' } })
+  assert.equal(body(customRequest(s.custom, 'python', 'print(1)', 2000)).files, undefined)
+  const req = customRequest(s.custom, 'python', 'print(1)', 2000, [{ name: 'a.pdf', b64: 'AA==', mime: 'application/pdf' }], ['out.pdf'])
+  const sent = body(req)
+  assert.deepEqual(sent.files, [{ name: 'a.pdf', content_base64: 'AA==', mime: 'application/pdf' }])
+  assert.deepEqual(sent.outputs, ['out.pdf'])
+})
+
+test('generated files from a custom runner are parsed and bad ones named', () => {
+  const out = parseCustomFiles({ files: [
+    { name: 'merged.pdf', content_base64: bytesToBase64(new Uint8Array([1, 2])) },
+    { name: 'chart.png', base64: bytesToBase64(new Uint8Array([3])) },
+    { name: 'empty.pdf' },
+    { name: 'broken.pdf', content_base64: '!!' },
+  ] })
+  assert.deepEqual(out.files.map((f) => f.name), ['merged.pdf', 'chart.png'])
+  assert.equal(out.files[0].mime, 'application/pdf')
+  assert.deepEqual(out.outputErrors, ['empty.pdf was returned without its content.', 'broken.pdf was returned with invalid base64.'])
+  assert.deepEqual(parseCustomFiles({}), {})
+})
+
+test('a sandbox result names generated files for the reply', () => {
+  assert.deepEqual(fileRefsFrom('made it [file:file-abC_1] and [file:file-abC_1] [file:bad]'), ['file-abC_1'])
+  const rounds = [{ calls: [{ result: '[file:file-1]' }, { result: 'nothing' }] }, { calls: [{ result: '[file:file-2] [file:file-1]' }] }]
+  assert.deepEqual(fileRefsFromRounds(rounds), ['file-1', 'file-2'])
+  assert.deepEqual(fileRefsFromRounds(undefined), [])
 })
 
 test('E2B creates, executes and deletes with the documented shapes', () => {

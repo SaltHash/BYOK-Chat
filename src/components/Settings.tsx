@@ -1744,7 +1744,7 @@ function CodeRunCard() {
               <div className="flex items-center gap-1.5 text-sm font-medium">Sandbox internet access</div>
               <Toggle on={sb.e2b.internet} set={(internet) => setE2b({ internet })} label="Allow the E2B sandbox internet access" />
             </div>
-            <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">Each run creates a sandbox from the template and deletes it afterwards. The template's preinstalled Python packages are available; other providers start from the standard library.</p>
+            <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">Each run creates a sandbox from the template and deletes it afterwards. The template's preinstalled Python packages are available; other providers start from the standard library. Attached files can be copied into the sandbox, and files the code creates are returned as download links.</p>
           </>
         )}
         {provider === 'piston' && (
@@ -1780,7 +1780,7 @@ function CodeRunCard() {
           <>
             <Field label="Runner URL"><Input value={sb.custom.base} set={(base) => setCustom({ base })} placeholder="https://your-runner.example/run" /></Field>
             <Field label="Bearer token (optional)"><Input type="password" autoComplete="off" value={sb.custom.key} set={(key) => setCustom({ key })} placeholder="Sent as Authorization: Bearer …" disabled={locked} /></Field>
-            <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">The endpoint receives <code>{`{ language, code, timeout_ms }`}</code> and should answer with JSON containing <code>stdout</code> (or <code>output</code>), optionally <code>stderr</code>, <code>exit_code</code>, <code>result</code> and <code>error</code>. Modal, Daytona, Riza and a home server all fit.</p>
+            <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">The endpoint receives <code>{`{ language, code, timeout_ms }`}</code> and should answer with JSON containing <code>stdout</code> (or <code>output</code>), optionally <code>stderr</code>, <code>exit_code</code>, <code>result</code> and <code>error</code>. To support attached files, also accept <code>{`{ files: [{ name, content_base64 }], outputs }`}</code> and return created files as <code>{`{ files: [{ name, content_base64 }] }`}</code>. Modal, Daytona, Riza and a home server all fit.</p>
           </>
         )}
         <Anchor id="code-timeout">

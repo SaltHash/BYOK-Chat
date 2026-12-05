@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type CSSProperties, type ImgHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronRight, Search, Star, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { Check, ChevronRight, FileText, Search, Star, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 
 export type Ic = LucideIcon
 export const cx = (...a: unknown[]) => a.filter(Boolean).join(' ')
@@ -503,6 +503,44 @@ export function TextLightbox({ text, title, close }: { text: string; title: stri
     <Dialog title={title} close={close} width="wide" scroll blur={false} opacity={82} panelClassName="max-h-[92vh] overflow-hidden" bodyClassName="min-h-0 flex-1 overflow-auto">
       <pre className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-tx">{text}</pre>
     </Dialog>,
+    document.body,
+  )
+}
+
+/** Full-screen viewer for a PDF the app already holds (an attachment or a file
+ *  a sandboxed run produced). The browser's own PDF viewer renders it in an
+ *  iframe, so the app gains pages, scrolling and zoom without a PDF library in
+ *  the bundle. The base64 is turned into a blob URL, never a data URL, because
+ *  browsers refuse to load a large data: URL in a frame. */
+export function PdfLightbox({ data, title, close }: { data: string; title: string; close: () => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let live = true
+    let made = ''
+    try {
+      const bin = atob(data)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      made = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+      if (live) setUrl(made)
+    } catch { if (live) setFailed(true) }
+    return () => { live = false; if (made) URL.revokeObjectURL(made) }
+  }, [data])
+  return createPortal(
+    <Modal close={close} blur={false} opacity={82} label={`PDF: ${title}`}>
+      <div className="flex h-[90vh] w-full max-w-[min(96vw,1200px)] flex-col overflow-hidden rounded-xl border border-bor bg-bg shadow-2xl">
+        <div className="flex shrink-0 items-center gap-2 border-b border-bor px-3 py-2">
+          <FileText size={14} className="shrink-0 text-ac" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+          {url && <a href={url} download={title} className="rounded-md px-2 py-1 text-xs text-mu transition-colors hover:bg-surf hover:text-tx">Download</a>}
+          <Btn sm icon={X} title="Close preview" onClick={close} />
+        </div>
+        {url
+          ? <iframe title={`PDF: ${title}`} src={url} className="min-h-0 flex-1 border-0 bg-white" />
+          : <p className="p-4 text-sm text-mu">{failed ? 'This PDF could not be opened for preview.' : 'Opening the PDF…'}</p>}
+      </div>
+    </Modal>,
     document.body,
   )
 }

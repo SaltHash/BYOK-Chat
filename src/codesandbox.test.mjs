@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 const {
   BLANK_CODE_RUN, CODE_MAX_CHARS, CODE_OUTPUT_DEFAULT, CODE_OUTPUT_MAX, CODE_OUTPUT_MIN,
   CODE_TIMEOUT_DEFAULT, CODE_TIMEOUT_MAX, CODE_TIMEOUT_MIN, PYODIDE_DEFAULT_URL,
-  codeLangLabel, formatCodeResult, normCodeRun, pyodideIndexUrl, runCode,
+  codeLangLabel, formatCodeResult, normCodeRun, pyodideIndexUrl, runCode, runCodeWithSandbox,
 } = await import('./codesandbox.ts')
 
 test('code execution is off by default and normalizes limits', () => {
@@ -51,6 +51,26 @@ test('code results format stdout, values, errors, and timeouts for the model', (
   assert.match(formatCodeResult('javascript', { ...base, logs: 'abc', truncated: true }), /output truncated/)
   assert.equal(codeLangLabel('python'), 'Python')
   assert.equal(codeLangLabel('javascript'), 'JavaScript')
+})
+
+test('returned files and failed outputs are named in the result text', () => {
+  const base = { ok: true, logs: '', value: null, ms: 1, truncated: false }
+  const text = formatCodeResult('python', { ...base, files: [{ name: 'merged.pdf', b64: 'AA==', mime: 'application/pdf' }] })
+  assert.match(text, /files returned to the user: merged\.pdf/)
+  const partial = formatCodeResult('python', { ...base, outputErrors: ['missing.pdf could not be read back: not found'] })
+  assert.match(partial, /could not return: missing\.pdf/)
+})
+
+test('the JavaScript sandbox refuses files instead of silently dropping them', async () => {
+  const prefs = { ...BLANK_CODE_RUN, on: true }
+  await assert.rejects(
+    () => runCodeWithSandbox('javascript', 'return 1', prefs, { files: [{ name: 'a.pdf', b64: 'AA==' }] }),
+    /JavaScript sandbox has no filesystem/,
+  )
+  await assert.rejects(
+    () => runCodeWithSandbox('javascript', 'return 1', prefs, { outputs: ['report.pdf'] }),
+    /JavaScript sandbox has no filesystem/,
+  )
 })
 
 test('runCode rejects configuration errors before starting a worker', async () => {

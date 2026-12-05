@@ -44,14 +44,15 @@ test('reads and deletes stay distinct from writes', () => {
 test('refused, failed and dry-run file calls never read as writes', () => {
   const refused = { ...write('index.html', 'update'), error: true }
   const read = call('workspace_upsert', { action: 'read', path: 'index.html' })
-  assert.equal(summarizeToolCalls([refused, read]).title, 'Read 1 workspace file')
-  // A failed delete changed nothing either.
-  assert.equal(summarizeToolCalls([{ ...write('old.txt', 'delete'), error: true }]).title, 'Used 1 tool')
+  // The refused change is named as a failure, never as a write.
+  assert.equal(summarizeToolCalls([refused, read]).title, 'Read 1 workspace file, could not update index.html')
+  // A failed delete changed nothing, but the line still says what it tried.
+  assert.equal(summarizeToolCalls([{ ...write('old.txt', 'delete'), error: true }]).title, 'Could not delete old.txt')
   // A dry-run patch shows a diff without saving it.
-  assert.equal(summarizeToolCalls([call('workspace_upsert', { action: 'patch', path: 'index.html', dryRun: true })]).title, 'Used 1 tool')
+  assert.equal(summarizeToolCalls([call('workspace_upsert', { action: 'patch', path: 'index.html', dryRun: true })]).title, 'Previewed a patch to index.html')
   // Failed page reads are not pages that were read.
   const pages = [call('fetch_page', { url: 'https://a.test' }, JSON.stringify({ title: 'A', url: 'https://a.test' })), { ...call('fetch_page', { url: 'https://b.test' }), error: true }]
-  assert.equal(summarizeToolCalls(pages).title, 'Read 1 page')
+  assert.equal(summarizeToolCalls(pages).title, 'Read 1 page, a page read failed')
 })
 
 test('reads count distinct files, and failed searches count nothing', () => {
@@ -61,14 +62,51 @@ test('reads count distinct files, and failed searches count nothing', () => {
   assert.equal(summarizeToolCalls([read('a.txt'), read('b.txt')]).title, 'Read 2 workspace files')
   // A search that errored (rate limit, timeout) fetched no website.
   const failed = { ...call('search', { query: 'x' }), error: true }
-  assert.equal(summarizeToolCalls([failed]).title, 'Used 1 tool')
-  assert.equal(summarizeToolCalls([failed, call('search', { query: 'y' }, sources(2))]).title, 'Searched 2 websites')
+  assert.equal(summarizeToolCalls([failed]).title, 'A web search failed')
+  assert.equal(summarizeToolCalls([failed, call('search', { query: 'y' }, sources(2))]).title, 'Searched 2 websites, a web search failed')
 })
 
 test('other tools read as actions, not tool ids', () => {
   assert.equal(summarizeToolCalls([call('run_code', { language: 'python', code: 'print(1)' })]).title, 'Ran code')
-  assert.equal(summarizeToolCalls([call('run_code', {}), call('generate_image', {})]).title, 'Used 2 tools')
+  assert.equal(summarizeToolCalls([call('run_code', {}), call('generate_image', {})]).title, 'Ran code, generated an image')
   assert.equal(summarizeToolCalls([]).title, 'Tool calls')
+})
+
+test('no tool indicator falls back to a generic count, and every failure is named', () => {
+  // Each of these is a single call of a different tool: the line must name it
+  // rather than say "used 1 tool".
+  const single = [
+    call('calc', { expression: '1+1' }),
+    call('generate_image', { prompt: 'x' }),
+    call('use_skill', { id: 'pdf' }),
+    call('mcp_github_search', { query: 'x' }),
+    call('fetch_page', { url: 'https://a.test' }),
+    call('workspace_upsert', { action: 'list', workspaceId: 'w' }),
+    call('workspace_upsert', { action: 'search', workspaceId: 'w', query: 'x' }),
+    call('workspace_upsert', { action: 'diff', workspaceId: 'w', path: 'a.txt' }),
+  ]
+  for (const c of single) {
+    const { title } = summarizeToolCalls([c])
+    assert.doesNotMatch(title, /used \d+ tool/i, `${c.name} fell back to a count`)
+    assert.ok(title.trim(), `${c.name} produced an empty line`)
+  }
+  // Failures name the tool that failed, and two different tools never share a
+  // line.
+  const failures = [
+    { ...call('run_code', { language: 'python', code: 'x' }), error: true },
+    { ...call('generate_image', { prompt: 'x' }), error: true },
+    { ...call('calc', { expression: '1+' }), error: true },
+    { ...call('fetch_page', { url: 'https://a.test' }), error: true },
+    { ...call('workspace_upsert', { action: 'update', path: 'a.txt' }), error: true },
+    { ...call('mcp_github_search', { query: 'x' }), error: true },
+  ]
+  const lines = failures.map((c) => summarizeToolCalls([c]).title)
+  for (const line of lines) assert.doesNotMatch(line, /used \d+ tool/i)
+  assert.equal(new Set(lines).size, lines.length, 'different failed tools read the same')
+  const mixed = summarizeToolCalls(failures)
+  for (const phrase of ['a code run failed', 'image generation failed', 'a calculation failed', 'a page read failed', 'could not update a.txt', 'mcp · github search failed']) {
+    assert.match(mixed.title.toLowerCase(), new RegExp(phrase))
+  }
 })
 
 test('the reply splits at its tool rounds and merges silent ones', () => {

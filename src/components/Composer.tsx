@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Plus, FileUp, FileText, ArrowUp, Square, ChevronRight, ListMusic, ListPlus, Cpu, ScrollText, Settings, Search, BookOpen, X, TriangleAlert, Wrench, Link as LinkIcon, ScanText, Loader2, Mic, Star, GripVertical, Check, Globe, Pencil, Undo2 } from 'lucide-react'
+import { Plus, FileUp, FileText, ArrowUp, Square, ChevronRight, ListMusic, ListPlus, Cpu, ScrollText, Settings, Search, BookOpen, X, TriangleAlert, Wrench, Link as LinkIcon, ScanText, Loader2, Mic, Star, GripVertical, Check, Globe, Pencil, Undo2, Eye } from 'lucide-react'
 import { useS, usable, modelsOf, modelNameOf, featOn, normDocs, normSearch, fetchOptsOf, helperRef, splitHelperRef, toggleFavRef, type Att, type Ep } from '../store'
 import { DEFAULT_QUALITY_FAVS, normQualities, normQualityFavs, type PromptQuality } from '../flair'
 import { CI } from '../meta'
@@ -8,7 +8,7 @@ import { composerWidth } from '../layout'
 import { can, readAtts, ocrImage, fetchPage, pdfAttAsText } from '../engine'
 import { fitDoc } from '../docs'
 import { isPill, mentionsOf, tokenizeMentions, type Mention, type Seg as MentionSeg } from '../mentions'
-import { Btn, Input, Item, Menu, Pop, Seg, SearchInput, RangeSlider, ImageLightbox, TextLightbox, cx, type Ic } from './ui'
+import { Btn, Input, Item, Menu, Pop, Seg, SearchInput, RangeSlider, ImageLightbox, PdfLightbox, TextLightbox, cx, type Ic } from './ui'
 import { SortableList } from './dnd'
 import { MentionBanner, MentionInfo, QuoteBanner } from './Mention'
 import { ToolAccessButton, ToolApprovalPrompt, QuestionPrompt } from './ToolAccess'
@@ -424,6 +424,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
   const [ocrStatus, setOcrStatus] = useState('')
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null)
   const [textPreview, setTextPreview] = useState<{ title: string; text: string } | null>(null)
+  const [pdfPreview, setPdfPreview] = useState<{ title: string; data: string } | null>(null)
   const [urlOpen, setUrlOpen] = useState(false)
   const [urlVal, setUrlVal] = useState('')
   const [urlBusy, setUrlBusy] = useState(false)
@@ -765,6 +766,9 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
                     {!a.text && a.kind === 'pdf' && a.data && (
                       <Btn sm icon={textBusy === a ? Loader2 : ScanText} className={textBusy === a ? 'animate-spin' : undefined} disabled={textBusy != null} title="Send this PDF as extracted text instead of the native file — useful if the model rejects the file or you want to save tokens" onClick={(e) => { e.stopPropagation(); void sendAsText(a) }} onPointerDown={(e) => e.stopPropagation()} />
                     )}
+                    {a.kind === 'pdf' && a.data && (
+                      <Btn sm icon={Eye} title={`Preview ${a.name} as pages`} aria-label={`Preview ${a.name} as pages`} onClick={(e) => { e.stopPropagation(); setPdfPreview({ title: a.name, data: a.data! }) }} onPointerDown={(e) => e.stopPropagation()} />
+                    )}
                     {a.source === 'paste' && <Btn sm icon={Pencil} title="Edit pasted text in the composer" onClick={(e) => { e.stopPropagation(); editPasted(a) }} onPointerDown={(e) => e.stopPropagation()} />}
                     <Btn sm icon={X} title={`Remove ${a.name}`} onClick={remove} />
                   </div>
@@ -779,6 +783,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             )}
             {zoomed && <ImageLightbox src={zoomed.src} alt={zoomed.alt} close={() => setZoomed(null)} />}
             {textPreview && <TextLightbox text={textPreview.text} title={textPreview.title} close={() => setTextPreview(null)} />}
+            {pdfPreview && <PdfLightbox data={pdfPreview.data} title={pdfPreview.title} close={() => setPdfPreview(null)} />}
           </div>
         )}
         {urlOpen && (

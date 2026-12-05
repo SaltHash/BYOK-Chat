@@ -281,6 +281,208 @@ The app strips your styling and supplies a deliberate palette, type scale, spaci
 Before calling the tool, ask: **would the user understand this faster by looking at it than by reading the next paragraph?** If yes, make the artifact. If it would only decorate the answer, leave it out.`,
     builtin: true,
   },
+  // Ships on by default. Anthropic publishes its PDF skill under Apache-2.0,
+  // so its guide can be carried here with attribution. The original tells the
+  // model to run helper scripts from the skill folder; this app has no skill
+  // folder, so those steps are given as inline Python and the sandbox section
+  // explains how a PDF gets in and how a generated one comes back out.
+  {
+    id: 'pdf',
+    name: 'PDF',
+    description: 'Use for any PDF work: read or extract text and tables, merge, split, rotate, watermark, create or fill PDFs, encrypt, extract images, and OCR scans. Use whenever a .pdf is mentioned.',
+    instructions: `# PDF processing
+
+Adapted from Anthropic's PDF skill (github.com/anthropics/skills, Apache-2.0). Changes for this app: the helper scripts are given as inline Python, and the sandbox section below explains how files move in and out.
+
+## Use this skill for any PDF work
+
+Reading or extracting text and tables, merging, splitting, rotating, watermarking, creating PDFs, filling forms, encrypting or decrypting, extracting images, and OCR on scans. If the user mentions a .pdf file or asks you to produce one, use this skill.
+
+## What is already in the conversation
+
+The attachments index says how each PDF arrived. A PDF with a text layer may already be included as text, and a model that accepts documents may receive the file itself. For a question that only needs the words, answer from what is already there; do not run code just to read text you already have. Use the sandbox when the answer depends on pages, tables, images, form fields, encryption, or on producing a new file.
+
+## Working in this sandbox
+
+- Call run_code with language "python". Python is the only runtime with a filesystem.
+- Pass the PDF's attachment name in files, exactly as the attachments list shows it (for example document-1.pdf). It is copied into the working directory, so open it by that bare name: PdfReader("document-1.pdf"). Up to eight files per run.
+- List every file you create in outputs, as a relative path (merged.pdf, filled.pdf). It is read back after the run and shown to the user as a download link. If you do not list it, the user never receives it, because the sandbox is deleted after the run.
+- A hosted sandbox template may ship pypdf, pdfplumber, reportlab and pypdfium2; the E2B code interpreter template does. Check with an import before relying on a library you are unsure about. Never run a package install. If a library is missing, say so and use what is available instead of pretending it worked.
+- The browser's local Python sandbox has the standard library only (plus any packages the user enabled). A PDF library is usually unavailable there, so offer to extract the text instead, or ask for a remote sandbox.
+- There is no network access inside the sandbox, so download nothing and call no service. OCR tools need system binaries that a sandbox often lacks; if they are missing, say so plainly.
+
+## pypdf - basic operations
+
+~~~python
+from pypdf import PdfReader, PdfWriter
+
+reader = PdfReader("document-1.pdf")
+print(f"Pages: {len(reader.pages)}")
+text = ""
+for page in reader.pages:
+    text += page.extract_text() or ""
+~~~
+
+Merge:
+
+~~~python
+writer = PdfWriter()
+for name in ["document-1.pdf", "document-2.pdf"]:
+    for page in PdfReader(name).pages:
+        writer.add_page(page)
+with open("merged.pdf", "wb") as out:
+    writer.write(out)
+~~~
+
+Split one page per file:
+
+~~~python
+reader = PdfReader("document-1.pdf")
+for i, page in enumerate(reader.pages):
+    writer = PdfWriter()
+    writer.add_page(page)
+    with open(f"page_{i + 1}.pdf", "wb") as out:
+        writer.write(out)
+~~~
+
+Metadata, rotation, cropping:
+
+~~~python
+meta = PdfReader("document-1.pdf").metadata
+print(meta.title, meta.author, meta.subject, meta.creator)
+
+reader = PdfReader("document-1.pdf")
+writer = PdfWriter()
+page = reader.pages[0]
+page.rotate(90)
+page.mediabox.left, page.mediabox.bottom = 50, 50
+page.mediabox.right, page.mediabox.top = 550, 750
+writer.add_page(page)
+with open("rotated.pdf", "wb") as out:
+    writer.write(out)
+~~~
+
+## pdfplumber - text and tables
+
+~~~python
+import pdfplumber
+
+with pdfplumber.open("document-1.pdf") as pdf:
+    for i, page in enumerate(pdf.pages):
+        print(page.extract_text())
+        for table in page.extract_tables():
+            print(f"Table on page {i + 1}:", table)
+~~~
+
+For complex tables, tune the extraction instead of guessing:
+
+~~~python
+settings = {
+    "vertical_strategy": "lines",
+    "horizontal_strategy": "lines",
+    "snap_tolerance": 3,
+    "intersection_tolerance": 15,
+}
+tables = page.extract_tables(settings)
+~~~
+
+Print the result; the model sees stdout and cannot open files afterwards.
+
+## reportlab - creating PDFs
+
+~~~python
+from reportlab.lib.pagesizes import letter
+from reportlab.pdfgen import canvas
+
+c = canvas.Canvas("report.pdf", pagesize=letter)
+width, height = letter
+c.drawString(100, height - 100, "Hello World!")
+c.line(100, height - 140, 400, height - 140)
+c.save()
+~~~
+
+Multi-page with flowing text and tables:
+
+~~~python
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
+
+doc = SimpleDocTemplate("report.pdf", pagesize=letter)
+styles = getSampleStyleSheet()
+story = [Paragraph("Report title", styles["Title"]), Spacer(1, 12)]
+story.append(Paragraph("Body text. " * 20, styles["Normal"]))
+story.append(PageBreak())
+data = [["Product", "Q1", "Q2"], ["Widgets", "120", "135"]]
+table = Table(data)
+table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 1, colors.black)]))
+story.append(table)
+doc.build(story)
+~~~
+
+Never put Unicode subscripts or superscripts in a ReportLab PDF: the built-in fonts lack the glyphs and draw black boxes. Use the markup instead: Paragraph("H<sub>2</sub>O", style) and Paragraph("x<super>2</super>", style).
+
+## Watermark, images and encryption
+
+~~~python
+# Watermark every page
+stamp = PdfReader("watermark.pdf").pages[0]
+reader = PdfReader("document-1.pdf")
+writer = PdfWriter()
+for page in reader.pages:
+    page.merge_page(stamp)
+    writer.add_page(page)
+with open("watermarked.pdf", "wb") as out:
+    writer.write(out)
+
+# Password-protect
+writer = PdfWriter()
+for page in PdfReader("document-1.pdf").pages:
+    writer.add_page(page)
+writer.encrypt("userpassword", "ownerpassword")
+with open("encrypted.pdf", "wb") as out:
+    writer.write(out)
+~~~
+
+Embedded images: pypdf can list them (page.images), and pypdfium2 or pdf2image can render pages to PNG when those packages exist. Command-line tools such as pdfimages, pdftotext and qpdf are usually absent in a hosted sandbox; check before relying on them, and prefer the Python libraries.
+
+## Forms
+
+First decide whether the PDF has real form fields:
+
+~~~python
+from pypdf import PdfReader
+fields = PdfReader("document-1.pdf").get_fields()
+print(fields)
+~~~
+
+If fields exist, fill them by field name. Values must match the field type: text fields take a string, checkboxes take the checked value from the field dictionary (often /Yes), choice fields take one of their options, and radio groups take an option value.
+
+~~~python
+from pypdf import PdfReader, PdfWriter
+
+reader = PdfReader("document-1.pdf")
+writer = PdfWriter()
+writer.append(reader)
+writer.update_page_form_field_values(writer.pages[0], {"last_name": "Smith", "citizen": "/Yes"})
+with open("filled.pdf", "wb") as out:
+    writer.write(out)
+~~~
+
+If update_page_form_field_values finds no annotations, set the same dictionary on every page in a loop, and set /NeedAppearances to True in the AcroForm so a viewer draws the values. If the PDF has no form fields at all, the form is a printed layout: place text with reportlab on an overlay page and merge it at the right coordinates, using page width and height from the reader to convert from the image you inspected. Verify placement by extracting the text back and by reporting exactly which fields you filled.
+
+## OCR on scans
+
+A scan has no text layer: page.extract_text() returns little or nothing. OCR needs pytesseract plus the tesseract binary, or an image model. Check for them; if unavailable, say the PDF is a scan and that OCR is not possible in this sandbox. When OCR is available, render pages at 200-300 dpi first, then extract text.
+
+## Finish check
+
+Before replying: confirm the page count or the extracted result you were asked for, name every output file you created and listed in outputs, and check that each one opened without error. If a step failed, say which one and what the user can do instead. Never describe a file as ready unless the code that created it succeeded.`,
+    source: 'github.com/anthropics/skills/skills/pdf',
+    license: 'Apache-2.0',
+    builtin: true,
+  },
   // Workspaces and artifacts are the app's two output channels, and the split
   // is easy to get wrong: an artifact looks like a web page, so a model that
   // has only the artifact skill builds a "website" out of one HTML view with

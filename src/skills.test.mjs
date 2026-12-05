@@ -5,9 +5,9 @@ const { BUILTIN_SKILLS, DEFAULT_SKILL_STATE, normSkills, resolveSkill, enabledSk
 const { ARTIFACT_CLASSES } = await import('./artifacts.ts')
 const { uniqueSkillId } = await import('./skillCatalog.ts')
 
-test('prompt writing, creative writing, artifacts and workspaces ship built in', () => {
+test('prompt writing, creative writing, artifacts, workspaces and PDFs ship built in', () => {
   const ids = BUILTIN_SKILLS.map((s) => s.id)
-  assert.deepEqual([...ids].sort(), ['artifacts', 'prompt-writing', 'workspaces', 'writing'])
+  assert.deepEqual([...ids].sort(), ['artifacts', 'pdf', 'prompt-writing', 'workspaces', 'writing'])
   for (const skill of BUILTIN_SKILLS) {
     assert.ok(skill.name.trim(), `${skill.id} needs a name`)
     assert.ok(skill.description.trim(), `${skill.id} needs a description`)
@@ -43,7 +43,7 @@ test('prompt-writing is the single prompt-authoring skill, and writing stays cre
 test('model decides: catalog lists skills, instructions load by id', () => {
   const states = normSkills(undefined).skills
   const enabled = enabledSkills(states)
-  assert.equal(enabled.length, 4)
+  assert.equal(enabled.length, 5)
   const sys = composeSystemPrompt('Base prompt.', enabled)
   assert.match(sys, /# Available skills/)
   assert.match(sys, new RegExp(SKILL_TOOL_NAME))
@@ -142,6 +142,35 @@ test('prompt composition lists the catalog instead of inlining instructions', ()
   assert.match(composed, /- prompt-writing: /)
   assert.match(composed, /- artifacts: /)
   assert.match(composed, /- workspaces: /)
+  assert.match(composed, /- pdf: /)
+})
+
+test('the PDF skill ships on, is attributed, and matches the sandbox it actually has', () => {
+  const skill = BUILTIN_SKILLS.find((s) => s.id === 'pdf')
+  assert.ok(skill)
+  assert.equal(skill.name, 'PDF')
+  assert.equal(skill.license, 'Apache-2.0')
+  assert.equal(skill.source, 'github.com/anthropics/skills/skills/pdf')
+  assert.match(skill.description, /PDF/i)
+  assert.match(skill.instructions, /Anthropic's PDF skill/)
+  assert.match(skill.instructions, /Apache-2\.0/)
+  // It must teach the app's own plumbing, not Anthropic's skill folder.
+  assert.match(skill.instructions, /run_code/)
+  assert.match(skill.instructions, /files/)
+  assert.match(skill.instructions, /outputs/)
+  assert.match(skill.instructions, /pypdf/)
+  assert.match(skill.instructions, /pdfplumber/)
+  assert.match(skill.instructions, /reportlab/)
+  assert.match(skill.instructions, /do not run code just to read text you already have/i)
+  assert.doesNotMatch(skill.instructions, /REFERENCE\.md|FORMS\.md|scripts\//)
+  // Enabled for a new store and for an existing one that never saw the id.
+  assert.ok(DEFAULT_SKILL_STATE.some((s) => s.id === 'pdf' && s.enabled))
+  const states = normSkills([{ id: 'writing', enabled: true }]).skills
+  assert.ok(enabledSkills(states).some((s) => s.id === 'pdf'))
+  assert.match(getSkillInstructions('pdf', states).instructions, /PdfReader/)
+  assert.equal(getSkillInstructions('pdf', [{ id: 'pdf', enabled: false }]), null)
+  // The catalog can still install Anthropic's copy without replacing this one.
+  assert.equal(uniqueSkillId('pdf', states.map((s) => s.id)), 'pdf-2')
 })
 
 test('descriptions stay short enough to scan in the catalog', () => {

@@ -2849,7 +2849,7 @@ export const useS = create<S>()(
                 await blobPut(id, JSON.stringify(images)).catch(() => {})
                 return `${imageSummary(images, chosenSize)} [image:${id}]`
               },
-              run_code: async ({ language, code }: { language?: CodeLang; code?: string }) => {
+              run_code: async ({ language, code, files: requestedFiles, outputs: requestedOutputs }: { language?: CodeLang; code?: string; files?: unknown; outputs?: unknown }) => {
                 const prefs = normCodeRun(get().codeRun)
                 if (!prefs.on) throw Error('Code execution is off. Turn it on in Settings → Tools → Code execution.')
                 if (language !== 'javascript' && language !== 'python') throw Error('language must be javascript or python')
@@ -2859,7 +2859,34 @@ export const useS = create<S>()(
                   throw Error('Python is not available in this sandbox. Use JavaScript, or enable Python in Settings → Tools → Code execution.')
                 }
                 if (!languages.length) throw Error('No code sandbox is ready. Add the key or endpoint for it in Settings → Tools → Code execution.')
-                return formatCodeResult(language, await runCodeWithSandbox(language, code, prefs))
+                // Attachments ride with the message, so the model names them; the
+                // real bytes are fetched here, never from the model's arguments.
+                const names = [...new Set((Array.isArray(requestedFiles) ? requestedFiles : []).map((n) => String(n ?? '').trim()).filter(Boolean))]
+                const inputs = names.map((name) => {
+                  const key = name.toLowerCase()
+                  const found = (get().chats.find((c) => c.id === id)?.msgs ?? [])
+                    .flatMap((m) => m.att ?? [])
+                    .find((a) => promptNameOf(a).toLowerCase() === key)
+                  if (!found) throw Error(`No attached file is named ${name}. Use a name from the attachments list in this conversation.`)
+                  if (!found.data) throw Error(`${name} is no longer in local storage. Ask the user to attach it again.`)
+                  // The sandbox uses the name the prompt showed, so a differently
+                  // cased request still lands on the file the model can open.
+                  return { name: promptNameOf(found), b64: found.data, ...(found.mime ? { mime: found.mime } : {}) }
+                })
+                const outputs = [...new Set((Array.isArray(requestedOutputs) ? requestedOutputs : []).map((p) => String(p ?? '').trim()).filter(Boolean))]
+                const result = await runCodeWithSandbox(language, code, prefs, { files: inputs, outputs })
+                // Generated files go to local blob storage like generated images:
+                // a base64 PDF must never enter the chat text or the context.
+                const refs: string[] = []
+                for (const file of result.files ?? []) {
+                  const fileId = `file-${uid()}`
+                  const saved = await blobPut(fileId, JSON.stringify({ name: file.name, mime: file.mime, b64: file.b64 })).catch(() => null)
+                  if (saved) refs.push(`[file:${fileId}]`)
+                }
+                const text = formatCodeResult(language, result)
+                return refs.length
+                  ? `${text}\n\nGenerated files, shown as download links beside this reply: ${(result.files ?? []).map((f) => f.name).join(', ')}\n${refs.join(' ')}`
+                  : text
               },
               ask: async (raw: { question?: unknown; options?: unknown; allowText?: unknown }) => {
                 const question = normalizeQuestionInput(raw)
