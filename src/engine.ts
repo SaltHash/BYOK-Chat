@@ -11,6 +11,7 @@ import { modelSupports } from './models'
 import { normalizeGraphSpec, summarizeGraphSpec } from './graph'
 import { readApproximateLocation } from './location'
 import { SKILL_TOOL_NAME } from './skills'
+import { normalizePoll } from './replyWidgets'
 
 export { supportsEffort } from './streamRequest'
 
@@ -551,7 +552,43 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
     return `[${match[0]}](${match[1]})`
   } },
   prompt_chip: { description: 'Offer one or more small follow-up buttons below your reply when they would help the user continue or dig deeper. Use them generously — include at least one whenever the answer opens a next step, invites exploration, or would benefit from a quick follow-up. Each chip is its own button with a short label and a clear follow-up request; show several side by side when they offer genuinely different directions, and keep labels concrete and action-shaped (e.g. "Explain the tradeoffs", "Show an example", "Try the next step"). Omit chips for simple acknowledgements, closed questions, or urgent requests. Do not combine chips with an inline_poll in the same reply — use one or the other.', parameters: { type: 'object', properties: { label: textArg('Button label.'), prompt: textArg('Follow-up request to send when selected.') }, required: ['label', 'prompt'], additionalProperties: false }, run: ({ label }) => `Follow-up ready: ${label}` },
-  inline_poll: { description: 'Ask a short question card below the reply when a missing detail materially changes the answer. Prefer multiple choice or sliders over typed text, and never combine it with follow-up chips in the same reply.', skill: 'polls', schemaInSkill: true, parameters: { type: 'object', properties: { questions: { type: 'array', minItems: 1, maxItems: 4, description: 'One question per item; the user answers each in turn.', items: { type: 'object', properties: { label: textArg('The question text, phrased as a complete sentence.'), type: { type: 'string', enum: ['choice', 'slider', 'text', 'number'], description: 'choice = multiple choice (prefer this). slider = a range with a visible value. text = short free-form answer. number = a numeric answer.' }, options: { type: 'array', minItems: 2, maxItems: 6, description: 'Required for choice. Each option is a visible label, or an object with the label, prompt and fillBlank fields described below. Do not add a separate "type your own" choice unless it uses fillBlank or prompt.', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { label: textArg('Visible choice label.'), prompt: textArg('Optional secondary prompt shown with a text field when this choice is selected; the typed answer is included with the choice.'), fillBlank: { type: 'boolean', description: 'Attach a typeable text field to this option when selected. Use for "Other" or any choice that needs a custom answer.' } }, required: ['label'], additionalProperties: false }] } }, min: { type: 'number', description: 'Required for slider. Minimum value.' }, max: { type: 'number', description: 'Required for slider. Maximum value.' }, step: { type: 'number', description: 'Optional for slider. Increment between values.' }, placeholder: textArg('Optional hint shown in the empty field. Use for text and number.'), defaultValue: textArg('Optional starting value. Use for text; for number this is a numeric default.'), multiline: { type: 'boolean', description: 'Optional for text. Use a taller textarea when the answer is likely to be a paragraph.' } }, required: ['label', 'type'], additionalProperties: false } } }, required: ['questions'], additionalProperties: false }, run: ({ questions }) => `Choice card ready: ${Array.isArray(questions) ? questions.length : 0} question(s)` },
+  inline_poll: {
+    description: 'Ask a short question card below the reply when a missing detail materially changes the answer. Send questions as an array of question objects, never as a JSON string. Prefer multiple choice or sliders over typed text, and never combine it with follow-up chips in the same reply.',
+    skill: 'polls',
+    parameters: {
+      type: 'object',
+      properties: {
+        questions: {
+          type: 'array', minItems: 1, maxItems: 4,
+          description: 'One to four questions, answered in turn.',
+          items: {
+            type: 'object',
+            properties: {
+              label: textArg('The question, phrased as a complete sentence.'),
+              type: { type: 'string', enum: ['choice', 'slider', 'text', 'number'], description: 'choice = multiple choice (prefer this); slider = a range; text = a short answer; number = a numeric answer.' },
+              options: {
+                type: 'array', minItems: 2, maxItems: 6,
+                description: 'choice only. A string is the visible label; an object may add prompt (a secondary line with a text field) and fillBlank (a typeable answer field). Do not add a separate "type your own" option: give one option fillBlank.',
+                items: { anyOf: [
+                  { type: 'string' },
+                  { type: 'object', properties: { label: textArg('Visible choice label.'), prompt: textArg('Optional secondary prompt shown with a text field when picked.'), fillBlank: { type: 'boolean', description: 'Attach a typeable field to this option ("Other").' } }, required: ['label'], additionalProperties: false },
+                ] },
+              },
+              min: { type: 'number', description: 'slider only: minimum.' },
+              max: { type: 'number', description: 'slider only: maximum.' },
+              step: { type: 'number', description: 'slider only: increment.' },
+              placeholder: textArg('Hint for an empty text or number field.'),
+              defaultValue: textArg('Starting value; a number for a number question.'),
+              multiline: { type: 'boolean', description: 'A taller text field for a paragraph answer.' },
+            },
+            required: ['label', 'type'], additionalProperties: false,
+          },
+        },
+      },
+      required: ['questions'], additionalProperties: false,
+    },
+    run: (args) => `Choice card ready: ${normalizePoll(args).length} question(s)`,
+  },
   graph: {
     description: 'Plot a graph, chart, or geometry figure and place it in the flow of the reply, beside the prose it belongs to. Use this for any request to graph, plot, chart, visualize, or show a curve, function, equation, inequality, dataset, or shape; never approximate a plot with ASCII art or list coordinates instead of showing them.', skill: 'charts', schemaInSkill: true,
     parameters: { type: 'object', properties: {

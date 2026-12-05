@@ -103,18 +103,43 @@ function normalizeQuestion(raw: unknown): PollQuestion | null {
   }
 }
 
+/** A question list, however the model wrapped it. Some models send the array
+ *  as a JSON string (or the whole arguments object as one), which used to
+ *  yield an empty card; parse those instead of dropping the reply. */
+function pollList(value: unknown): unknown[] {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed) return []
+    try { return pollList(JSON.parse(trimmed)) } catch { return [] }
+  }
+  if (Array.isArray(value)) return value
+  if (value && typeof value === 'object') {
+    const o = value as Record<string, unknown>
+    if ('questions' in o) return pollList(o.questions)
+    if ('items' in o) return pollList(o.items)
+    if ('label' in o || 'question' in o) return [value]
+  }
+  return []
+}
+
 /** Turn a tool call's arguments into a renderable list of questions.
- *  Accepts both the current `{ questions: [...] }` schema and the older
- *  `{ question, options, mode }` shape. Returns an empty list for garbage. */
+ *  Accepts the current `{ questions: [...] }` schema (array or a JSON string
+ *  of one), a bare array, and the older `{ question, options, mode }` shape.
+ *  Returns an empty list for garbage. */
 export function normalizePoll(raw: unknown): PollQuestion[] {
-  if (!raw || typeof raw !== 'object') return []
-  const args = raw as Record<string, unknown>
-  const list = Array.isArray(args.questions)
-    ? args.questions
-    : Array.isArray(args.items)
-      ? args.items
-      : typeof args.question === 'string'
-        ? [{ label: args.question, type: Array.isArray(args.options) ? 'choice' : 'text', options: args.options, mode: args.mode }]
+  let value = raw
+  while (typeof value === 'string') {
+    try { value = JSON.parse(value) } catch { return [] }
+  }
+  if (!value || typeof value !== 'object') return []
+  const args = value as Record<string, unknown>
+  const hasList = Array.isArray(value) || 'questions' in args || 'items' in args
+  const list = hasList
+    ? pollList(value)
+    : typeof args.question === 'string'
+      ? [{ label: args.question, type: Array.isArray(args.options) ? 'choice' : 'text', options: args.options, mode: args.mode }]
+      : 'label' in args
+        ? [args]
         : []
   return list
     .map((q) => normalizeQuestion(q))

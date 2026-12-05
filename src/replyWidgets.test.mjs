@@ -85,3 +85,22 @@ test('invalid or empty poll arguments do not produce a card', () => {
   assert.deepEqual(normalizePoll({}), [])
   assert.deepEqual(normalizePoll({ questions: [{ type: 'choice', options: [] }] }), [])
 })
+
+test('a questions array sent as a JSON string still renders', () => {
+  const poll = normalizePoll({
+    questions: '[{"label": "Which layout?", "type": "choice", "options": ["Sidebar", "Top bar"]}]',
+  })
+  assert.equal(poll.length, 1)
+  assert.equal(poll[0].label, 'Which layout?')
+  assert.deepEqual(poll[0].options.map((o) => o.label), ['Sidebar', 'Top bar'])
+})
+
+test('whole arguments as one JSON string, or a lone question, still render', () => {
+  const wrapped = normalizePoll('{"questions":[{"label":"Tabs or splits?","type":"choice","options":["Tabs","Splits"]}]}')
+  assert.equal(wrapped.length, 1)
+  assert.equal(wrapped[0].label, 'Tabs or splits?')
+  const lone = normalizePoll('{"label":"How many panes?","type":"number"}')
+  assert.equal(lone.length, 1)
+  assert.equal(lone[0].type, 'number')
+  assert.deepEqual(normalizePoll('not json'), [])
+})

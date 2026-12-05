@@ -345,6 +345,12 @@ inline_poll places a short question card under the reply: one to four questions 
 - defaultValue — the starting value: text for text, a numeric default for number.
 - multiline — true shows a taller field for text, when the answer is likely to be a paragraph.
 
+## Shape
+
+questions is an array of objects, never a JSON string:
+
+    {"questions": [{"label": "Which layout do you want?", "type": "choice", "options": ["Sidebar", "Top bar", {"label": "Other", "fillBlank": true}]}]}
+
 ## Rules
 
 One card per reply, and never alongside follow-up chips: it is one or the other. The card renders itself, so never mention it, never tell the reader to fill it in, and never repeat its questions in the prose. Answers can come back partial or unexpected: continue from what you got and name what you assumed.`,

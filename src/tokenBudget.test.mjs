@@ -20,8 +20,12 @@ import { DEFAULT_TOOLS } from './meta.ts'
  *   after trimming duplicated skill and tool prose:  7,418
  *   after moving the four heavy tool manuals into skills:  4,113
  *     (system 1,823 + tools 2,290)
+ *   after giving the poll card its field names back:  4,550
+ *     (system 1,823 + tools 2,727). A blank schema let a model send
+ *     `questions` as a JSON string and produce a zero-question card, so the
+ *     poll schema earns its ~220 tokens; the other three guides stay in skills.
  */
-const BUDGET = 4_500
+const BUDGET = 4_700
 const CPT = 4
 const tokens = (text) => Math.ceil(String(text).length / CPT)
 
@@ -76,6 +80,9 @@ test('a tool whose manual is a skill sends a pointer, not the manual', () => {
       assert.ok(JSON.stringify(spec.parameters).length > 500, `${name} keeps its schema for validation`)
     }
   }
+  // The poll card is the tool models get wrong: its field names ride in the
+  // request, because a blank object let one send `questions` as a JSON string.
+  assert.ok(sent.get('inline_poll').parameters.properties?.questions, 'inline_poll must send its questions field')
 })
 
 test('every tool manual is a built-in skill that is on by default', () => {
