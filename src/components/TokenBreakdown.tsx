@@ -12,23 +12,18 @@ const repliesLabel = (n: number) => `${fmtInt(n)} repl${Math.round(n) === 1 ? 'y
 const callsLabel = (n: number) => `${fmtInt(n)} call${Math.round(n) === 1 ? '' : 's'}`
 
 /** One thick horizontal bar for a whole group (input or output): its parts
- *  laid left to right, the bar sized against the larger group. The cached
- *  part of an input part is the lighter stretch along the bottom. */
-function BarRow({ title, total, parts, max, cachedKnown }: {
+ *  laid left to right, the bar sized against the larger group. */
+function BarRow({ title, total, parts, max }: {
   title: string
   total: number
   parts: PartBar[]
   max: number
-  cachedKnown: boolean
 }) {
   const width = total > 0 ? Math.max(total / max * 100, 2) : 0
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between gap-2 text-xs">
-        <span className="font-medium">
-          {title}
-          {cachedKnown && <span className="ml-2 font-normal text-mu">lighter lower stretch is cached</span>}
-        </span>
+        <span className="font-medium">{title}</span>
         <span className="tabular-nums text-mu" title={tokensLabel(total)}>{compactTokens(total)} tokens</span>
       </div>
       <div className="h-12 w-full overflow-hidden rounded-lg bg-hov" aria-hidden="true">
@@ -37,14 +32,10 @@ function BarRow({ title, total, parts, max, cachedKnown }: {
             {parts.filter((p) => p.tokens > 0).map((p) => (
               <div
                 key={p.id}
-                title={`${p.label}: ${tokensLabel(p.tokens)} (${percentOf(p.tokens, total)})${p.cached > 0 ? `, ${percentOf(p.cached, p.tokens)} cached` : ''}`}
-                className="relative h-full"
+                title={`${p.label}: ${tokensLabel(p.tokens)} (${percentOf(p.tokens, total)})`}
+                className="h-full"
                 style={{ width: `${p.tokens / total * 100}%`, background: p.color }}
-              >
-                {p.cached > 0 && (
-                  <div className="absolute inset-x-0 bottom-0" style={{ height: `${p.cached / p.tokens * 100}%`, background: 'var(--tx)', opacity: 0.3 }} />
-                )}
-              </div>
+              />
             ))}
           </div>
         )}
@@ -54,7 +45,7 @@ function BarRow({ title, total, parts, max, cachedKnown }: {
 }
 
 /** The parts of one group with their numbers: the bars show the shape, this
- *  carries the exact tokens, shares and cached share. */
+ *  carries the exact tokens and shares. */
 function Legend({ title, total, parts, note }: {
   title: string
   total: number
@@ -62,25 +53,24 @@ function Legend({ title, total, parts, note }: {
   note?: string
 }) {
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between gap-2 text-xs text-mu">
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3 text-xs text-mu">
         <span className="font-medium text-tx">{title}</span>
         <span className="tabular-nums" title={tokensLabel(total)}>{compactTokens(total)} tokens</span>
       </div>
       {parts.map((p) => (
-        <div key={p.id} className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="flex min-w-0 items-center gap-1.5">
+        <div key={p.id} className="flex items-baseline justify-between gap-3 text-xs">
+          <span className="flex min-w-0 items-center gap-2">
             <span aria-hidden="true" className="size-2 shrink-0 rounded-sm" style={{ background: p.color }} />
-            <span className="truncate">{p.label}</span>
+            <span>{p.label}</span>
           </span>
           <span className="shrink-0 tabular-nums text-mu">
             <span className="font-medium text-tx">{compactTokens(p.tokens)}</span>
             {total > 0 && ` · ${percentOf(p.tokens, total)}`}
-            {p.cached > 0 && ` · ${percentOf(p.cached, p.tokens)} cached`}
           </span>
         </div>
       ))}
-      {note && <p className="text-[11px] leading-4 text-mu">{note}</p>}
+      {note && <p className="pt-1 text-[11px] leading-4 text-mu">{note}</p>}
     </div>
   )
 }
@@ -149,20 +139,15 @@ export function TokenBreakdownDialog({ chatId, close }: { chatId: string; close:
               <span className="text-xs text-mu">share of each side</span>
             </div>
             <div className="space-y-4">
-              <BarRow title="Input" total={split.totals.input} parts={inputParts} max={max} cachedKnown={split.cachedKnown} />
-              <BarRow title="Output" total={split.totals.output} parts={outputParts} max={max} cachedKnown={false} />
+              <BarRow title="Input" total={split.totals.input} parts={inputParts} max={max} />
+              <BarRow title="Output" total={split.totals.output} parts={outputParts} max={max} />
             </div>
-            <div className="grid gap-4 border-t border-bor pt-3 sm:grid-cols-2">
+            <div className="space-y-5 border-t border-bor pt-4">
               <Legend title="Input" total={split.totals.input} parts={inputParts}
                 note={`Your message and the system text are prompt words; ${overhead.toolCount} tool definition${overhead.toolCount === 1 ? '' : 's'} travel with every request and are not part of it.`} />
               <Legend title="Output" total={split.totals.output} parts={outputParts}
                 note="Hidden output is billed but never shown: reasoning and tool-call arguments." />
             </div>
-            {split.cachedKnown && (
-              <p className="text-[11px] leading-4 text-mu">
-                The lighter stretch along the bottom of a part is its cached share.
-              </p>
-            )}
           </Surface>
           <Surface className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
