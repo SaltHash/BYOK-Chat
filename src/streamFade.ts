@@ -62,8 +62,15 @@ export function fadeCutoff(total: number, tail: number = FADE_TAIL): number {
 /** Delay for the unit at `index`, measured from the first unit of the release
  *  burst. Words released one at a time start at once; a paragraph that arrived
  *  in a single frame resolves as a short wave instead of one flat flash. */
-export function fadeDelay(index: number, from: number, step: number = FADE_STEP, spread: number = FADE_SPREAD): number {
-  return Math.round(Math.min(Math.max(0, index - from) * step, spread))
+export function fadeDelay(index: number, from: number, count = 0, step: number = FADE_STEP, spread: number = FADE_SPREAD): number {
+  const dx = Math.max(0, index - from)
+  if (dx === 0) return 0
+  /* A wide burst compresses its step instead of clamping its tail. With a
+   * fixed step every word past `spread / step` shared the last delay, so the
+   * end of a fast paragraph arrived as one flat clump; this way the wave takes
+   * the same wall time whatever the burst size. */
+  const per = count > 1 ? Math.min(step, spread / (count - 1)) : step
+  return Math.round(Math.min(dx * per, spread))
 }
 
 type Node = {
@@ -93,7 +100,11 @@ const addFadeClass = (n: Node, delay = 0) => {
       : []
   if (!list.includes(FADE)) list.push(FADE)
   props.className = list
-  if (delay > 0) props.style = `--sd-fade-delay:${delay}ms`
+  /* The block may already carry an inline style; the delay is added to it. */
+  if (delay > 0) {
+    const style = typeof props.style === 'string' ? props.style.trim().replace(/;?$/, ';') : ''
+    props.style = `${style}--sd-fade-delay:${delay}ms`
+  }
 }
 
 /** The units a reply fades in as: a word with the whitespace that follows it,
@@ -108,6 +119,30 @@ export function splitFadeUnits(value: string): FadeUnit[] {
     if (part) out.push({ t: part, fade: /^\S/.test(part) })
   }
   return out
+}
+
+/** `code` is whitespace, as the unit splitter defines it: exactly the set `\s`
+ *  matches. The pacer (src/replyFade.ts) uses this same predicate, so the two
+ *  can never disagree about where a word ends. */
+export function isFadeSpace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13) || code === 0xa0 || code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) || code === 0x2028 || code === 0x2029 ||
+    code === 0x202f || code === 0x205f || code === 0x3000 || code === 0xfeff
+}
+
+/** A fade unit split into the word and the whitespace that followed it.
+ *
+ *  A word span is inline-block so it has a box to transform, and an
+ *  inline-block trims the whitespace at the end of its own content. The gap
+ *  therefore has to be rendered as plain text outside the span, or a fading
+ *  reply loses the spaces between its words until each word settles back into
+ *  plain text. */
+export function splitWordGap(unit: FadeUnit): { word: string; gap: string } {
+  const t = unit.t
+  if (!unit.fade) return { word: '', gap: t }
+  let end = t.length
+  while (end > 0 && isFadeSpace(t.charCodeAt(end - 1))) end--
+  return { word: t.slice(0, end), gap: t.slice(end) }
 }
 
 /** Collect every place that may fade, in document order, and count the units.
@@ -148,6 +183,8 @@ function fadeTail(tree: Node, keep: number, from: number): void {
   const cutoff = fadeCutoff(total, keep)
   if (total <= cutoff) return
   const burst = Math.max(cutoff, Number.isFinite(from) ? Math.max(0, from) : 0)
+  /* How many units this burst released: the delay wave is fitted to it. */
+  const count = Math.max(0, total - burst)
   /* Replacements are applied per parent, from the last child backwards, so the
    * offsets of the ones still to do stay valid. */
   const edits = new Map<Node, { index: number; nodes: Node[] }[]>()
@@ -159,7 +196,7 @@ function fadeTail(tree: Node, keep: number, from: number): void {
 
   for (const unit of units) {
     if (!unit.units) {
-      if (unit.start >= cutoff && unit.node) addFadeClass(unit.node, fadeDelay(unit.start, burst))
+      if (unit.start >= cutoff && unit.node) addFadeClass(unit.node, fadeDelay(unit.start, burst, count))
       continue
     }
     const from = cutoff - unit.start
@@ -175,8 +212,11 @@ function fadeTail(tree: Node, keep: number, from: number): void {
           nodes.push({ type: 'text', value: plain })
           plain = ''
         }
-        const delay = fadeDelay(unit.start + u, burst)
-        nodes.push({ type: 'element', tagName: 'span', properties: { className: [FADE], ...(delay > 0 ? { style: `--sd-fade-delay:${delay}ms` } : {}) }, children: [{ type: 'text', value: part.t }] })
+        const delay = fadeDelay(unit.start + u, burst, count)
+        const { word, gap } = splitWordGap(part)
+        nodes.push({ type: 'element', tagName: 'span', properties: { className: [FADE], ...(delay > 0 ? { style: `--sd-fade-delay:${delay}ms` } : {}) }, children: [{ type: 'text', value: word }] })
+        // The gap is its own text node, never part of the span: see splitWordGap.
+        if (gap) nodes.push({ type: 'text', value: gap })
       } else plain += part.t
     }
     // Nothing in this node fades (whitespace only): leave it exactly as it is.

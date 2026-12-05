@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { releaseTo, wordCount } from './replyFade'
+import { paceFrame } from './replyFade'
 
 /* Pacing for a reply that is still arriving.
  *
@@ -13,12 +13,13 @@ import { releaseTo, wordCount } from './replyFade'
  * burst releases ~15% of what is still owed per frame and catches up in a few
  * frames. Nothing runs while the reply is idle — the loop stops as soon as the
  * received text has been released, and is restarted by the next chunk.
+ *
+ * Which frame to draw is decided by `paceFrame` (src/replyFade.ts), so the
+ * rules are tested without a DOM; this hook only owns the clock and the
+ * scheduling. The text arrives in the effect's closure rather than a ref: a
+ * chunk re-runs the effect, so the closure is always the newest buffer, and
+ * nothing is written during render.
  */
-
-/** Share of the unreleased words released per frame while catching up. */
-const CATCH_UP = 0.15
-/** How long a trailing, still-open word may stay hidden before it is shown. */
-const IDLE_MS = 200
 
 /** A monotonic clock that also exists where the hook is rendered outside a
  *  browser (the module is imported by tests through no DOM at all). */
@@ -39,71 +40,40 @@ export function useSmoothedStream(full: string, { pace, done = false, resume = f
   // screen stays on screen, and only the words that arrive next are paced,
   // instead of replaying the whole reply from nothing.
   const [released, setReleased] = useState<SmoothedStream>(() => (pace && !resume ? { text: '', from: 0 } : { text: full, from: full.length }))
-  const text = useRef(full)
   const at = useRef(pace && !resume ? 0 : full.length)
-  const grewAt = useRef(now())
-  text.current = full
+  /** When the newest text arrived: the hold on an open word runs from here. */
+  const arrivedAt = useRef(0)
 
   useEffect(() => {
     if (!pace) return
     let raf = 0
     let timer = 0
+    arrivedAt.current = now()
 
     const step = () => {
       raf = 0
-      const s = text.current
-      // A retried or rewritten reply can hand us a shorter buffer; the release
-      // point has to stay inside it.
-      if (at.current > s.length) {
-        at.current = s.length
-        grewAt.current = now()
-        setReleased({ text: s, from: 0 })
+      timer = 0
+      const frame = paceFrame(full, at.current, { done, holdFor: now() - arrivedAt.current })
+      if (frame.kind === 'idle') return
+      if (frame.kind === 'reset') {
+        at.current = full.length
+        setReleased({ text: full, from: 0 })
         return
       }
-      if (at.current >= s.length) return
-      // The stream has ended: show everything at once rather than keep the
-      // reader waiting for the buffer to catch up. The renderer staggers the
-      // words that arrive together, so a fast reply still resolves as writing
-      // rather than appearing as a finished paragraph in one frame.
-      if (done) {
-        const from = at.current
-        at.current = s.length
-        grewAt.current = now()
-        setReleased({ text: s, from })
-        return
-      }
-      const words = Math.max(1, Math.ceil(wordCount(s, at.current) * CATCH_UP))
-      const target = releaseTo(s, at.current, words)
-      if (target > at.current) {
-        const from = at.current
-        at.current = target
-        grewAt.current = now()
-        setReleased({ text: s.slice(0, target), from })
-        if (target < s.length) raf = requestAnimationFrame(step)
-        return
-      }
-      /* Only a partial word is left. It is held back until whitespace follows
-       * it (the next chunk schedules another frame), which is what keeps a word
-       * from being shown half-written and then extended. A stream that stops
-       * mid-word must not leave that word invisible, though — and must not keep
-       * waking up to look at it either — so once the pause outlasts one fade the
-       * word is shown as it stands; the rest of it extends the same span when
-       * it arrives. */
-      const wait = IDLE_MS - (now() - grewAt.current)
-      if (wait > 0) {
-        timer = window.setTimeout(() => {
-          timer = 0
-          raf = requestAnimationFrame(step)
-        }, wait + 16)
+      if (frame.kind === 'wait') {
+        // A timeout, not a frame: nothing is moving, and a frame callback would
+        // buy nothing but another chance to be cancelled. The margin only makes
+        // sure the hold has actually elapsed when the clock is coarse.
+        timer = window.setTimeout(step, frame.ms + 16)
         return
       }
       const from = at.current
-      at.current = s.length
-      grewAt.current = now()
-      setReleased({ text: s, from })
+      at.current = frame.to
+      setReleased({ text: full.slice(0, frame.to), from })
+      if (frame.kind === 'release' && frame.more) raf = requestAnimationFrame(step)
     }
 
-    if (at.current !== text.current.length) raf = requestAnimationFrame(step)
+    if (at.current !== full.length) raf = requestAnimationFrame(step)
     return () => {
       if (raf) cancelAnimationFrame(raf)
       if (timer) clearTimeout(timer)

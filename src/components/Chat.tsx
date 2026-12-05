@@ -7,7 +7,7 @@ import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
 import { focusComposer, startPointerDrag } from '../hooks'
 import { useProcessLogEpoch } from '../uiSignals'
 import { followStep, stickAfterScroll } from '../throttle'
-import { FADE_MAX_TAIL, FADE_SPREAD, FADE_TAIL, fadeCutoff, fadeDelay, splitFadeUnits } from '../streamFade'
+import { FADE_MAX_TAIL, FADE_SPREAD, FADE_TAIL, fadeCutoff, fadeDelay, splitFadeUnits, splitWordGap } from '../streamFade'
 import { arrivalFadeMs, fadeMsOf, wordCount } from '../replyFade'
 import { CI, fmtDuration } from '../meta'
 import { toolLabel } from '../toolLabels'
@@ -700,12 +700,6 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
    * of the three. Everything before it was released in earlier frames and
    * faded normally. */
   const parts = useMemo(() => liveTrailParts(full, text, rounds), [full, text, rounds])
-  const painted = useRef(false)
-  useEffect(() => {
-    if (painted.current || !fadeMs || !text) return
-    const raf = requestAnimationFrame(() => { painted.current = true; fadePainted.add(mid) })
-    return () => cancelAnimationFrame(raf)
-  }, [text, fadeMs, mid])
   const style = fadeMs > 0 ? ({ '--sd-fade-ms': `${fadeMs}ms` } as CSSProperties) : undefined
   return (
     <div className={cx('sd-stream md leading-7', !md && 'whitespace-pre-wrap')} style={style}>
@@ -741,9 +735,22 @@ function StreamedText({ text, fadeMs, from = 0 }: { text: string; fadeMs: number
   const burst = Math.max(cutoff, base)
   return (
     <>
-      {units.map((unit, i) => (unit.fade && i >= cutoff
-        ? <span key={i} className="sd-fade" style={{ '--sd-fade-delay': `${fadeDelay(i, burst)}ms` } as CSSProperties}>{unit.t}</span>
-        : unit.t))}
+      {units.map((unit, i) => {
+        if (!unit.fade || i < cutoff) return unit.t
+        /* The gap stays outside the span. A fade span is inline-block (it needs
+         * a transform box) and an inline-block trims its own trailing
+         * whitespace, which is what ran the words of a streaming reply
+         * together until they settled into plain text. `splitWordGap` is the
+         * same split the markdown plugin uses, so both live paths space words
+         * identically. */
+        const { word, gap } = splitWordGap(unit)
+        return (
+          <Fragment key={i}>
+            <span className="sd-fade" style={{ '--sd-fade-delay': `${fadeDelay(i, burst, units.length - burst)}ms` } as CSSProperties}>{word}</span>
+            {gap}
+          </Fragment>
+        )
+      })}
     </>
   )
 }
@@ -1356,7 +1363,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
           return (
             <>
               {(m.t || hasTrail || !!(liveChunks && liveChunks.length) || !!(blocks && blocks.length)) && (
-                <div ref={contentRef} className={cx('inline', arrivalFade > 0 && !arrivalSpans && 'sd-fade')} style={arrivalFade > 0 ? ({ '--sd-fade-ms': `${arrivalFade}ms` } as CSSProperties) : undefined}>
+                <div ref={contentRef} className={cx('inline', arrivalFade > 0 && !arrivalSpans && 'sd-fade-body')} style={arrivalFade > 0 ? ({ '--sd-fade-ms': `${arrivalFade}ms` } as CSSProperties) : undefined}>
                   {liveChunks && liveChunks.length ? (
                     <LiveReply mid={m.id} chunks={liveChunks} rounds={m.toolRounds} cites={cites} busy={busy} />
                   ) : blocks ? (
