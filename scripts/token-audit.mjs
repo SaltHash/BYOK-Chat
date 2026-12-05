@@ -37,7 +37,10 @@ const state = {
 const ask = { id: 'u', r: 'user', t: 'Summarise this document.' }
 const { sys } = planRequest(state, ask, DEFAULT_FEATURES)
 
-const tools = toolsFor(DEFAULT_TOOLS, 'openai')
+// The store adds these two hidden capabilities whenever skills are on; the
+// guard must measure them too, or it passes while the real request is over.
+const enabled = { ...DEFAULT_TOOLS, use_skill: true, create_skill: true }
+const tools = toolsFor(enabled, 'openai')
 const toolJson = JSON.stringify(tools)
 const perTool = tools
   .map((t) => {

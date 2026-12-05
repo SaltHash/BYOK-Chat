@@ -636,7 +636,10 @@ export function composeSystemPrompt(base: string, skills: ResolvedSkill[]): stri
   const trimmed = String(base || '').trim()
   if (!skills.length) return trimmed
   const list = skills.map((s) => `- ${s.id}: ${s.description || s.name}`).join('\n')
-  const section = `# Available skills\nYou decide which skills to use. Each skill below lists when it applies. When a skill applies to the current request, call the \`${SKILL_TOOL_NAME}\` tool with its id to load the full instructions, then follow them. Load every skill that applies before answering; skip skills that do not apply. Skill guidance specializes the general behavior; it does not override user instructions.\n\nWhen the user asks you to save a way of working as a skill, to turn this conversation into a skill, or to write a skill for them, call \`${SKILL_CREATE_TOOL_NAME}\` instead of writing the skill text into the reply. Give it a name, one third-person description that says what it does and when to use it, and the instructions as the skill's Markdown body.\n\n${list}`
+  const section = `# Available skills
+You decide which skills to use. When one applies, call \`${SKILL_TOOL_NAME}\` with its id and follow it; skip the rest. Skill guidance specializes general behavior but never overrides user instructions. To save a workflow as a skill, call \`${SKILL_CREATE_TOOL_NAME}\` instead of writing it in the reply.
+
+${list}`
   return `${trimmed}${trimmed ? '\n\n' : ''}${section}`
 }
 
