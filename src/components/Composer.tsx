@@ -500,7 +500,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
         const kb = Math.max(1, Math.round((next.text?.length ?? 0) / 1024))
         s.patch({ notice: { t: `${a.name}: extracted ${kb} KB of text. It will be sent as text, so any model can read it.` } })
       } else {
-        s.patch({ notice: { t: `${a.name} has no readable text layer (it looks like a scan). Use an Anthropic-compatible endpoint to send the file itself, or paste the text into the message.` } })
+        s.patch({ notice: { t: `${a.name} has no readable text layer (it looks like a scan). Use the PDF skill in a code sandbox to read pages, or paste the text into the message.` } })
       }
     } catch (x: any) {
       s.patch({ notice: { t: `Could not extract text from ${a.name} (${String(x?.message ?? x)}). Try another endpoint, or paste the text.` } })
@@ -764,7 +764,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
                       >{info}</button>
                     ) : info}
                     {!a.text && a.kind === 'pdf' && a.data && (
-                      <Btn sm icon={textBusy === a ? Loader2 : ScanText} className={textBusy === a ? 'animate-spin' : undefined} disabled={textBusy != null} title="Send this PDF as extracted text instead of the native file — useful if the model rejects the file or you want to save tokens" onClick={(e) => { e.stopPropagation(); void sendAsText(a) }} onPointerDown={(e) => e.stopPropagation()} />
+                      <Btn sm icon={textBusy === a ? Loader2 : ScanText} className={textBusy === a ? 'animate-spin' : undefined} disabled={textBusy != null} title="Extract this PDF's text so it can be read without sending the file" onClick={(e) => { e.stopPropagation(); void sendAsText(a) }} onPointerDown={(e) => e.stopPropagation()} />
                     )}
                     {a.kind === 'pdf' && a.data && (
                       <Btn sm icon={Eye} title={`Preview ${a.name} as pages`} aria-label={`Preview ${a.name} as pages`} onClick={(e) => { e.stopPropagation(); setPdfPreview({ title: a.name, data: a.data! }) }} onPointerDown={(e) => e.stopPropagation()} />

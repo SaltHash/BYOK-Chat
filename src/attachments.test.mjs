@@ -94,6 +94,12 @@ test('the legacy manifest uses the neutral names only', () => {
   assert.doesNotMatch(manifest, /secret/)
 })
 
+test('a PDF with no text says it is not sent', () => {
+  const manifest = a.attachmentManifest([{ name: 'scan.pdf', modelName: 'document-2.pdf', kind: 'pdf', data: 'A', source: 'pdf-scanned' }])
+  assert.match(manifest, /not sent/)
+  assert.doesNotMatch(manifest, /native document block/)
+})
+
 test('real prompt names keep the original name but stay unique across messages', () => {
   const out = a.realPromptNames([{ name: 'Report.pdf' }, { name: 'report.pdf' }, { name: 'Notes.txt' }], ['report.pdf'])
   assert.deepEqual(out.map((f) => f.modelName), ['Report (2).pdf', 'report (3).pdf', 'Notes.txt'])
