@@ -12,7 +12,7 @@ import { normQualityFavs, type GlobalPrompt, type PromptQuality, type Quality } 
 import { DataTab, KeysTab, TestRow, TestAllEndpoints } from './Extra'
 import { ToolAccessCard } from './ToolAccess'
 import { Btn, Field, Input, Area, Sel, SearchInput, SearchSelect, Toggle, Seg, RangeSlider, Checkbox, Radio, Dialog, DialogPanel, Modal, Chip, Confirm, cx, type Ic } from './ui'
-import { Anchor, Panel, Section, SettingRow } from './settingsPrimitives'
+import { Anchor, Panel, Section, SettingRow, fadeDurationLabel } from './settingsPrimitives'
 import { SortableList, useFlipAnimate, type SortHandleProps, type SortItemApi } from './dnd'
 import { fetchModelCatalogCached, clearCatalogCache, prefetchModelCatalog, fetchModelProviders, filterCatalogByEndpoint, prioritizeProviderRows, discoverEndpointModels, clearModelDiscoveryCache, type CatalogEntry, type CatalogProvider, type CatalogSource } from '../catalog'
 import { resolveProvider } from '../providerRegistry'
@@ -2606,8 +2606,8 @@ function WidgetsTab() {
         <SettingRow label="Compact automatically"><Toggle on={s.prefs.compactAuto !== false} set={(compactAuto) => s.patch({ prefs: { ...s.prefs, compactAuto } })} label="Compact automatically" /></SettingRow>
         <Anchor id="context-compact">
           <SettingRow label="Auto-compact threshold">
-            <RangeSlider label="Auto-compact threshold" min={5} max={100} step={5} disabled={s.prefs.compactAuto === false} value={normCompactAt(s.prefs.compactAt)} set={(compactAt) => s.patch({ prefs: { ...s.prefs, compactAt: normCompactAt(compactAt) } })} className={cx('w-40', s.prefs.compactAuto === false && 'opacity-50')} />
-            <span className="w-12 text-right text-sm tabular-nums">{normCompactAt(s.prefs.compactAt)}%</span>
+            <RangeSlider label="Auto-compact threshold" min={5} max={100} step={5} disabled={s.prefs.compactAuto === false} value={normCompactAt(s.prefs.compactAt)} valueText={`${normCompactAt(s.prefs.compactAt)} percent`} set={(compactAt) => s.patch({ prefs: { ...s.prefs, compactAt: normCompactAt(compactAt) } })} className={cx('w-40', s.prefs.compactAuto === false && 'opacity-50')} />
+            <span aria-hidden="true" className="w-12 text-right text-sm tabular-nums">{normCompactAt(s.prefs.compactAt)}%</span>
           </SettingRow>
         </Anchor>
       </Section>
@@ -2743,6 +2743,11 @@ function Chats() {
   /* The slider's value in milliseconds, through the same conversion the
    * renderer applies, so the label cannot disagree with what a reply does. */
   const fadeMs = fadeMsOf(prefs.streamFade)
+  /* The retention and visible-count rows speak the same words they show, so a
+   * screen reader never hears a bare "3" where the row reads "3 hours". */
+  const tempHoursText = prefs.tempHours === 0 ? 'Immediate' : `${prefs.tempHours} hours`
+  const tempShown = prefs.tempShow ?? 2
+  const tempShownText = tempShown === 0 ? 'Current only' : tempShown >= 6 ? 'All' : `${tempShown} chat${tempShown === 1 ? '' : 's'}`
   const toggleFooterStat = (id: ReplyMetric) => {
     const next = new Set(footerStats)
     if (next.has(id)) next.delete(id)
@@ -2793,17 +2798,18 @@ function Chats() {
         {toggle('pinned-context', 'pinContext', 'Include the pinned reply in context')}
         <Anchor id="pinned-share">
           <SettingRow label="Pinned reply share">
-            <RangeSlider label="Pinned reply share" min={5} max={50} step={5} value={prefs.pinContextPercent ?? 50} set={(pinContextPercent) => patch({ pinContextPercent })} disabled={prefs.pinContext === false} className="w-40" />
-            <span className="w-12 text-right text-sm tabular-nums">{prefs.pinContextPercent ?? 50}%</span>
+            <RangeSlider label="Pinned reply share" min={5} max={50} step={5} value={prefs.pinContextPercent ?? 50} valueText={`${prefs.pinContextPercent ?? 50} percent`} set={(pinContextPercent) => patch({ pinContextPercent })} disabled={prefs.pinContext === false} className="w-40" />
+            <span aria-hidden="true" className="w-12 text-right text-sm tabular-nums">{prefs.pinContextPercent ?? 50}%</span>
           </SettingRow>
         </Anchor>
         <Anchor id="stream-fade">
           <SettingRow label="Reply fade-in">
-            <RangeSlider label="Reply fade-in duration" min={0} max={1} step={0.1} value={prefs.streamFade ?? 0} set={(streamFade) => patch({ streamFade })} className="w-40" />
+            <RangeSlider label="Reply fade-in duration" min={0} max={1} step={0.1} value={prefs.streamFade ?? 0} valueText={fadeDurationLabel(fadeMs)} set={(streamFade) => patch({ streamFade })} className="w-40" />
             {/* Through `fadeMsOf`, the same conversion the renderer uses, so a
                 saved profile without the setting reads "Off" rather than
-                "NaNms". */}
-            <span className="w-14 text-right text-sm tabular-nums">{fadeMs === 0 ? 'Off' : `${fadeMs}ms`}</span>
+                "NaNms". `aria-hidden` because the slider announces the same
+                value in words ("300 milliseconds", "Off") through valueText. */}
+            <span aria-hidden="true" className="w-14 text-right text-sm tabular-nums">{fadeMs === 0 ? 'Off' : `${fadeMs}ms`}</span>
           </SettingRow>
         </Anchor>
       </Section>
@@ -2823,14 +2829,14 @@ function Chats() {
           {toggle('temporary-default', 'temporaryByDefault', 'New chats are temporary by default')}
           <Anchor id="temp-retention">
             <SettingRow label="Temporary chat retention">
-              <RangeSlider label="Temporary chat retention" min={0} max={48} step={1} value={prefs.tempHours} set={(tempHours) => patch({ tempHours })} className="w-40" />
-              <span className="w-20 text-right text-sm tabular-nums">{prefs.tempHours === 0 ? 'Immediate' : `${prefs.tempHours} hours`}</span>
+              <RangeSlider label="Temporary chat retention" min={0} max={48} step={1} value={prefs.tempHours} valueText={tempHoursText} set={(tempHours) => patch({ tempHours })} className="w-40" />
+              <span aria-hidden="true" className="w-20 text-right text-sm tabular-nums">{tempHoursText}</span>
             </SettingRow>
           </Anchor>
           <Anchor id="temp-visible">
             <SettingRow label="Temporary chats shown">
-              <RangeSlider label="Temporary chats shown" min={0} max={6} step={1} value={prefs.tempShow ?? 2} set={(tempShow) => patch({ tempShow })} className="w-40" />
-              <span className="w-20 text-right text-sm tabular-nums">{(prefs.tempShow ?? 2) === 0 ? 'Current only' : (prefs.tempShow ?? 2) >= 6 ? 'All' : `${prefs.tempShow ?? 2} chat${(prefs.tempShow ?? 2) === 1 ? '' : 's'}`}</span>
+              <RangeSlider label="Temporary chats shown" min={0} max={6} step={1} value={tempShown} valueText={tempShownText} set={(tempShow) => patch({ tempShow })} className="w-40" />
+              <span aria-hidden="true" className="w-20 text-right text-sm tabular-nums">{tempShownText}</span>
             </SettingRow>
           </Anchor>
           {toggle('temp-streaming', 'tempShowStreaming', 'Keep replying temporary chats listed')}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildExportPayload, chatsInDateRange, mergeImportedSearch } from './configIO.ts'
+import { buildExportPayload, chatsInDateRange, detectAvailableCategories, mergeImportedSearch } from './configIO.ts'
 import { normSearch } from './store.ts'
 
 /* A save's search credentials are only ever exported when the user ticks
@@ -81,6 +81,38 @@ test('an imported search block that is not an object never invents credentials',
   const merged = mergeImportedSearch(current, null)
   assert.equal(merged.keys.exa, 'sk-local')
   assert.equal(merged.readerKey, 'reader-local')
+})
+
+/* The reply fade-in duration is an ordinary `prefs` key, so it rides in the
+ * "Appearance" bundle rather than in any fade-specific field. Nothing pinned
+ * that: a future refactor of the export could drop `prefs` (or of the detector
+ * could stop recognising a file that carries only preferences) and the reader
+ * would silently lose the setting when moving a save between machines. The
+ * import side applies it in components/Extra.tsx (`appearance` → `prefs`), so
+ * these two tests pin the halves this module owns. */
+const ALL_OFF = { eps: false, prompts: false, pls: false, cmds: false, skills: false, memory: false, keys: false, appearance: false, features: false, tools: false, tuning: false, widgets: false, stats: false, chats: false }
+const exportPrefs = (appearance, prefs) => buildExportPayload(
+  { prefs, eps: [], tools: {}, mcps: [] },
+  { ...ALL_OFF, appearance },
+  false,
+  (v) => ({ skills: v }),
+  normSearch,
+)
+
+test('the reply fade-in duration is exported with the Appearance bundle', () => {
+  const data = exportPrefs(true, { streamFade: 0.8, streamMd: true, enterSends: false })
+  assert.equal(data.prefs.streamFade, 0.8)
+  assert.equal(data.prefs.enterSends, false)
+  // A file without the Appearance category carries no preferences to import.
+  assert.equal('prefs' in exportPrefs(false, { streamFade: 0.8 }), false)
+})
+
+test('a file that carries only preferences still offers the Appearance category', () => {
+  // Exports made with only some categories ticked have no theme keys at all;
+  // the import dialog disables every category the detector misses, and a
+  // disabled Appearance row would drop the fade duration on the floor.
+  const has = detectAvailableCategories({ v: 4, prefs: { streamFade: 0.7 } }, {})
+  assert.equal(has.appearance, true)
 })
 
 const chat = (id, ats) => ({ id, msgs: ats.map((at, i) => ({ id: `${id}-${i}`, at })) })
