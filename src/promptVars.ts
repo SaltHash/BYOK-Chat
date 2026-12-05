@@ -50,11 +50,13 @@ export function applyPromptVars(text: string, now: Date = new Date()): string {
 }
 
 /**
- * The date/time line every request carries, so the model never has to guess
- * which day it is. Kept in the user-facing system prompt next to the
- * {date}-style variables it is derived from.
+ * The date line every request carries, so the model never has to guess which
+ * day it is. Deliberately date-only: the timestamp used to include seconds,
+ * which changed the first line of the system prompt on every turn and made
+ * the prefix impossible for any provider to cache. The clock is still
+ * available from the `time` tool and the {time}/{datetime} prompt variables.
  */
 export function dateContext(now: Date = new Date()): string {
   const v = promptVarValues(now)
-  return `Current date and time (UTC): ${v.datetime} (${v.weekday}).`
+  return `Current date (UTC): ${v.date} (${v.weekday}).`
 }
