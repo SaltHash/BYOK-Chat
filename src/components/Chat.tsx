@@ -7,8 +7,8 @@ import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
 import { focusComposer, startPointerDrag } from '../hooks'
 import { useProcessLogEpoch } from '../uiSignals'
 import { followStep, stickAfterScroll } from '../throttle'
-import { fadeCutoff, splitFadeUnits } from '../streamFade'
-import { arrivalFadeMs, fadeMsOf } from '../replyFade'
+import { FADE_MAX_TAIL, FADE_SPREAD, FADE_TAIL, fadeCutoff, fadeDelay, splitFadeUnits } from '../streamFade'
+import { arrivalFadeMs, fadeMsOf, wordCount } from '../replyFade'
 import { CI, fmtDuration } from '../meta'
 import { toolLabel } from '../toolLabels'
 import { liveTrailParts, summarizeToolCalls, splitToolTrail, type ToolKind, type TrailCall } from '../toolSummary'
@@ -590,7 +590,7 @@ const openTrails = new Map<string, boolean>()
  * leaves them alone and a release only re-parses the block at the end. The
  * block that just finished is kept in the live part for one more block, so its
  * last words can finish fading before it is committed as settled text. */
-function LiveBlocks({ text, fade, cites }: { text: string; fade: number; cites?: CiteMap }) {
+function LiveBlocks({ text, fade, cites, fadeFrom = 0, fadeTail = FADE_TAIL }: { text: string; fade: number; cites?: CiteMap; fadeFrom?: number; fadeTail?: number }) {
   const [settled, setSettled] = useState<string[]>([])
   const settledLen = settled.reduce((n, part) => n + part.length, 0)
   /* A retry can hand us a shorter buffer than the blocks already committed;
@@ -608,12 +608,23 @@ function LiveBlocks({ text, fade, cites }: { text: string; fade: number; cites?:
   }, [settledLen, text.length])
   const liveParts = useMemo(() => splitBlocks(tail), [tail])
   const parts = valid.concat(liveParts)
+  /* The delay is relative to the words released in this frame. `fadeFrom`
+   * counts from the start of the paced text, so the part offsets are removed
+   * here: a paragraph that landed in one frame waves in, while a word added
+   * to an existing line still fades on its own. */
+  const fromInTail = Math.max(0, fadeFrom - wordCount(text.slice(0, base)))
+  let before = 0
   /* `live` runs remend (the incomplete-markdown pass) over the blocks still
    * being written, so a half-typed **bold**, link or fence renders as the thing
    * it will become instead of flashing its raw syntax. Settled blocks are
    * complete already, and carry no fade: their words were faded while they were
    * the live part. */
-  return <>{parts.map((part, i) => <Md key={i} t={part} blocks cites={cites} live={i >= valid.length} fade={i >= valid.length ? fade : 0} />)}</>
+  return <>{parts.map((part, i) => {
+    const live = i >= valid.length
+    const from = live ? Math.max(0, fromInTail - before) : 0
+    if (live) before += wordCount(part)
+    return <Md key={i} t={part} blocks cites={cites} live={live} fade={live ? fade : 0} fadeFrom={from} fadeTail={fadeTail} />
+  })}</>
 }
 
 /* The reply body while it is arriving.
@@ -669,7 +680,14 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
     if (!useLive.getState().chunks[mid]) fadeStarted.delete(mid)
   }, [mid])
   const { md, pace, fadeMs, resume } = latch.current
-  const text = useSmoothedStream(full, { pace, done: !busy, resume })
+  const paced = useSmoothedStream(full, { pace, done: !busy, resume })
+  const text = paced.text
+  /* The burst: everything released since the previous frame. Its size decides
+   * how many trailing words keep a span, so a whole paragraph can wave in
+   * without turning every settled word of a long reply into a span. */
+  const burstFrom = wordCount(text.slice(0, Math.max(0, Math.min(paced.from, text.length))))
+  const burstWords = wordCount(text, Math.max(0, Math.min(paced.from, text.length)))
+  const fadeTail = Math.max(FADE_TAIL, Math.min(FADE_MAX_TAIL, burstWords))
   /* The pieces around the rounds that have already committed, cut from the
    * paced text at the offsets the saved rounds mark. Rounds that the paced
    * text has not reached yet are still shown by the activity indicator.
@@ -696,7 +714,7 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
         return (
           <Fragment key={i}>
             {part.text && (live
-              ? md ? <LiveBlocks text={part.text} fade={fadeMs} cites={cites} /> : <StreamedText text={part.text} fadeMs={fadeMs} />
+              ? md ? <LiveBlocks text={part.text} fade={fadeMs} cites={cites} fadeFrom={Math.max(0, burstFrom - wordCount(text.slice(0, Math.max(0, text.length - part.text.length))))} fadeTail={fadeTail} /> : <StreamedText text={part.text} fadeMs={fadeMs} from={paced.from - (text.length - part.text.length)} />
               : md ? <Md t={part.text} blocks cites={cites} /> : <span>{part.text}</span>)}
             {part.calls.length > 0 && <ToolTrail calls={part.calls} stateKey={`${mid}:${i}`} />}
           </Fragment>
@@ -706,7 +724,7 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
   )
 }
 
-function StreamedText({ text, fadeMs }: { text: string; fadeMs: number }) {
+function StreamedText({ text, fadeMs, from = 0 }: { text: string; fadeMs: number; from?: number }) {
   // Fade off: one text node, no per-word spans to build or lay out.
   if (!fadeMs) return <>{text}</>
   /* Only the newest words keep a span, as in the markdown plugin: a word needs
@@ -714,10 +732,17 @@ function StreamedText({ text, fadeMs }: { text: string; fadeMs: number }) {
    * rebuilt as hundreds of spans on every released word. */
   const units = splitFadeUnits(text)
   const cutoff = fadeCutoff(units.length)
+  const at = Math.max(0, from)
+  let base = units.length
+  for (let i = 0, pos = 0; i < units.length; i++) {
+    if (pos >= at) { base = i; break }
+    pos += units[i].t.length
+  }
+  const burst = Math.max(cutoff, base)
   return (
     <>
       {units.map((unit, i) => (unit.fade && i >= cutoff
-        ? <span key={i} className="sd-fade">{unit.t}</span>
+        ? <span key={i} className="sd-fade" style={{ '--sd-fade-delay': `${fadeDelay(i, burst)}ms` } as CSSProperties}>{unit.t}</span>
         : unit.t))}
     </>
   )
@@ -1067,6 +1092,11 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
     return () => window.clearTimeout(timer)
   }, [last, busy, liveChunkCount])
   const runningNow = last && busy
+  /* What belongs after a reply — its model line, sources, timings and
+   * actions — stays out of the way until the reply has finished. Mounting it
+   * mid-stream pushed the prose up by a row whenever the first tool round
+   * landed, and read as a finished answer while the model was still writing. */
+  const streaming = last && (busy || !!liveChunks?.length)
   // Present-tense while the reply runs, so the attribution line never claims
   // the work is over before the model has answered.
   const workingFor = useElapsedSince(m.at ?? Date.now(), runningNow)
@@ -1099,10 +1129,12 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
     fadeStarted.add(m.id)
     setArrivalFade(ms)
     if (arrivalTimer.current) window.clearTimeout(arrivalTimer.current)
+    /* Keep the fade props for the whole wave (the last word starts FADE_SPREAD
+     * in), so clearing them cannot snap a still-transparent word to full. */
     arrivalTimer.current = window.setTimeout(() => {
       arrivalTimer.current = 0
       setArrivalFade(0)
-    }, ms + 80)
+    }, ms + FADE_SPREAD + 140)
   }, [busy, last, m.id, liveChunks])
   const [showRawErr, setShowRawErr] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
@@ -1186,6 +1218,21 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
   // Research reports live in the side panel (opened from the report card),
   // never inline. Error text still renders so failures stay visible.
   const hideBody = !!m.research && m.research.status !== 'error'
+  // The saved body is split once per change instead of once per render, so the
+  // arrival fade below can know which shape it will render before the JSX does.
+  const bodyBlocks = useMemo(() => (liveChunks?.length ? null : replyBlocks(displayText, m.toolRounds)), [liveChunks, displayText, m.toolRounds])
+  const bodySegments = useMemo(() => (bodyBlocks ? null : splitToolTrail(displayText, m.toolRounds)), [bodyBlocks, displayText, m.toolRounds])
+  const bodyHasTrail = !!bodySegments?.some((s) => s.calls.length)
+  /* A reply that finished before a single fading word reached the page — a
+   * fast endpoint, or one whose whole answer landed in one frame — fades in as
+   * staggered text rather than as one opaque block. Long replies keep the
+   * single container fade: thousands of spans would cost more than the effect
+   * is worth. */
+  const arrivalSpans = arrivalFade > 0 && !bodyBlocks && !bodyHasTrail && wordCount(citedText) <= FADE_MAX_TAIL
+  /* The post-message row waits for the reveal too: a reply that arrived in one
+   * frame is finished, but its words are still settling, and "Worked for …"
+   * popping in over fading text reads as a second, competing event. */
+  const afterHidden = streaming || arrivalFade > 0
   /* Copying defaults to rich text: the reply is already rendered in the page,
    * so its HTML is what a word processor needs to keep headings, lists,
    * tables and code blocks. Modifier clicks stay available for the other two
@@ -1273,12 +1320,12 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
           // A reply that made artifacts or figures is rendered in pieces so
           // each one sits where the model used it, not in a block after the
           // whole answer.
-          const blocks = liveChunks?.length ? null : replyBlocks(displayText, m.toolRounds)
+          const blocks = bodyBlocks
           // A reply that wrote, called tools, then wrote again is split so the
           // tool run sits between the two pieces, the way it happened. Replies
           // with artifacts keep the whole-text path, which places them inline.
-          const segments = blocks ? null : splitToolTrail(displayText, m.toolRounds)
-          const hasTrail = !!segments?.some((s) => s.calls.length)
+          const segments = bodySegments
+          const hasTrail = bodyHasTrail
           // A tool run is visible while it happens, not only once the reply is
           // saved: calls already streamed but not yet committed to toolRounds
           // render as a pending run, and committed rounds are split out of the
@@ -1309,7 +1356,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
           return (
             <>
               {(m.t || hasTrail || !!(liveChunks && liveChunks.length) || !!(blocks && blocks.length)) && (
-                <div ref={contentRef} className={cx('inline', arrivalFade > 0 && 'sd-fade')} style={arrivalFade > 0 ? ({ '--sd-fade-ms': `${arrivalFade}ms` } as CSSProperties) : undefined}>
+                <div ref={contentRef} className={cx('inline', arrivalFade > 0 && !arrivalSpans && 'sd-fade')} style={arrivalFade > 0 ? ({ '--sd-fade-ms': `${arrivalFade}ms` } as CSSProperties) : undefined}>
                   {liveChunks && liveChunks.length ? (
                     <LiveReply mid={m.id} chunks={liveChunks} rounds={m.toolRounds} cites={cites} busy={busy} />
                   ) : blocks ? (
@@ -1322,7 +1369,13 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
                       </div>
                     ))
                   ) : (
-                    <Md t={citedText} cites={cites} />
+                    <Md
+                      t={citedText}
+                      cites={cites}
+                      fade={arrivalSpans ? arrivalFade : 0}
+                      fadeFrom={0}
+                      fadeTail={arrivalSpans ? Math.min(FADE_MAX_TAIL, Math.max(FADE_TAIL, wordCount(citedText))) : FADE_TAIL}
+                    />
                   )}
                 </div>
               )}
@@ -1332,8 +1385,8 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
         })()}
         {!m.err && <div className="clear-both" aria-hidden="true" />}
       </div>
-      {!m.err && <GeneratedImages rounds={m.toolRounds} />}
-      {!m.err && <GeneratedFiles rounds={m.toolRounds} />}
+      {!m.err && !afterHidden && <GeneratedImages rounds={m.toolRounds} />}
+      {!m.err && !afterHidden && <GeneratedFiles rounds={m.toolRounds} />}
       {m.capped && !m.err && (
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-er/30 bg-er/10 px-3 py-2 text-xs text-mu">
           <TriangleAlert size={13} className="shrink-0 text-er" />
@@ -1364,7 +1417,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
       {/* The reply explains itself first. Model, effort and process sit under
           the answer as one quiet attribution line instead of a header that
           pushes the prose down. */}
-      {(prefs.showBy || (m.log && prefs.showLog) || (prefs.showTimestamps && m.at != null)) && (
+      {!afterHidden && (prefs.showBy || (m.log && prefs.showLog) || (prefs.showTimestamps && m.at != null)) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-mu">
           {prefs.showBy && <span className={cx('inline-flex items-center gap-1.5', m.err && 'text-er')}>{m.err ? <TriangleAlert size={13} /> : <Cpu size={13} />}{title}</span>}
           {m.log && prefs.showLog && (
@@ -1383,7 +1436,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
         </div>
       )}
 
-      {log && (
+      {log && !afterHidden && (
         <div className="space-y-1.5 rounded-xl bg-surf p-3 text-sm">
           {adv?.showSystemPrompt && (
             <div className="rounded-lg bg-bg p-2">
@@ -1508,7 +1561,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
 
       {/* Sources drawer: below workspaces, above the message options.
         Hidden for research runs — sources live in the report side panel. */}
-      {!m.err && !hideBody && (
+      {!m.err && !hideBody && !afterHidden && (
         <SourcesPanel
           msgId={m.id}
           text={displayText}
@@ -1521,8 +1574,8 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
           claim={srcClaim}
         />
       )}
-      {(m.toolRounds ?? []).length > 0 && <MessageActions calls={(m.toolRounds ?? []).flatMap((round) => round.calls)} />}
-      {!m.err && (showSpeed || showTokens || showTime || !!replyCost) && (
+      {!afterHidden && (m.toolRounds ?? []).length > 0 && <MessageActions calls={(m.toolRounds ?? []).flatMap((round) => round.calls)} />}
+      {!afterHidden && !m.err && (showSpeed || showTokens || showTime || !!replyCost) && (
         <div aria-label="Reply details" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mu opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           {showSpeed && <span title="Generation speed">{m.tps!.toLocaleString(undefined, { maximumFractionDigits: 1 })} tok/s</span>}
           {showTokens && <span title="Output tokens">{replyTokens.toLocaleString()} tokens</span>}
@@ -1537,7 +1590,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
         so its buttons stayed on screen after the pointer left — unlike every
         other reply, and unlike the reply details above. Only the explicit
         "always show message actions" setting keeps the row visible now. */}
-      <div className={cx('flex flex-wrap items-center gap-0.5 transition-opacity', prefs.alwaysShowActions ? '' : 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100')}>
+      {!afterHidden && <div className={cx('flex flex-wrap items-center gap-0.5 transition-opacity', prefs.alwaysShowActions ? '' : 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100')}>
         {prefs.showReplyPicker !== false && m.alts && m.alts.length > 1 && !busy && (
           <>
             <Btn sm icon={ChevronLeft} title="Previous reply" disabled={(m.ai ?? 0) < 1} onClick={() => useS.getState().variant(m.id, (m.ai ?? 0) - 1)} />
@@ -1577,7 +1630,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
         ) : (
           <Btn icon={Trash2} title="Delete" onClick={() => setConfirmDel(true)} />
         ))}
-      </div>
+      </div>}
     </div>
   )
 })

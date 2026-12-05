@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { splitFadeUnits, rehypeFade, fadeCutoff, FADE_TAIL } = await import('./streamFade.ts')
+const { splitFadeUnits, rehypeFade, fadeCutoff, fadeDelay, FADE_TAIL, FADE_STEP, FADE_SPREAD } = await import('./streamFade.ts')
 
 const classesOf = (n) => {
   const c = n.properties?.className
@@ -63,6 +63,24 @@ test('only the newest words of a long block keep a fade span', () => {
   assert.equal(spans.length, FADE_TAIL)
   assert.equal(spans[0].children[0].value, `w${100 - FADE_TAIL} `)
   assert.equal(kids[0].type, 'text')                   // the earlier words stay plain
+})
+
+test('a release burst is staggered from its first word and capped', () => {
+  assert.equal(fadeDelay(5, 5), 0)
+  assert.equal(fadeDelay(8, 5), 3 * FADE_STEP)
+  assert.equal(fadeDelay(0, 5), 0)
+  assert.equal(fadeDelay(500, 0), FADE_SPREAD)
+})
+
+test('words released together carry a delay, older words do not', () => {
+  const tree = { type: 'root', children: [{ type: 'element', tagName: 'p', children: [{ type: 'text', value: 'one two three ' }] }] }
+  rehypeFade(FADE_TAIL, 1)(tree)
+  const spans = tree.children[0].children.filter((n) => n.type === 'element')
+  // The first word was already on screen in an earlier frame; the two new
+  // words wave in, the second one a step after the first.
+  assert.equal(spans[0].properties.style, undefined)
+  assert.equal(spans[1].properties.style, undefined)
+  assert.match(spans[2].properties.style, new RegExp(`--sd-fade-delay:${FADE_STEP}ms`))
 })
 
 test('a code block fades as one unit and keeps its own text', () => {

@@ -24,13 +24,21 @@ const IDLE_MS = 200
  *  browser (the module is imported by tests through no DOM at all). */
 const now = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now())
 
-export function useSmoothedStream(full: string, { pace, done = false, resume = false }: { pace: boolean; done?: boolean; resume?: boolean }): string {
+export type SmoothedStream = {
+  /** The part of the reply that may be on screen. */
+  text: string
+  /** Character index where this frame's release begins, so the renderer can
+   *  stagger exactly the words that arrived together. */
+  from: number
+}
+
+export function useSmoothedStream(full: string, { pace, done = false, resume = false }: { pace: boolean; done?: boolean; resume?: boolean }): SmoothedStream {
   // Without pacing the text is shown as it arrives (no state, no frame); with
   // it, the first paint starts empty and the buffer fills in. `resume` is for a
   // reply that is mounted again while it is still arriving: what was already on
   // screen stays on screen, and only the words that arrive next are paced,
   // instead of replaying the whole reply from nothing.
-  const [released, setReleased] = useState(() => (pace && !resume ? '' : full))
+  const [released, setReleased] = useState<SmoothedStream>(() => (pace && !resume ? { text: '', from: 0 } : { text: full, from: full.length }))
   const text = useRef(full)
   const at = useRef(pace && !resume ? 0 : full.length)
   const grewAt = useRef(now())
@@ -49,24 +57,28 @@ export function useSmoothedStream(full: string, { pace, done = false, resume = f
       if (at.current > s.length) {
         at.current = s.length
         grewAt.current = now()
-        setReleased(s)
+        setReleased({ text: s, from: 0 })
         return
       }
       if (at.current >= s.length) return
       // The stream has ended: show everything at once rather than keep the
-      // reader waiting for the buffer to catch up.
+      // reader waiting for the buffer to catch up. The renderer staggers the
+      // words that arrive together, so a fast reply still resolves as writing
+      // rather than appearing as a finished paragraph in one frame.
       if (done) {
+        const from = at.current
         at.current = s.length
         grewAt.current = now()
-        setReleased(s)
+        setReleased({ text: s, from })
         return
       }
       const words = Math.max(1, Math.ceil(wordCount(s, at.current) * CATCH_UP))
       const target = releaseTo(s, at.current, words)
       if (target > at.current) {
+        const from = at.current
         at.current = target
         grewAt.current = now()
-        setReleased(s.slice(0, target))
+        setReleased({ text: s.slice(0, target), from })
         if (target < s.length) raf = requestAnimationFrame(step)
         return
       }
@@ -85,9 +97,10 @@ export function useSmoothedStream(full: string, { pace, done = false, resume = f
         }, wait + 16)
         return
       }
+      const from = at.current
       at.current = s.length
       grewAt.current = now()
-      setReleased(s)
+      setReleased({ text: s, from })
     }
 
     if (at.current !== text.current.length) raf = requestAnimationFrame(step)
@@ -97,5 +110,5 @@ export function useSmoothedStream(full: string, { pace, done = false, resume = f
     }
   }, [full, pace, done])
 
-  return pace ? released : full
+  return pace ? released : { text: full, from: full.length }
 }

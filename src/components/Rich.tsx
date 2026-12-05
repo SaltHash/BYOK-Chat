@@ -8,7 +8,7 @@ import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeHighlight from 'rehype-highlight'
 import remend from 'remend'
-import { rehypeFade } from '../streamFade'
+import { FADE_TAIL, rehypeFade } from '../streamFade'
 import { common } from 'lowlight'
 import { Check, Copy, FileText, ImageOff } from 'lucide-react'
 import { Btn, cx, ImageLightbox, TextLightbox, ZoomableImage } from './ui'
@@ -450,7 +450,7 @@ const makeC = (bare: boolean, cites: CiteMap | undefined, live: boolean): any =>
   },
 })
 
-export default memo(function Rich({ t, bare = false, cites, blocks = false, live = false, fade = 0 }: { t: string; bare?: boolean; cites?: CiteMap; blocks?: boolean; live?: boolean; /** Fade-in duration in ms for a streaming reply; 0 disables it. */ fade?: number }) {
+export default memo(function Rich({ t, bare = false, cites, blocks = false, live = false, fade = 0, fadeFrom = 0, fadeTail = FADE_TAIL }: { t: string; bare?: boolean; cites?: CiteMap; blocks?: boolean; live?: boolean; /** Fade-in duration in ms for a streaming reply; 0 disables it. */ fade?: number; /** First word of the newest release burst; earlier words fade with no delay. */ fadeFrom?: number; /** How many trailing words keep a fade span (a whole burst, not just a tail). */ fadeTail?: number }) {
   /* A block that is still streaming is never balanced markdown. `remend` — the
    * incomplete-markdown pass streamdown ships — closes a half-typed **bold**,
    * `code` or [link]( so the live block renders with the formatting it will end
@@ -489,8 +489,10 @@ export default memo(function Rich({ t, bare = false, cites, blocks = false, live
   const fadeOn = fade > 0
   const rehypePlugins = useMemo(() => {
     const base = katexReady && katexPlugins ? [...REHYPE_BASE, ...katexPlugins, REHYPE_HIGHLIGHT] : [...REHYPE_BASE, REHYPE_HIGHLIGHT]
-    return fadeOn ? [...base, rehypeFade] : base
-  }, [katexReady, fadeOn])
+    // A rehype plugin is an attacher: this wrapper builds one for the current
+    // duration window and burst start, so unified still calls it with the tree.
+    return fadeOn ? [...base, () => rehypeFade(fadeTail, fadeFrom)] : base
+  }, [katexReady, fadeOn, fadeTail, fadeFrom])
   const body = (
     <ReactMarkdown
       remarkPlugins={BASE_PLUGINS}

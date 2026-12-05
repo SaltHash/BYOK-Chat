@@ -655,10 +655,19 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
    on mount and a re-parse that produces the same spans in the same order reuses
    their DOM nodes, so a word that is already on screen never fades again. The
    duration comes from Settings → Chats (Reply fade-in); 200ms is the fallback.
-   Only opacity moves: no layout, no paint of anything else. The span's own
-   `--sd-fade-ms` comes from the live body or the piece it sits in. */
-.sd-fade { animation: sd-fade-in 200ms ease-out both; animation-duration: var(--sd-fade-ms, 200ms); }
-@keyframes sd-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+   The motion is opacity plus a small rise, on a decelerating curve: words
+   arrive quickly and settle instead of appearing at one flat opacity. Both
+   properties are composited, so a burst of spans costs no layout. The words a
+   single release brought in carry `--sd-fade-delay` (set by the renderer), so
+   a paragraph that landed in one frame resolves as a short wave rather than
+   one flash; words released one at a time carry no delay. */
+.sd-fade { animation: sd-fade-in 200ms cubic-bezier(.22, 1, .36, 1) both; animation-duration: var(--sd-fade-ms, 200ms); animation-delay: var(--sd-fade-delay, 0ms); }
+/* A fade span is one word: inline-block gives it a transform box without
+   affecting where the line breaks. Whole units (pre, table, blockquote, img)
+   keep their own display. */
+span.sd-fade { display: inline-block; }
+@keyframes sd-fade-in { from { opacity: 0; transform: translateY(.16em); } to { opacity: 1; transform: translateY(0); } }
 /* A streaming body is re-rendered every frame; containing it keeps that work
    from invalidating the finished replies above and below it. Layout and style
    containment do that on their own: paint containment would also clip the

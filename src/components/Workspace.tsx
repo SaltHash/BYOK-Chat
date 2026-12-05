@@ -6,8 +6,9 @@ import { useS, uid, type Msg } from '../store'
 import { clampWorkspaceSplit } from '../layout'
 import type { ToolCall } from '../engine'
 import { Md } from './Md'
-import { Area, Btn, Confirm, Dialog, Field, Input, Modal, Seg, Sel, Toggle, cx } from './ui'
-import { buildZipEntries, workspaceLines, workspaceSize, buildFolderTree, expandedFoldersForPath, findWritingPath, groupWorkspaceVersions, sanitizePath, zipFilename, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, highlightLanguageFor, parseCsvPreview, isTruncatedContent, fileChangeStats, type Workspace, type WorkspaceRevision, type FileChangeStat } from '../workspace'
+import { Area, Btn, Confirm, Dialog, Field, Input, Modal, PdfLightbox, Seg, Sel, Toggle, cx } from './ui'
+import { buildZipEntries, workspaceLines, workspaceSize, workspaceBytes, isBinaryWorkspaceFile, buildFolderTree, expandedFoldersForPath, findWritingPath, groupWorkspaceVersions, sanitizePath, zipFilename, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, highlightLanguageFor, parseCsvPreview, isTruncatedContent, fileChangeStats, type Workspace, type WorkspaceFile, type WorkspaceRevision, type FileChangeStat } from '../workspace'
+import { blobGet } from '../storage/durable'
 
 const fence = (lang: string, code: string) => {
   const runs = code.match(/`{3,}/g)
@@ -58,23 +59,85 @@ export function useWorkspaceFiles(msg: Msg, live?: ToolCall[], workspace?: Works
   return { groups, isLive }
 }
 
-export function downloadAllFiles(groups: { path: string; versions: { action: string; content: string }[] }[], edits: Record<string, { content: string }[]>, workspaceName?: string) {
+const bytesOfB64 = (b64: string): Uint8Array => {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+/* A project download includes generated binaries: a PDF a run produced is
+ * part of the project, and quietly leaving it out of the zip would be worse
+ * than the little extra work of reading its bytes back from blob storage. */
+export async function downloadAllFiles(groups: { path: string; versions: { action: string; content: string; blobId?: string }[] }[], edits: Record<string, { content: string }[]>, workspaceName?: string) {
   const latest = (path: string) => {
     const g = groups.find((x) => x.path === path)!
-    const all = [...g.versions, ...((edits[path] ?? []).map((e) => ({ content: e.content })))]
-    return all[all.length - 1].content
+    const all = [...g.versions, ...((edits[path] ?? []).map((e) => ({ action: 'update', content: e.content, blobId: undefined })))]
+    return all[all.length - 1]
   }
   const files = groups.filter((g) => {
-    const all = [...g.versions, ...(edits[g.path] ?? []).map((e) => ({ action: 'update', content: e.content }))]
+    const all = [...g.versions, ...(edits[g.path] ?? []).map((e) => ({ action: 'update', content: e.content, blobId: undefined }))]
     return all[all.length - 1].action !== 'delete'
-  }).map((g) => ({ path: g.path, content: latest(g.path) }))
+  }).map((g) => ({ path: g.path, ...latest(g.path) }))
   if (!files.length) return
   const rootName = workspaceName ? workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'project' : ''
   const entries = buildZipEntries(files)
-  const zipPaths = entries.map((e) => ({ ...e, path: rootName ? `${rootName}/${e.path}` : e.path }))
+  const zipPaths = entries.map((e, i) => ({ ...e, path: rootName ? `${rootName}/${e.path}` : e.path, blobId: files[i]?.blobId }))
   const obj: Record<string, Uint8Array> = {}
-  for (const e of zipPaths) obj[e.path] = strToU8(e.content)
+  for (const e of zipPaths) {
+    if (e.blobId) {
+      const raw = await blobGet(e.blobId).catch(() => null)
+      try { const v = JSON.parse(raw ?? ''); if (typeof v?.b64 === 'string') { obj[e.path] = bytesOfB64(v.b64); continue } } catch { /* fall through to an empty entry */ }
+    }
+    obj[e.path] = strToU8(e.content ?? '')
+  }
   saveBlob(`${rootName || zipFilename(entries).replace(/\.zip$/, '')}.zip`, new Blob([zipSync(obj)], { type: 'application/zip' }))
+}
+
+/** Size label for a file row: a binary has no lines, so it reports its bytes. */
+const fileMeta = (f: { content: string; blobId?: string; size?: number; mime?: string }) =>
+  isBinaryWorkspaceFile(f)
+    ? (f.size != null ? workspaceBytes(f.size) : (f.mime ?? 'binary'))
+    : `${workspaceLines(f.content)} lines`
+
+/** The body of a generated file selected in the workspace panel or preview. */
+export function BinaryFileView({ file }: { file: WorkspaceFile }) {
+  const [b64, setB64] = useState<string | null>(null)
+  const [missing, setMissing] = useState(false)
+  const [pages, setPages] = useState(false)
+  useEffect(() => {
+    let live = true
+    if (!file.blobId) { setMissing(true); return }
+    void blobGet(file.blobId).then((raw) => {
+      if (!live) return
+      try {
+        const v = JSON.parse(raw ?? '')
+        if (typeof v?.b64 === 'string') setB64(v.b64)
+        else setMissing(true)
+      } catch { setMissing(true) }
+    }).catch(() => { if (live) setMissing(true) })
+    return () => { live = false }
+  }, [file.blobId])
+  if (missing) return <p className="px-4 py-3 text-sm text-mu">This file's contents are no longer in local storage.</p>
+  if (!b64) return <div aria-label="Loading file" className="mx-4 my-3 h-40 animate-pulse rounded-xl bg-surf" />
+  const name = sanitizePath(file.path).split('/').pop() || 'file'
+  const mime = file.mime || 'application/octet-stream'
+  const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(name)
+  const src = `data:${mime};base64,${b64}`
+  return (
+    <div className="grid min-h-0 flex-1 place-items-center overflow-auto p-6">
+      <div className="w-full max-w-md rounded-xl border border-bor bg-surf p-6 text-center">
+        <span className="mx-auto grid size-12 place-items-center rounded-xl bg-bg text-ac"><FileText size={22} /></span>
+        <p className="mt-3 break-words font-mono text-sm">{name}</p>
+        <p className="mt-1 text-xs text-mu">{mime}{file.size != null ? ` · ${workspaceBytes(file.size)}` : ''}</p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+          <a href={src} download={name} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-bor bg-bg px-3 py-1.5 text-sm font-medium transition-colors hover:bg-hov"><Download size={14} />Download</a>
+          {isPdf && <Btn v="soft" icon={Eye} onClick={() => setPages(true)}>Preview</Btn>}
+        </div>
+      </div>
+      {pages && <PdfLightbox data={b64} title={name} close={() => setPages(false)} />}
+    </div>
+  )
 }
 
 /* Line diff renderer (shared by the per-file Diff tab and compare mode). */
@@ -242,7 +305,7 @@ export async function exportGist(token: string, description: string, pub: boolea
 /* Shared folder/file tree used by both the workspace card and the side panel.
  * `variant` preserves each caller's styling; recursion + sorting live here once.
  * `stats` turns each changed file's line count into the diff badge beside it. */
-export function WorkspaceFileTree<T extends { path: string; content: string }>({
+export function WorkspaceFileTree<T extends { path: string; content: string; blobId?: string; size?: number; mime?: string }>({
   tree, expanded, selectedPath, onToggle, onSelect, variant = 'tile', stats,
 }: {
   tree: Record<string, { files: T[]; folders: Set<string> }>
@@ -294,7 +357,7 @@ export function WorkspaceFileTree<T extends { path: string; content: string }>({
                   className={cx('flex w-full items-center gap-2 rounded-md px-2 py-1 text-sm transition-colors hover:bg-hov', selected ? 'text-tx' : 'text-tx/90', variant === 'panel' && depth > 0 && 'ml-4')}
                   style={{ paddingLeft: path === '/' ? `${16 + indent}px` : `${16 + indent + 14}px`, backgroundColor: selected ? 'color-mix(in srgb, var(--ac) 12%, transparent)' : undefined }}
                   aria-current={variant === 'panel' && selected ? 'true' : undefined}
-                  aria-label={variant === 'panel' ? `${f.path} · ${workspaceLines(f.content)} lines` : undefined}
+                  aria-label={variant === 'panel' ? `${f.path} · ${fileMeta(f)}` : undefined}
                 >
                   <span className="shrink-0" style={{ color: FILE_ICON_COLOR }}><Icon size={variant === 'tile' ? 14 : 13} /></span>
                   <span className="min-w-0 truncate font-mono text-xs">{f.path.split('/').pop()}</span>
@@ -312,7 +375,7 @@ export function WorkspaceFileTree<T extends { path: string; content: string }>({
                       </span>
                     )
                   })()}
-                  <span className={cx('shrink-0 text-xs text-mu', !stats?.[f.path] || stats[f.path].status === 'same' ? 'ml-auto' : 'ml-1.5')}>{workspaceLines(f.content)} lines</span>
+                  <span className={cx('shrink-0 text-xs text-mu', !stats?.[f.path] || stats[f.path].status === 'same' ? 'ml-auto' : 'ml-1.5')}>{fileMeta(f)}</span>
                 </button>
               )
             })}
@@ -394,7 +457,7 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
   }, [stats])
   // Build nested folder tree for expandable folders
   const folderTree = useMemo(() => buildFolderTree(files), [files])
-  const incompleteFiles = files.filter((f) => f.truncated === true || isTruncatedContent(f.content))
+  const incompleteFiles = files.filter((f) => !isBinaryWorkspaceFile(f) && (f.truncated === true || isTruncatedContent(f.content)))
   /* What "Preview" opens: the page a static project is built around when there
      is one, else the newest file with any preview at all, else the newest
      file (the panel falls back to its code view for those). */
@@ -403,7 +466,7 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
     const any = [...files].reverse().find((f) => previewKindFor(f.path, f.language) !== 'code')
     return (html ?? any ?? files[files.length - 1])?.path
   }, [files])
-  const download = () => downloadAllFiles(files.map((f) => ({ path: f.path, versions: [{ action: 'create' as const, content: f.content }] })), {}, workspace.name)
+  const download = () => downloadAllFiles(files.map((f) => ({ path: f.path, versions: [{ action: 'create' as const, content: f.content, blobId: f.blobId }] })), {}, workspace.name)
 
   // Auto-expand only folders leading to the writing file; merge like the
   // panel so a null writingPath does not collapse what the user expanded.
@@ -629,9 +692,12 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
     ?? files.find(f => f.path === writingPath)
     ?? files[0]
   const selectedFilePath = selectedFile?.path ?? null
+  // A generated binary (a PDF from a code run) has no text to show, edit or
+  // diff: the panel gives it a file card with download and page preview.
+  const binary = !!selectedFile && isBinaryWorkspaceFile(selectedFile)
   // A file over the per-file cap is stored incomplete; make that visible before
   // the user downloads and runs a project that cannot build.
-  const incomplete = !!selectedFile && (selectedFile.truncated === true || isTruncatedContent(selectedFile.content))
+  const incomplete = !!selectedFile && !binary && (selectedFile.truncated === true || isTruncatedContent(selectedFile.content))
   const copy = (s: string) => { navigator.clipboard?.writeText(s) }
   const downloadOne = (p: string, content: string) => saveBlob(base(p), new Blob([content], { type: 'text/plain;charset=utf-8' }))
 
@@ -699,7 +765,7 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
   // Build folder tree for expandable folders
   const folderTree = useMemo(() => buildFolderTree(files), [files])
 
-  const kind = selectedFile ? previewKindFor(selectedFile.path, selectedFile.language) : 'code'
+  const kind = selectedFile && !binary ? previewKindFor(selectedFile.path, selectedFile.language) : 'code'
   const canPreview = kind !== 'code'
   /* The tab group must highlight the view actually shown: a non-previewable
      file leaves `view` on "preview", which is not one of its tabs. */
@@ -769,21 +835,21 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
         {selectedFile && (
           <div className="flex min-h-0 flex-1 flex-col bg-code">
             <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
-              <span className="text-xs text-mu">{workspaceLines(selectedFile.content)} lines · {workspaceSize(selectedFile.content)}</span>
+              <span className="text-xs text-mu">{binary ? (isBinaryWorkspaceFile(selectedFile) ? (selectedFile.mime ?? 'binary') : '') : `${workspaceLines(selectedFile.content)} lines · ${workspaceSize(selectedFile.content)}`}</span>
               {selectedFile.path === writingPath && <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-ac"><span className="size-1.5 animate-pulse rounded-full bg-ac" />Writing…</span>}
               <span className="flex-1" />
-              <Seg kind="tabs" size="sm" label="File view" v={shownView} set={setView}
-                opts={(['code', 'preview', 'diff'] as const).filter((v) => v !== 'preview' || canPreview).map((v) => [v, v === 'code' ? 'Code' : v === 'preview' ? 'Preview' : 'Diff'] as [typeof v, string])} />
+              {!binary && <Seg kind="tabs" size="sm" label="File view" v={shownView} set={setView}
+                opts={(['code', 'preview', 'diff'] as const).filter((v) => v !== 'preview' || canPreview).map((v) => [v, v === 'code' ? 'Code' : v === 'preview' ? 'Preview' : 'Diff'] as [typeof v, string])} />}
               {canPreview && shownView === 'preview' && (
                 <>
                   <Btn sm icon={ExternalLink} title="Pop out preview" onClick={() => setPreviewWindow('window')} />
                   <Btn sm icon={Maximize2} title="Full screen preview" onClick={() => setPreviewWindow('full')} />
                 </>
               )}
-              <Btn sm icon={flash === 'download' ? Check : Download} title="Download file" onClick={() => { downloadOne(selectedFile.path, selectedFile.content); flashFor('download') }} />
-              <Btn sm icon={Pencil} title="Edit locally" onClick={() => { setDraft(selectedFile.content); setEditing(true); setView('code') }} />
-              <Btn sm icon={flash === 'copy' ? Check : Copy} title="Copy file" onClick={() => { copy(selectedFile.content); flashFor('copy') }} />
-              <Btn sm icon={Send} title="Ask about this file in chat" onClick={askAboutFile} />
+              {!binary && <Btn sm icon={flash === 'download' ? Check : Download} title="Download file" onClick={() => { downloadOne(selectedFile.path, selectedFile.content); flashFor('download') }} />}
+              {!binary && <Btn sm icon={Pencil} title="Edit locally" onClick={() => { setDraft(selectedFile.content); setEditing(true); setView('code') }} />}
+              {!binary && <Btn sm icon={flash === 'copy' ? Check : Copy} title="Copy file" onClick={() => { copy(selectedFile.content); flashFor('copy') }} />}
+              {!binary && <Btn sm icon={Send} title="Ask about this file in chat" onClick={askAboutFile} />}
               <Btn sm icon={Trash2} title="Delete file" onClick={() => setConfirmDelete(true)} />
             </div>
             {incomplete && (
@@ -791,7 +857,7 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
                 This file is incomplete: it was cut at the per-file limit. Ask the AI to continue it before downloading or running the project.
               </p>
             )}
-            {view === 'diff' && (
+            {view === 'diff' && !binary && (
               <div className="flex flex-wrap items-center gap-2 px-4 pt-2 text-xs text-mu">
                 <DiffIcon size={13} className="shrink-0" />
                 <span>vs</span>
@@ -819,8 +885,10 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
                 )}
               </div>
             )}
-            <div className={cx('min-h-0 flex-1', view === 'preview' && canPreview && !editing ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
-              {editing ? (
+            <div className={cx('min-h-0 flex-1', (binary || (view === 'preview' && canPreview)) && !editing ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
+              {binary ? (
+                <BinaryFileView file={selectedFile!} />
+              ) : editing ? (
                 <div className="flex h-full min-h-0 flex-col gap-2 p-4">
                   <Area autoFocus value={draft} set={setDraft} spellCheck={false} tone="bg" resize={false} className="min-h-0 flex-1 font-mono" />
                   <div className="flex justify-end gap-2">
@@ -873,7 +941,10 @@ function GistModal({ workspace, revision, close }: { workspace: Workspace; revis
   const share = async () => {
     setBusy(true); setError(''); setResult(null)
     try {
-      const url = await exportGist(token, desc, pub, revision.files)
+      // A gist is text only: a generated PDF is left to the workspace download.
+      const files = revision.files.filter((f) => !isBinaryWorkspaceFile(f))
+      if (!files.length) throw Error('This revision holds only binary files, which a gist cannot carry. Use the workspace download instead.')
+      const url = await exportGist(token, desc, pub, files)
       setResult(url)
     } catch (x: any) { setError(String(x?.message ?? x)) }
     finally { setBusy(false) }

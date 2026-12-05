@@ -36,12 +36,22 @@ const reducedMotion = () => {
   assert.fail('no reduced-motion rule turns the reply fade off')
 }
 
-test('the fade animation only changes opacity', () => {
+test('the fade animation only changes opacity and transform', () => {
   const frames = block(/@keyframes sd-fade-in/)
   const props = [...frames.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1])
-  assert.deepEqual([...new Set(props)].sort(), ['opacity'])
-  assert.match(frames, /from\s*\{\s*opacity:\s*0;/)
-  assert.match(frames, /to\s*\{\s*opacity:\s*1;/)
+  // Composited properties only: anything else (width, top, filter) would put
+  // layout or paint on the hot path of every released word.
+  assert.deepEqual([...new Set(props)].sort(), ['opacity', 'transform'])
+  assert.match(frames, /from\s*\{\s*opacity:\s*0;\s*transform:/)
+  assert.match(frames, /to\s*\{\s*opacity:\s*1;\s*transform:\s*translateY\(0\);/)
+})
+
+test('the word offset in a released burst becomes a delay', () => {
+  const rule = block(/\.sd-fade\s*\{/)
+  // The renderer sets --sd-fade-delay per word; a word released on its own has
+  // none and starts immediately.
+  assert.match(rule, /animation-delay:\s*var\(--sd-fade-delay,\s*0ms\)/)
+  assert.match(rule, /cubic-bezier\(/)
 })
 
 test('a faded word always ends visible and takes its duration from the body', () => {

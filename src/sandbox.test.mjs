@@ -68,7 +68,7 @@ test('a hosted sandbox is described as having packages and file transfer', () =>
   assert.match(note, /never run a package install/)
   assert.match(note, /files/)
   assert.match(note, /outputs/)
-  assert.match(note, /download link/)
+  assert.match(note, /saved in the workspace beside the reply/)
   assert.doesNotMatch(note, /No third-party libraries are available/)
   // The local sandbox keeps its honest warning and explains the Python-only
   // filesystem.

@@ -9,7 +9,7 @@ import { PathSwitch } from './PathSwitch'
 import { loadChunkOr } from '../chunkLoad'
 import type { CiteMap } from './Rich'
 
-type RichProps = { t: string; bare?: boolean; cites?: CiteMap; blocks?: boolean; live?: boolean; fade?: number }
+type RichProps = { t: string; bare?: boolean; cites?: CiteMap; blocks?: boolean; live?: boolean; fade?: number; fadeFrom?: number; fadeTail?: number }
 
 /** If the renderer's chunk cannot be fetched (a deploy replaced the old
  *  hashed file while this tab stayed open, or the connection dropped twice),
@@ -23,10 +23,10 @@ const PlainRich = memo(({ t }: RichProps) => <p className="whitespace-pre-wrap">
 // chunk names no longer exist, so the load recovers instead of 404ing.
 const Rich = lazy(() => loadChunkOr<{ default: ComponentType<RichProps> }>(() => import('./Rich'), { default: PlainRich }))
 
-export function Md({ t, bare = false, cites, blocks = false, live = false, fade = 0 }: { t: string; bare?: boolean; cites?: CiteMap; blocks?: boolean; live?: boolean; fade?: number }) {
+export function Md({ t, bare = false, cites, blocks = false, live = false, fade = 0, fadeFrom, fadeTail }: { t: string; bare?: boolean; cites?: CiteMap; blocks?: boolean; live?: boolean; fade?: number; fadeFrom?: number; fadeTail?: number }) {
   return (
     <Suspense fallback={<p className="whitespace-pre-wrap">{t}</p>}>
-      <Rich t={t} bare={bare} cites={cites} blocks={blocks} live={live} fade={fade} />
+      <Rich t={t} bare={bare} cites={cites} blocks={blocks} live={live} fade={fade} fadeFrom={fadeFrom} fadeTail={fadeTail} />
     </Suspense>
   )
 }

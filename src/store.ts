@@ -37,7 +37,7 @@ let workspaceWritesPending = false
 const sendPause = new Set<string>()
 import { usable, modelsOf, modelNameOf } from './models'
 import { splitEntry, playlistEntries, applyCommandTemplate, composeFullInput, planRequest } from './chatPlan'
-import { migrateLegacyCanvasGroups, applyWorkspaceCall, activeWorkspaceId, resolveWorkspaceTarget, workspaceFallbackName, improveWorkspaceName, extractWorkspaceIds, isWorkspaceReadAction, workspaceTree, WORKSPACE_RESULT_FILES, type Workspace } from './workspace'
+import { migrateLegacyCanvasGroups, applyWorkspaceCall, activeWorkspaceId, resolveWorkspaceTarget, workspaceFallbackName, improveWorkspaceName, addWorkspaceBinaryFiles, extractWorkspaceIds, isWorkspaceReadAction, workspaceTree, WORKSPACE_RESULT_FILES, type Workspace } from './workspace'
 import { BLANK_DOCS, normDocs, type DocPrefs } from './docs'
 export { BLANK_DOCS, normDocs, type DocPrefs }
 import { rankMemories, mergeMemory, RouteCache, orderEndpoints, recordRoute, type RouteStat, type RoutingMode } from './recall'
@@ -2877,16 +2877,35 @@ export const useS = create<S>()(
                 const result = await runCodeWithSandbox(language, code, prefs, { files: inputs, outputs })
                 // Generated files go to local blob storage like generated images:
                 // a base64 PDF must never enter the chat text or the context.
-                const refs: string[] = []
-                for (const file of result.files ?? []) {
+                const saved = await Promise.all((result.files ?? []).map(async (file) => {
                   const fileId = `file-${uid()}`
-                  const saved = await blobPut(fileId, JSON.stringify({ name: file.name, mime: file.mime, b64: file.b64 })).catch(() => null)
-                  if (saved) refs.push(`[file:${fileId}]`)
+                  const put = await blobPut(fileId, JSON.stringify({ name: file.name, mime: file.mime, b64: file.b64 })).catch(() => null)
+                  return put ? { fileId, name: file.name, mime: file.mime ?? '', size: Math.floor(file.b64.length * 3 / 4) } : null
+                }))
+                const generated = saved.filter((f): f is NonNullable<typeof f> => !!f)
+                let text = formatCodeResult(language, result)
+                /* A run's output belongs beside the files the reply is working
+                 * on, not in a download chip under it: the workspace card and
+                 * panel give it a name, a size, a page preview and a download.
+                 * The base64 itself still never leaves blob storage. */
+                if (generated.length) {
+                  const st = get()
+                  const target = activeWorkspaceForChat(st, id)
+                  const res = addWorkspaceBinaryFiles(st.workspaces, {
+                    workspaceId: target.id,
+                    workspaceName: workspaceFallbackName({ chatTitle: st.chats.find((c) => c.id === id)?.title }),
+                    msgId: mid,
+                    revisionName: generated.length === 1 ? `Generated ${generated[0].name}` : 'Generated files',
+                    files: generated.map((f) => ({ path: f.name, blobId: f.fileId, mime: f.mime, size: f.size })),
+                  }, { uid })
+                  set((s) => ({
+                    workspaces: res.workspaces,
+                    selectedRevision: { ...s.selectedRevision, [res.workspaceId]: res.revisionId },
+                  }))
+                  edit(id, mid, (m) => (m.workspaceIds?.includes(res.workspaceId) ? m : { ...m, workspaceIds: [...(m.workspaceIds ?? []), res.workspaceId] }))
+                  text = `${text}\n\nSaved in the workspace (workspaceId "${res.workspaceId}"): ${generated.map((f) => f.name).join(', ')}. The user downloads or previews them there.`
                 }
-                const text = formatCodeResult(language, result)
-                return refs.length
-                  ? `${text}\n\nGenerated files, shown as download links beside this reply: ${(result.files ?? []).map((f) => f.name).join(', ')}\n${refs.join(' ')}`
-                  : text
+                return text
               },
               ask: async (raw: { question?: unknown; options?: unknown; allowText?: unknown }) => {
                 const question = normalizeQuestionInput(raw)

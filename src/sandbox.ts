@@ -313,7 +313,7 @@ export function codeRunNote(prefs: {
     : 'The sandbox template may ship Python packages (the E2B code interpreter template usually includes pypdf, pdfplumber and reportlab). Check with an import before relying on one, never run a package install, and if a package is missing say so plainly rather than pretending it worked.'
   const fileLine = local
     ? '- Pass files already attached to the conversation with `files` (the names shown in the attachments list), and name files the snippet creates in `outputs` so the user gets them back. Both work in the Python sandbox, which has a working directory; the JavaScript sandbox has no filesystem.'
-    : '- Pass files already attached to the conversation with `files` (the names shown in the attachments list) to place them in the working directory, and name files the snippet creates in `outputs` so the user gets a download link. Read and write them by their bare names, like document-1.pdf.'
+    : '- Pass files already attached to the conversation with `files` (the names shown in the attachments list) to place them in the working directory, and name files the snippet creates in `outputs` so they are saved in the workspace beside the reply for preview and download. Read and write them by their bare names, like document-1.pdf.'
   return [
     '## Code execution',
     `- \`run_code\` runs in ${place}. You can run ${only}${both ? ' — pick the language per call' : ' only; do not offer the other one'}.`,

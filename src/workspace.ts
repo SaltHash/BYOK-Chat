@@ -466,9 +466,96 @@ export function expandedFoldersForPath(filePath: string | null | undefined): Rec
  * Workspace (first-class entity) types and migration helpers
  * ============================================================================ */
 
-export type WorkspaceFile = { path: string; language: string; content: string; truncated?: boolean }
+export type WorkspaceFile = {
+  path: string
+  language: string
+  content: string
+  truncated?: boolean
+  /* A generated binary (a PDF, a filled form) keeps its bytes in local blob
+   * storage like generated images: the chat and the workspace never carry
+   * base64. `content` stays empty for these files. */
+  blobId?: string
+  mime?: string
+  /** Decoded size in bytes, for the file tree. */
+  size?: number
+}
 export type WorkspaceRevision = { id: string; name: string; msgId: string; files: WorkspaceFile[]; createdAt: number }
 export type Workspace = { id: string; name: string; revisions: WorkspaceRevision[]; viewDefault?: 'pinned' | 'latest' }
+
+/** True for a workspace file whose bytes live in blob storage. */
+export function isBinaryWorkspaceFile(f: { blobId?: string } | null | undefined): boolean {
+  return typeof f?.blobId === 'string' && f.blobId.length > 0
+}
+
+/** Byte count as a short size: 820 B, 12.4 KB, 1.20 MB. */
+export function workspaceBytes(n: number): string {
+  const v = Math.max(0, Math.round(Number(n) || 0))
+  return v < 1024 ? `${v} B` : v < 1024 * 1024 ? `${(v / 1024).toFixed(1)} KB` : `${(v / 1024 / 1024).toFixed(2)} MB`
+}
+
+export type WorkspaceBinary = { path: string; blobId: string; mime: string; size?: number }
+
+/** Add generated binary files to the workspace a reply is writing in.
+ *
+ * A file a sandbox run produces (a merged PDF, a filled form) belongs beside
+ * the source files the model wrote, not in a download chip under the reply.
+ * A workspace is created when the chat has none, and a reply that already
+ * wrote text files updates its own revision instead of starting another. */
+export function addWorkspaceBinaryFiles(
+  workspaces: Record<string, Workspace>,
+  input: { workspaceId?: string; workspaceName?: string; msgId: string; revisionName?: string; files: WorkspaceBinary[] },
+  ctx: { uid: () => string; now?: number },
+): { workspaces: Record<string, Workspace>; workspaceId: string; revisionId: string } {
+  const now = ctx.now ?? Date.now()
+  const added: WorkspaceFile[] = []
+  const paths = new Set<string>()
+  for (const f of input.files) {
+    const path = sanitizePath(f.path)
+    if (!path || paths.has(path)) continue
+    paths.add(path)
+    added.push({ path, language: 'binary', content: '', blobId: f.blobId, mime: f.mime || 'application/octet-stream', ...(f.size != null ? { size: f.size } : {}) })
+  }
+  if (!added.length) throw Error('No generated files to add.')
+  const merge = (files: WorkspaceFile[]): WorkspaceFile[] => {
+    const out = files.map((f) => (paths.has(f.path) ? added.find((a) => a.path === f.path)! : f))
+    for (const a of added) if (!out.some((f) => f.path === a.path)) out.push(a)
+    return out
+  }
+  const existing = input.workspaceId ? workspaces[input.workspaceId] : undefined
+  if (!existing) {
+    const id = ctx.uid()
+    const revisionId = ctx.uid()
+    return {
+      workspaces: {
+        ...workspaces,
+        [id]: { id, name: String(input.workspaceName ?? '').trim().slice(0, 80) || 'Workspace', revisions: [{ id: revisionId, name: String(input.revisionName ?? '').trim() || 'Generated files', msgId: input.msgId, files: added, createdAt: now }] },
+      },
+      workspaceId: id,
+      revisionId,
+    }
+  }
+  const latest = existing.revisions[existing.revisions.length - 1]
+  if (latest && latest.msgId === input.msgId) {
+    const revision = { ...latest, files: merge(latest.files) }
+    return {
+      workspaces: { ...workspaces, [existing.id]: { ...existing, revisions: [...existing.revisions.slice(0, -1), revision] } },
+      workspaceId: existing.id,
+      revisionId: revision.id,
+    }
+  }
+  const revision: WorkspaceRevision = {
+    id: ctx.uid(),
+    name: String(input.revisionName ?? '').trim() || 'Generated files',
+    msgId: input.msgId,
+    files: merge(latest?.files ?? []),
+    createdAt: now,
+  }
+  return {
+    workspaces: { ...workspaces, [existing.id]: { ...existing, revisions: [...existing.revisions, revision] } },
+    workspaceId: existing.id,
+    revisionId: revision.id,
+  }
+}
 
 /** Migrate legacy per-message canvas groups into Workspace entities. */
 export function migrateLegacyCanvasGroups(chats: { msgs: any[] }[]): { workspaces: Record<string, Workspace>; selectedRevision: Record<string, string> } {  const workspaces: Record<string, Workspace> = {}
@@ -1659,6 +1746,10 @@ const oversizeError = (p: string, chars: number) => Error(
 function applyOneFileOp(files: WorkspaceFile[], op: WorkspaceFileOp): { files: WorkspaceFile[]; note: string } {
   const p = sanitizePath(op.path)
   if (!p || p === 'file.txt') throw Error('path resolved to an invalid or empty name after sanitization')
+  const binary = files.find((f) => f.path === p && isBinaryWorkspaceFile(f))
+  if (binary && op.action !== 'delete' && op.action !== 'move') {
+    throw Error(`${p} is a binary file (${binary.mime ?? 'unknown type'}). It cannot be read or edited as text; use run_code to process it and write any result as a new file.`)
+  }
   if (op.action === 'delete') {
     if (!files.some((f) => f.path === p)) throw Error(`File not found for delete: ${p}`)
     return { files: files.filter((f) => f.path !== p), note: `${p} deleted` }
@@ -1797,6 +1888,9 @@ export function applyWorkspaceCall(
     if (!file) {
       const available = latestRead.files.map((f) => f.path).slice(-20)
       throw Error(`File not found for ${action}: ${wanted}${available.length ? `. Available files: ${available.join(', ')}` : ''}`)
+    }
+    if (isBinaryWorkspaceFile(file)) {
+      throw Error(`${file.path} is a binary file (${file.mime ?? 'unknown type'}) and has no text to ${action}. Use run_code with the file in its \`files\` and read the result from the run.`)
     }
 
     if (action === 'read') {

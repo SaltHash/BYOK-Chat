@@ -310,7 +310,7 @@ Do not print a whole PDF into the tool result. Start with the page count, then e
 
 - Call run_code with language "python". Python is the only runtime with a filesystem.
 - Pass the PDF's attachment name in files, exactly as the attachments list shows it (for example document-1.pdf). It is copied into the working directory, so open it by that bare name: PdfReader("document-1.pdf"). Up to eight files per run.
-- List every file you create in outputs, as a relative path (merged.pdf, filled.pdf). It is read back after the run and shown to the user as a download link. If you do not list it, the user never receives it, because the sandbox is deleted after the run.
+- List every file you create in outputs, as a relative path (merged.pdf, filled.pdf). It is read back after the run and saved in the workspace, where the user previews and downloads it. If you do not list it, the user never receives it, because the sandbox is deleted after the run.
 - A hosted sandbox template may ship pypdf, pdfplumber, reportlab and pypdfium2; the E2B code interpreter template does. Check with an import before relying on a library you are unsure about. Never run a package install. If a library is missing, say so and use what is available instead of pretending it worked.
 - The browser's local Python sandbox has the standard library only (plus any packages the user enabled). A PDF library is usually unavailable there, so offer to extract the text instead, or ask for a remote sandbox.
 - There is no network access inside the sandbox, so download nothing and call no service. OCR tools need system binaries that a sandbox often lacks; if they are missing, say so plainly.

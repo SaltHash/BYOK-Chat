@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, parseCsvPreview, fileChangeStats, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, WORKSPACE_READ_MAX_LINES } = await import('./workspace.ts')
+const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, parseCsvPreview, fileChangeStats, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, addWorkspaceBinaryFiles, isBinaryWorkspaceFile, workspaceBytes, WORKSPACE_READ_MAX_LINES } = await import('./workspace.ts')
 
 test('workspace edits require the file to have been read in the same reply', () => {
   const uid = (() => { let n = 0; return () => `id-${++n}` })()
@@ -1076,4 +1076,40 @@ test('compactWorkspaceHistory drops duplicate inspection snapshots only', () => 
   assert.equal(calls[6].diff, '-c\n+d')
   // The stored history keeps everything.
   assert.deepEqual(JSON.parse(rounds[0].calls[0].result).matches, [{ path: 'a.js', line: 1, text: 'TODO' }])
+})
+
+const ids = () => { let n = 0; return () => `id${++n}` }
+
+test('a generated binary joins the workspace beside its text files', () => {
+  const made = addWorkspaceBinaryFiles({}, {
+    workspaceName: 'Quarterly report', msgId: 'm1',
+    files: [{ path: 'out/report.pdf', blobId: 'file-1', mime: 'application/pdf', size: 2048 }],
+  }, { uid: ids() })
+  const ws = made.workspaces[made.workspaceId]
+  assert.equal(ws.name, 'Quarterly report')
+  assert.equal(ws.revisions.length, 1)
+  assert.equal(ws.revisions[0].msgId, 'm1')
+  assert.equal(ws.revisions[0].files[0].path, 'out/report.pdf')
+  assert.equal(ws.revisions[0].files[0].blobId, 'file-1')
+  assert.equal(isBinaryWorkspaceFile(ws.revisions[0].files[0]), true)
+  assert.equal(workspaceBytes(2048), '2.0 KB')
+})
+
+test('binaries from the same reply share its revision; a later reply gets a new one', () => {
+  const uid = ids()
+  const first = addWorkspaceBinaryFiles({}, { workspaceName: 'Files', msgId: 'm1', files: [{ path: 'a.pdf', blobId: 'b1', mime: 'application/pdf' }] }, { uid })
+  const same = addWorkspaceBinaryFiles(first.workspaces, { workspaceId: first.workspaceId, msgId: 'm1', files: [{ path: 'b.pdf', blobId: 'b2', mime: 'application/pdf' }] }, { uid })
+  assert.equal(same.workspaces[same.workspaceId].revisions.length, 1)
+  assert.deepEqual(same.workspaces[same.workspaceId].revisions[0].files.map((f) => f.path), ['a.pdf', 'b.pdf'])
+  const later = addWorkspaceBinaryFiles(same.workspaces, { workspaceId: same.workspaceId, msgId: 'm2', files: [{ path: 'c.pdf', blobId: 'b3', mime: 'application/pdf' }] }, { uid })
+  assert.equal(later.workspaces[later.workspaceId].revisions.length, 2)
+  assert.deepEqual(later.workspaces[later.workspaceId].revisions[1].files.map((f) => f.path), ['a.pdf', 'b.pdf', 'c.pdf'])
+})
+
+test('a binary workspace file refuses a text read instead of returning nothing', () => {
+  const made = addWorkspaceBinaryFiles({}, { workspaceName: 'Files', msgId: 'm1', files: [{ path: 'scan.pdf', blobId: 'b1', mime: 'application/pdf' }] }, { uid: ids() })
+  assert.throws(
+    () => applyWorkspaceCall(made.workspaces, { workspaceId: made.workspaceId, action: 'read', path: 'scan.pdf' }, { msgId: 'm1', uid: ids() }),
+    /binary file/,
+  )
 })

@@ -4,8 +4,13 @@
  * `<span class="sd-fade">`, and the CSS animation runs once, when that span is
  * created. A re-parse of the growing document produces the same spans in the
  * same order, so React keeps the existing DOM nodes: only words that are new
- * since the last frame mount, so only they fade. There is deliberately no
- * per-word delay — cadence comes from the pacing buffer, not from the parser.
+ * since the last frame mount, so only they fade.
+ *
+ * Words that arrived in the same release carry a small increasing delay (see
+ * `fadeDelay`), so a paragraph handed over in one frame resolves as a wave
+ * instead of one flat flash. A word released on its own starts immediately.
+ * The delay is a per-span CSS variable, not a timer: the browser owns it, and
+ * the animation stays on the compositor (opacity and transform only).
  *
  * Only the newest words of a document keep a span (see `fadeCutoff`). A word
  * needs one only while it is new, and the block still being written is
@@ -38,11 +43,27 @@ const MATH = /(^|\s)(katex|katex-display|math|math-inline|math-display|mermaid)(
 
 /** How many of a document's most recent units keep a fade span. */
 export const FADE_TAIL = 64
+/** The largest window a single burst may fade. A fast model can hand over a
+ *  whole page in one frame; staggering that many words is still cheap because
+ *  each span animates only opacity and transform, but past this the wave is
+ *  longer than a reader will wait, so it is capped. */
+export const FADE_MAX_TAIL = 320
+/** Milliseconds between neighbouring words inside one release burst. */
+export const FADE_STEP = 9
+/** Longest delay any word in a burst may carry. */
+export const FADE_SPREAD = 280
 
 /** The first unit that still fades; every unit before it stays plain text. A
  *  unit is a word (with the whitespace that follows it) or a whole block. */
 export function fadeCutoff(total: number, tail: number = FADE_TAIL): number {
   return Math.max(0, total - Math.max(0, tail))
+}
+
+/** Delay for the unit at `index`, measured from the first unit of the release
+ *  burst. Words released one at a time start at once; a paragraph that arrived
+ *  in a single frame resolves as a short wave instead of one flat flash. */
+export function fadeDelay(index: number, from: number, step: number = FADE_STEP, spread: number = FADE_SPREAD): number {
+  return Math.round(Math.min(Math.max(0, index - from) * step, spread))
 }
 
 type Node = {
@@ -62,7 +83,7 @@ const classOf = (n: Node): string => {
   return Array.isArray(c) ? c.join(' ') : typeof c === 'string' ? c : ''
 }
 
-const addFadeClass = (n: Node) => {
+const addFadeClass = (n: Node, delay = 0) => {
   const props = (n.properties ??= {})
   const current = props.className
   const list = Array.isArray(current)
@@ -72,6 +93,7 @@ const addFadeClass = (n: Node) => {
       : []
   if (!list.includes(FADE)) list.push(FADE)
   props.className = list
+  if (delay > 0) props.style = `--sd-fade-delay:${delay}ms`
 }
 
 /** The units a reply fades in as: a word with the whitespace that follows it,
@@ -117,12 +139,15 @@ function collect(n: Node, out: Unit[], from: number): number {
   return total
 }
 
-/** Wrap (or class-name) only the units at or after `keep`'s cutoff. */
-function fadeTail(tree: Node, keep: number): void {
+/** Wrap (or class-name) only the units at or after `keep`'s cutoff. `from` is
+ *  the first unit of the newest release burst: units before it still keep a
+ *  span (so a re-parse reuses their DOM), but they carry no delay. */
+function fadeTail(tree: Node, keep: number, from: number): void {
   const units: Unit[] = []
   const total = collect(tree, units, 0)
   const cutoff = fadeCutoff(total, keep)
   if (total <= cutoff) return
+  const burst = Math.max(cutoff, Number.isFinite(from) ? Math.max(0, from) : 0)
   /* Replacements are applied per parent, from the last child backwards, so the
    * offsets of the ones still to do stay valid. */
   const edits = new Map<Node, { index: number; nodes: Node[] }[]>()
@@ -134,7 +159,7 @@ function fadeTail(tree: Node, keep: number): void {
 
   for (const unit of units) {
     if (!unit.units) {
-      if (unit.start >= cutoff && unit.node) addFadeClass(unit.node)
+      if (unit.start >= cutoff && unit.node) addFadeClass(unit.node, fadeDelay(unit.start, burst))
       continue
     }
     const from = cutoff - unit.start
@@ -150,7 +175,8 @@ function fadeTail(tree: Node, keep: number): void {
           nodes.push({ type: 'text', value: plain })
           plain = ''
         }
-        nodes.push({ type: 'element', tagName: 'span', properties: { className: [FADE] }, children: [{ type: 'text', value: part.t }] })
+        const delay = fadeDelay(unit.start + u, burst)
+        nodes.push({ type: 'element', tagName: 'span', properties: { className: [FADE], ...(delay > 0 ? { style: `--sd-fade-delay:${delay}ms` } : {}) }, children: [{ type: 'text', value: part.t }] })
       } else plain += part.t
     }
     // Nothing in this node fades (whitespace only): leave it exactly as it is.
@@ -165,7 +191,7 @@ function fadeTail(tree: Node, keep: number): void {
   }
 }
 
-export function rehypeFade(tail: number = FADE_TAIL) {
+export function rehypeFade(tail: number = FADE_TAIL, from = 0) {
   const keep = typeof tail === 'number' && Number.isFinite(tail) && tail > 0 ? tail : FADE_TAIL
-  return (tree: Node) => { fadeTail(tree, keep) }
+  return (tree: Node) => { fadeTail(tree, keep, from) }
 }
