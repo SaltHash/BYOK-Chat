@@ -20,7 +20,7 @@ const um = { id: 'u1', r: 'user', t: 'hello' }
 
 test('the system prompt always states the current UTC date', () => {
   const p = planRequest(state(), um, {})
-  assert.match(p.sys, /Current date and time \(UTC\): \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC/)
+  assert.match(p.sys, /Current date \(UTC\): \d{4}-\d{2}-\d{2} \([A-Z][a-z]+\)\./)
 })
 
 test('prompt variables are resolved in the user-facing system prompt', () => {

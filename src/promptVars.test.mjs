@@ -40,11 +40,12 @@ test('applyPromptVars never throws on odd input', () => {
   assert.equal(applyPromptVars(42, NOW), '')
 })
 
-test('dateContext states the current UTC date and time', () => {
+test('dateContext states the current UTC date without a clock', () => {
   const line = dateContext(NOW)
-  assert.match(line, /2026-10-21/)
-  assert.match(line, /UTC/)
-  assert.match(line, /Wednesday/)
+  assert.equal(line, 'Current date (UTC): 2026-10-21 (Wednesday).')
+  // This line heads the system prompt. A per-second clock made every request's
+  // prefix different, so no provider cache could ever hit it.
+  assert.equal(dateContext(new Date(NOW.getTime() + 1000)), line)
 })
 
 test('every advertised variable resolves to a value', () => {
