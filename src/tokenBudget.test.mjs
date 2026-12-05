@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { GENERAL_PROMPT_TEXT, DEFAULT_PROMPT_PRESETS, DEFAULT_FEATURES } from './store.ts'
 import { DEFAULT_QUALITIES } from './flair.ts'
-import { DEFAULT_SKILL_STATE } from './skills.ts'
+import { BUILTIN_SKILLS, DEFAULT_SKILL_STATE, SKILL_TOOL_NAME } from './skills.ts'
 import { planRequest } from './chatPlan.ts'
-import { toolsFor } from './engine.ts'
+import { SKILL_BACKED_SCHEMA, TOOL_REGISTRY, toolsFor } from './engine.ts'
 import { DEFAULT_TOOLS } from './meta.ts'
 
 /* Every turn pays for the system prompt and every enabled tool schema before
@@ -17,9 +17,11 @@ import { DEFAULT_TOOLS } from './meta.ts'
  * Measured at 4 characters per token, the same scale as the context meter:
  *   before the 2026-12 audit:  8,072 (system 1,848 + tools 6,224, including
  *     the two hidden skill tools the store always adds)
- *   after trimming duplicated skill and tool prose:  7418
+ *   after trimming duplicated skill and tool prose:  7,418
+ *   after moving the four heavy tool manuals into skills:  4,113
+ *     (system 1,823 + tools 2,290)
  */
-const BUDGET = 7_500
+const BUDGET = 4_500
 const CPT = 4
 const tokens = (text) => Math.ceil(String(text).length / CPT)
 
@@ -53,6 +55,42 @@ test('the fixed cost of a default turn stays within its budget', () => {
 test('the guard measures the hidden skill tools the request sends', () => {
   const names = tools.map((t) => (t.function ?? t).name)
   assert.ok(names.includes('use_skill') && names.includes('create_skill'), 'the guard must count both hidden skill tools')
+})
+
+test('a tool whose manual is a skill sends a pointer, not the manual', () => {
+  const sent = new Map(toolsFor(enabled, 'openai').map((t) => [t.function.name, t.function]))
+  const guided = Object.entries(TOOL_REGISTRY).filter(([, spec]) => spec.skill)
+  // The four tools that used to carry a manual: the plot, the question card,
+  // the workspace editor and the artifact.
+  assert.deepEqual(guided.map(([name]) => name).sort(), ['graph', 'inline_poll', 'show_artifact', 'workspace_upsert'])
+  for (const [name, spec] of guided) {
+    const def = sent.get(name)
+    assert.ok(def, `${name} must be in a default request`)
+    assert.ok(
+      def.description.includes(`"${spec.skill}" skill with ${SKILL_TOOL_NAME}`),
+      `${name} must tell the model to load its skill first`,
+    )
+    if (spec.schemaInSkill) {
+      assert.deepEqual(def.parameters, SKILL_BACKED_SCHEMA, `${name} must not resend its field guide`)
+      // The real schema still validates the call, so the registry keeps it.
+      assert.ok(JSON.stringify(spec.parameters).length > 500, `${name} keeps its schema for validation`)
+    }
+  }
+})
+
+test('every tool manual is a built-in skill that is on by default', () => {
+  const builtin = new Set(BUILTIN_SKILLS.map((s) => s.id))
+  for (const [name, spec] of Object.entries(TOOL_REGISTRY)) {
+    if (!spec.skill) continue
+    assert.ok(builtin.has(spec.skill), `${name} names ${spec.skill}, which is not a built-in skill`)
+    assert.ok(DEFAULT_SKILL_STATE.some((s) => s.id === spec.skill && s.enabled), `${spec.skill} must ship on`)
+  }
+})
+
+test('without use_skill the full schema comes back, so nothing is lost', () => {
+  const graph = toolsFor({ graph: true }, 'openai')[0].function
+  assert.ok(JSON.stringify(graph.parameters).length > 1000, 'the field guide rides in the schema when no skill can be loaded')
+  assert.doesNotMatch(graph.description, /use_skill/)
 })
 
 test('no tool spends more than 600 tokens describing itself', () => {

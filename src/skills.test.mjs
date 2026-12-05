@@ -5,9 +5,9 @@ const { BUILTIN_SKILLS, DEFAULT_SKILL_STATE, normSkills, resolveSkill, enabledSk
 const { ARTIFACT_CLASSES } = await import('./artifacts.ts')
 const { uniqueSkillId } = await import('./skillCatalog.ts')
 
-test('prompt writing, creative writing, artifacts, workspaces and PDFs ship built in', () => {
+test('prompt writing, creative writing, artifacts, charts, polls, workspaces and PDFs ship built in', () => {
   const ids = BUILTIN_SKILLS.map((s) => s.id)
-  assert.deepEqual([...ids].sort(), ['artifacts', 'pdf', 'prompt-writing', 'workspaces', 'writing'])
+  assert.deepEqual([...ids].sort(), ['artifacts', 'charts', 'pdf', 'polls', 'prompt-writing', 'workspaces', 'writing'])
   for (const skill of BUILTIN_SKILLS) {
     assert.ok(skill.name.trim(), `${skill.id} needs a name`)
     assert.ok(skill.description.trim(), `${skill.id} needs a description`)
@@ -43,7 +43,7 @@ test('prompt-writing is the single prompt-authoring skill, and writing stays cre
 test('model decides: catalog lists skills, instructions load by id', () => {
   const states = normSkills(undefined).skills
   const enabled = enabledSkills(states)
-  assert.equal(enabled.length, 5)
+  assert.equal(enabled.length, 7)
   const sys = composeSystemPrompt('Base prompt.', enabled)
   assert.match(sys, /# Available skills/)
   assert.match(sys, new RegExp(SKILL_TOOL_NAME))
@@ -142,7 +142,30 @@ test('prompt composition lists the catalog instead of inlining instructions', ()
   assert.match(composed, /- prompt-writing: /)
   assert.match(composed, /- artifacts: /)
   assert.match(composed, /- workspaces: /)
+  assert.match(composed, /- charts: /)
+  assert.match(composed, /- polls: /)
   assert.match(composed, /- pdf: /)
+})
+
+test('the tool manuals are skills the model must load before it calls the tool', () => {
+  const charts = BUILTIN_SKILLS.find((s) => s.id === 'charts')
+  assert.equal(charts.name, 'Charts')
+  // Every field of the graph tool is documented here, because the request no
+  // longer carries the schema's prose.
+  for (const field of ['expression', 'equations', 'series', 'points', 'marks', 'shapes', 'xRange', 'yRange', 'grid', 'legend', 'aspect', 'placement', 'title', 'xLabel', 'yLabel']) {
+    assert.match(charts.instructions, new RegExp(`\\b${field}\\b`), `the charts skill must document ${field}`)
+  }
+  assert.match(charts.instructions, /^# Charts\n/)
+  const polls = BUILTIN_SKILLS.find((s) => s.id === 'polls')
+  assert.equal(polls.name, 'Polls')
+  for (const field of ['questions', 'label', 'type', 'options', 'fillBlank', 'min', 'max', 'step', 'placeholder', 'defaultValue', 'multiline']) {
+    assert.match(polls.instructions, new RegExp(`\\b${field}\\b`), `the polls skill must document ${field}`)
+  }
+  // The workspace tool's actions and fields live in the workspaces skill.
+  const workspaces = BUILTIN_SKILLS.find((s) => s.id === 'workspaces')
+  for (const field of ['action', 'revisionName', 'startLine', 'endLine', 'contextLines', 'maxResults', 'dryRun', 'against', 'continue']) {
+    assert.match(workspaces.instructions, new RegExp(`\\b${field}\\b`), `the workspaces skill must document ${field}`)
+  }
 })
 
 test('the PDF skill ships on, is attributed, and matches the sandbox it actually has', () => {

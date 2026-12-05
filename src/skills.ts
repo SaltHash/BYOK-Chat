@@ -281,6 +281,75 @@ The app strips your styling and supplies a deliberate palette, type scale, spaci
 Before calling the tool, ask: **would the user understand this faster by looking at it than by reading the next paragraph?** If yes, make the artifact. If it would only decorate the answer, leave it out.`,
     builtin: true,
   },
+  // The next two skills are a tool's field guide, not a behavior the model may
+  // choose: a parameter schema that explains a dozen fields rode on every
+  // request whether or not the tool was ever called. The tool now sends a short
+  // pointer and a permissive schema, and the manual is read here when the tool
+  // is about to be used — the same bargain the Workspaces skill makes for file
+  // edits. Their ids are named in the tools themselves, so rename both together.
+  {
+    id: 'charts',
+    name: 'Charts',
+    description: 'Use whenever a reply plots with the graph tool: it documents every field for functions, data series, marks and geometry, plus placement and colour rules.',
+    instructions: `# Charts
+
+The graph tool draws one figure inside the reply, and the reader can pan, zoom and hover it. Call it as you write, beside the sentence it belongs to, then explain the trend, relationship or result in the words next to the figure. Never repeat the coordinates or equations in your prose: the reader can snap to them on the plot.
+
+## Choose the fields
+
+- expression — one equation as a string, like "y = x^2 - 4". Use equations for more than one curve.
+- equations — an array of curves. Each item is a string ("sin(x)", "x^2 + y^2 = 1", "y > 2x - 1") or an object with expression, label, color, width, pattern, translucent and opacity.
+- series — data, one item per line, bar, scatter or area.
+- points — loose labelled or unlabelled points.
+- marks — labelled points pinned to a curve.
+- shapes — a geometry sketch.
+
+## Fields
+
+- title, xLabel, yLabel — a short caption and axis labels. The title shows under the plot.
+- equations item — expression is required. label is the legend name and defaults to the equation. color, width (0.5-8), pattern (solid, dashed, dotted or dashdot), translucent and opacity (0.08-1) style the curve. Draw an asymptote or a boundary as an equation such as "x = 2" with pattern "dashed" and translucent true.
+- series item — points is required, as [x, y] pairs or {x, y, label} objects. kind is line, scatter, bar or area, a line by default; connect false draws dots only; label, color, width, pattern, translucent and opacity style it; barWidth is in x-axis units.
+- points — the same pair or object shape as series points.
+- marks item — x is required. y is computed from a single-valued function when you leave it out, and must be given when x alone is ambiguous: a circle, an inequality, several curves. on names the curve by equation, legend label or 1-based index. label is drawn beside the point, with its own color.
+- shapes item — type is required: segment, line, vector, arrow, circle, rect, rectangle, polygon, triangle, label or text. Coordinates are [x, y]: from and to for a segment, line, vector or arrow; center and radius for a circle; points for a polygon or triangle; text for a label. Every shape also takes label, color, width, pattern, translucent, opacity and fill.
+- xRange and yRange — a [min, max] view override. Leave them out and the view fits the content.
+- grid and legend — both default to true. Switch one off only when it is noise.
+- aspect — "equal" keeps circles round and is the default for equations and shapes; "auto" fills the panel and is the default for functions and data.
+- placement — where the figure sits relative to your text. "left", the default, floats it beside the prose with the text wrapping on its right; "right" floats it on the other side; "below" puts it after the writing. Set it on every call, and choose left or right when you write an explanation next to the figure.
+
+## Colours and labels
+
+The palette is fixed and theme-aware: black (the default), red, green, blue, orange, purple, teal, pink, yellow, gray. Black renders as the theme ink, so a default curve stays visible on a dark theme. Keep every label short: the reader sees it on hover.
+
+## Two habits that keep a figure readable
+
+An inline placement drops the card chrome and fills its whole box, so write complete paragraphs beside it instead of a one-line caption. Use marks for intercepts, vertices, intersections and extrema instead of listing coordinates in prose, and label bar points to name the categories on the x axis.`,
+    builtin: true,
+  },
+  {
+    id: 'polls',
+    name: 'Polls',
+    description: 'Use whenever a reply asks with the inline_poll tool: it documents the choice, slider, text and number question fields, and when a card beats asking in prose.',
+    instructions: `# Polls
+
+inline_poll places a short question card under the reply: one to four questions the reader answers by tapping, dragging or typing, and the answers arrive as their next message. Use it when a missing detail materially changes the answer and the likely replies can be listed. Ask in prose instead when the answer needs a paragraph, when the question is not worth interrupting for, or when what is missing is a fact a tool can find.
+
+## Fields
+
+- questions — one to four items, answered in turn. Each item has a label, a type, and the fields that type needs.
+- label — the question, phrased as a complete sentence.
+- type — "choice" for multiple choice (prefer this), "slider" for a range with its value shown, "text" for a short free-form answer, "number" for a numeric answer.
+- options — required for choice, two to six items. A plain string is a visible label. An object adds prompt, a secondary line shown with a text field when that option is picked, and fillBlank, which attaches a typeable field for "Other" or any custom answer. Do not add a separate type-your-own choice: give one option fillBlank instead.
+- min and max — required for slider. step sets the increment between values.
+- placeholder — a hint in the empty field, for text and number.
+- defaultValue — the starting value: text for text, a numeric default for number.
+- multiline — true shows a taller field for text, when the answer is likely to be a paragraph.
+
+## Rules
+
+One card per reply, and never alongside follow-up chips: it is one or the other. The card renders itself, so never mention it, never tell the reader to fill it in, and never repeat its questions in the prose. Answers can come back partial or unexpected: continue from what you got and name what you assumed.`,
+    builtin: true,
+  },
   // Ships on by default. Anthropic publishes its PDF skill under Apache-2.0,
   // so its guide can be carried here with attribution. The original tells the
   // model to run helper scripts from the skill folder; this app has no skill
@@ -529,6 +598,21 @@ Create the project once with createNew and a workspaceName a person would recogn
 ## Say what the files will and will not do
 
 The app previews HTML, Markdown, SVG and CSV, compares revisions, and downloads the project as a zip. The HTML preview is static and sandboxed: scripts, forms and external stylesheet links are stripped, so a page looks right only if its CSS is inline (a style element), and interactivity does not run there. Build the project properly, then say plainly what the preview does not show instead of letting the user find out.
+
+## The workspace_upsert fields
+
+action is required. Everything else depends on it.
+
+- create, update — workspaceId, or createNew with workspaceName for a separate project; revisionName, path and content. language is a syntax-highlight hint, and template (static-site, python-script or markdown-notes) fills a new workspace's first files.
+- patch — workspaceId, revisionName, path, and content as a unified diff or -/+ hunks. dryRun true returns the diff and saves nothing.
+- continue — workspaceId, revisionName, path and the rest of the content, for a file an earlier call cut off.
+- move — path and to. delete — path. Both need workspaceId and revisionName.
+- read — path, optionally startLine and endLine. One read returns at most 400 lines, so page through a long file.
+- list — an optional path prefix in path, and glob, for the file tree.
+- search — query, where a bare | separates alternatives; regex treats the query as a regular expression; caseSensitive, glob, contextLines (0-3) and maxResults (50 by default) narrow the match.
+- diff — path, and optionally against (another path, or the previous revision by default) and content for a proposed body.
+
+Every write needs a short revisionName. Only create makes a file; update, patch, continue, move and delete refuse a path this conversation has not read, except a patch with dryRun.
 
 ## Answer beside the files
 
