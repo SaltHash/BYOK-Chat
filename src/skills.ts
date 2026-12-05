@@ -302,6 +302,10 @@ Reading or extracting text and tables, merging, splitting, rotating, watermarkin
 
 The attachments index says how each PDF arrived. A PDF with a text layer may already be included as text, and a model that accepts documents may receive the file itself. For a question that only needs the words, answer from what is already there; do not run code just to read text you already have. Use the sandbox when the answer depends on pages, tables, images, form fields, encryption, or on producing a new file.
 
+## Read the pages the question needs
+
+Do not print a whole PDF into the tool result. Start with the page count, then extract only the pages or sections the request names. When the user has not named a page, print a short page index (page number and the first line, capped) for the pages you are choosing between, pick the few that can answer, and read those; ask if the section is still unclear. One to three pages is the normal read. The text already in the message is free: use it before running code.
+
 ## Working in this sandbox
 
 - Call run_code with language "python". Python is the only runtime with a filesystem.
@@ -318,9 +322,10 @@ from pypdf import PdfReader, PdfWriter
 
 reader = PdfReader("document-1.pdf")
 print(f"Pages: {len(reader.pages)}")
-text = ""
-for page in reader.pages:
-    text += page.extract_text() or ""
+# Read only the pages the question needs; this example reads pages 1-2.
+for i in range(0, min(2, len(reader.pages))):
+    print(f"--- page {i + 1} ---")
+    print(reader.pages[i].extract_text() or "")
 ~~~
 
 Merge:
@@ -368,7 +373,10 @@ with open("rotated.pdf", "wb") as out:
 import pdfplumber
 
 with pdfplumber.open("document-1.pdf") as pdf:
-    for i, page in enumerate(pdf.pages):
+    # Read only the pages the question needs; this example reads pages 1-2.
+    for i in range(0, min(2, len(pdf.pages))):
+        page = pdf.pages[i]
+        print(f"--- page {i + 1} ---")
         print(page.extract_text())
         for table in page.extract_tables():
             print(f"Table on page {i + 1}:", table)
