@@ -15,8 +15,9 @@ import { DEFAULT_TOOLS } from './meta.ts'
  * (`scripts/token-audit.mjs`) showing why the extra tokens earn their place.
  *
  * Measured at 4 characters per token, the same scale as the context meter:
- *   before the 2026-12 audit:  7,982 (system 1,774 + tools 6,208)
- *   after removing tool text the schemas already state:  7,419
+ *   before the 2026-12 audit:  8,072 (system 1,848 + tools 6,224, including
+ *     the two hidden skill tools the store always adds)
+ *   after trimming duplicated skill and tool prose:  7418
  */
 const BUDGET = 7_500
 const CPT = 4
@@ -38,7 +39,8 @@ const state = {
 }
 
 const { sys } = planRequest(state, { id: 'u', r: 'user', t: 'hi' }, DEFAULT_FEATURES)
-const tools = toolsFor(DEFAULT_TOOLS, 'openai')
+const enabled = { ...DEFAULT_TOOLS, use_skill: true, create_skill: true }
+const tools = toolsFor(enabled, 'openai')
 const overhead = tokens(sys) + tokens(JSON.stringify(tools))
 
 test('the fixed cost of a default turn stays within its budget', () => {
@@ -46,6 +48,11 @@ test('the fixed cost of a default turn stays within its budget', () => {
     overhead <= BUDGET,
     `a default turn now costs ${overhead} tokens before any message (${tokens(sys)} system + ${tokens(JSON.stringify(tools))} tools), over the ${BUDGET} budget`,
   )
+})
+
+test('the guard measures the hidden skill tools the request sends', () => {
+  const names = tools.map((t) => (t.function ?? t).name)
+  assert.ok(names.includes('use_skill') && names.includes('create_skill'), 'the guard must count both hidden skill tools')
 })
 
 test('no tool spends more than 600 tokens describing itself', () => {
