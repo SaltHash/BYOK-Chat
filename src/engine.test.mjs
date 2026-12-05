@@ -155,6 +155,21 @@ test('provider wire history retains multiple rounds, arguments, results and call
   assert.equal(aw[3].content[0].tool_use_id, 'c2')
 })
 
+test('a PDF is never sent as a native document, for either provider', () => {
+  const pdf = (extra) => ({ id: 'u', r: 'user', t: 'Read this.', att: [{ name: 'doc.pdf', modelName: 'document-1.pdf', kind: 'pdf', mime: 'application/pdf', data: 'JVBERi0xLjQ=', ...extra }] })
+  for (const ep of [openai, anthropic]) {
+    const text = JSON.stringify(wire(ep, [pdf({ text: 'extracted page text', source: 'pdf' })]))
+    assert.doesNotMatch(text, /"document"|"file"/)
+    assert.doesNotMatch(text, /JVBERi0xLjQ/)
+    assert.match(text, /extracted page text/)
+    const scan = JSON.stringify(wire(ep, [pdf({ source: 'pdf-scanned' })]))
+    assert.doesNotMatch(scan, /"document"|"file"/)
+    assert.doesNotMatch(scan, /JVBERi0xLjQ/)
+    assert.match(scan, /no readable text layer/)
+    assert.match(scan, /not sent/)
+  }
+})
+
 test('OpenAI-compatible streaming request includes tools and parses structured call deltas', async () => {
   let request
   const original = globalThis.fetch
@@ -779,28 +794,26 @@ test('trimHistory can pin a prefix such as a compaction handoff', () => {
   assert.equal(out.msgs[out.msgs.length - 1].id, 'u2')
 })
 
-test('OpenAI wire sends a PDF as a file block, Anthropic as a document block', () => {
+test('a PDF without text is never sent as a native block', () => {
   const pdf = { id: 'u', r: 'user', t: 'read this', att: [{ name: 'doc.pdf', kind: 'pdf', size: '1 KB', mime: 'application/pdf', data: 'AAA' }] }
-  const ow = wire(openai, [pdf])
-  assert.equal(ow.length, 1)
-  assert.equal(typeof ow[0].content, 'object')
-  const file = ow[0].content.find((c) => c.type === 'file')
-  assert.ok(file, 'openai gets a file block')
-  assert.match(file.file.file_data, /^data:application\/pdf;base64,AAA$/)
-  assert.ok(!ow[0].content.some((c) => c.type === 'image_url'))
-  const aw = wire(anthropic, [pdf])
-  assert.equal(typeof aw[0].content, 'object')
-  assert.ok(aw[0].content.some((c) => c.type === 'document'))
+  for (const ep of [openai, anthropic]) {
+    const w = wire(ep, [pdf])
+    assert.equal(w.length, 1)
+    assert.equal(typeof w[0].content, 'string')
+    assert.doesNotMatch(w[0].content, /AAA/)
+    assert.match(w[0].content, /no readable text layer/)
+    assert.match(w[0].content, /not sent/)
+  }
 })
 
-test('a text-layer PDF rides inline for OpenAI and needs no file block', () => {
+test('a text-layer PDF rides inline for both providers, with no native block', () => {
   const pdf = { id: 'u', r: 'user', t: 'read this', full: 'read this\n\n[file: doc.pdf]\nbody text', att: [{ name: 'doc.pdf', kind: 'pdf', size: '1 KB', mime: 'application/pdf', data: 'AAA', text: 'body text' }] }
-  const ow = wire(openai, [pdf])
-  assert.equal(typeof ow[0].content, 'string')
-  assert.doesNotMatch(ow[0].content, /omitted/)
-  // Anthropic still gets the native document block alongside the text.
-  const aw = wire(anthropic, [pdf])
-  assert.ok(aw[0].content.some((c) => c.type === 'document'))
+  for (const ep of [openai, anthropic]) {
+    const w = wire(ep, [pdf])
+    assert.equal(typeof w[0].content, 'string')
+    assert.doesNotMatch(w[0].content, /omitted/)
+    assert.match(w[0].content, /body text/)
+  }
 })
 
 test('readAtt extracts documents, accepts media, and caps text budgets', async () => {
@@ -852,17 +865,19 @@ test('readAtts pairs transcripts with media and reports notices', async () => {
   assert.ok(notices.some((n) => /Paired transcript/))
 })
 
-test('OpenAI wire inlines PDF text and sends a scan as a file block', () => {
+test('a scan is noted and never sent as a file block', () => {
   const pdf = { id: 'u', r: 'user', t: 'read this', full: 'read this\n\n[file: doc.pdf]\n[payload]\nbody text', att: [{ name: 'doc.pdf', kind: 'pdf', size: '1 KB', mime: 'application/pdf', data: 'AAA', text: '[payload]\nbody text' }] }
   const ow = wire(openai, [pdf])
   assert.equal(ow.length, 1)
   assert.equal(typeof ow[0].content, 'string')
   assert.doesNotMatch(ow[0].content, /omitted/)
-  // A scan has no text layer, so the binary travels as a file block instead.
   const scanned = { id: 'u', r: 'user', t: 'read this', att: [{ name: 'scan.pdf', kind: 'pdf', size: '1 KB', mime: 'application/pdf', data: 'AAA', source: 'pdf-scanned' }] }
-  const ow2 = wire(openai, [scanned])
-  assert.ok(ow2[0].content.some((c) => c.type === 'file'))
-  assert.doesNotMatch(JSON.stringify(ow2[0].content), /omitted/)
+  for (const ep of [openai, anthropic]) {
+    const w = wire(ep, [scanned])
+    assert.equal(typeof w[0].content, 'string')
+    assert.doesNotMatch(w[0].content, /AAA/)
+    assert.match(w[0].content, /no readable text layer/)
+  }
 })
 
 test('pdfAttAsText extracts a text layer on demand and reports scans', async () => {
@@ -1055,7 +1070,7 @@ test('history estimates count attachment text once, not three times', () => {
   assert.ok(Math.abs(estimateHistoryTokens([withFx]) - estimateHistoryTokens([withAtt])) < 30)
 })
 
-test('wire adds a file index and labels every native block by name', () => {
+test('wire adds a file index and labels every image block by name', () => {
   const atts = [
     { name: 'secret.pdf', modelName: 'file-1.pdf', kind: 'pdf', size: '1 KB', data: 'AAA', text: '[payload] body', pages: 2, chars: 12 },
     { name: 'photo.png', modelName: 'image-1.png', kind: 'img', size: '2 KB', data: 'BBB' },
@@ -1066,11 +1081,11 @@ test('wire adds a file index and labels every native block by name', () => {
   const text = w[0].content[0].text
   assert.match(text, /<attachments count="2">/)
   assert.match(text, /<attached_file name="file-1\.pdf"/)
+  // The PDF text rides in the index; only the image gets a native block.
   const blocks = w[0].content.slice(1)
-  assert.match(blocks[0].text, /file-1\.pdf — attachment 1 of 2/)
-  assert.equal(blocks[1].type, 'document')
-  assert.match(blocks[2].text, /image-1\.png — attachment 2 of 2/)
-  assert.equal(blocks[3].type, 'image')
+  assert.equal(blocks.length, 2)
+  assert.match(blocks[0].text, /image-1\.png — attachment 2 of 2/)
+  assert.equal(blocks[1].type, 'image')
   assert.doesNotMatch(JSON.stringify(w), /secret|photo/)
 })
 
@@ -1283,13 +1298,14 @@ test('a chat title is 2-4 words with no punctuation', () => {
   assert.equal(t('   '), '')
 })
 
-test('wire respects per-model file capability', () => {
+test('PDF capability no longer changes the wire: the file is not sent', () => {
   const pdf = { id: 'u', r: 'user', t: 'read', att: [{ name: 'doc.pdf', kind: 'pdf', size: '1 KB', mime: 'application/pdf', data: 'AAA' }] }
   const textOnly = { ...openai, model: 'text-only', modelModalities: { 'text-only': ['text'] } }
-  const ow = wire(textOnly, [pdf])
-  assert.equal(typeof ow[0].content, 'string')
-  assert.match(ow[0].content, /omitted: this model cannot process it/)
   const reader = { ...openai, model: 'reader', modelModalities: { reader: ['text', 'file'] } }
-  const rw = wire(reader, [pdf])
-  assert.ok(rw[0].content.some((c) => c.type === 'file'))
+  for (const ep of [textOnly, reader]) {
+    const w = wire(ep, [pdf])
+    assert.equal(typeof w[0].content, 'string')
+    assert.doesNotMatch(w[0].content, /AAA/)
+    assert.match(w[0].content, /no readable text layer/)
+  }
 })

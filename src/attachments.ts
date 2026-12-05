@@ -206,7 +206,7 @@ const describeFile = (a: PromptFile): string => {
   if (a.size) bits.push(a.size)
   if (a.text) bits.push(a.truncated ? 'partial text; an omission is marked inline' : 'full text included below')
   else if (a.kind === 'img') bits.push(a.data ? 'sent as an image block' : 'image unavailable after reload')
-  else if (a.kind === 'pdf') bits.push(!a.data ? 'file unavailable after reload' : a.source === 'pdf-scanned' ? 'scanned; no text layer' : 'sent as a native document block')
+  else if (a.kind === 'pdf') bits.push(!a.data ? 'file unavailable after reload' : a.source === 'pdf-scanned' ? 'scanned; no text layer, not sent' : 'no extracted text, not sent')
   else if (a.kind === 'media') bits.push('no transcript, so its content is unavailable')
   else bits.push('content not available')
   return bits.join(', ')

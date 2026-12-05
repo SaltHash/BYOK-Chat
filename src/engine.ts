@@ -81,7 +81,7 @@ const msgSize = (m: Msg, charsPerToken: number, liveRounds = false, evidence = '
   // the text from its parts once.
   const full = (m as any).full
   const text = full || `${m.t ?? ''}${(m as any).fx ?? (m.att ?? []).map((a) => a.text ?? '').join('')}${(m as any).ctx?.length ? `\n\n${(m as any).ctx.join('\n')}` : ''}`
-  const mediaTokens = (m.att ?? []).reduce((n, a) => n + (!a.text && a.data && (a.kind === 'img' || a.kind === 'pdf') ? NATIVE_MEDIA_TOKENS : 0), 0)
+  const mediaTokens = (m.att ?? []).reduce((n, a) => n + (!a.text && a.data && a.kind === 'img' ? NATIVE_MEDIA_TOKENS : 0), 0)
   return mediaTokens + estimateTokens(JSON.stringify({ full: text, toolRounds: liveRounds ? (m.toolRounds ?? []) : [], ...(evidence ? { evidence } : {}) }), charsPerToken)
 }
 /** Index of the assistant message whose tool rounds wire() will resend. Older
@@ -1104,11 +1104,14 @@ export function wire(e: Ep, msgs: Msg[]): Wire[] {
     for (let i = 0; i < atts.length; i++) {
       const a = atts[i]
       if (a.kind === 'txt') continue
-      // A PDF with a text layer already rides inline (in `fx`) for
-      // OpenAI-compatible endpoints, so its binary would only duplicate the
-      // content. Anthropic still gets the native document block, and a PDF
-      // with no text layer (a scan) travels natively everywhere.
-      if (a.kind === 'pdf' && a.text && e.type !== 'anthropic') continue
+      // PDF bytes are never sent to a provider. A PDF with a text layer
+      // already rides inline (in `fx`); a scan without text cannot be read
+      // here, so say so instead of uploading the file. The PDF skill can read
+      // pages in a code sandbox, which receives the bytes locally.
+      if (a.kind === 'pdf') {
+        if (!a.text) t += `\n[${promptNameOf(a)}: no readable text layer. The file was not sent; use the PDF skill in a code sandbox to read pages, or paste the text.]`
+        continue
+      }
       // Media travels as its paired transcript text (inlined above); without
       // one there is nothing the model can hear or see.
       if (a.kind === 'media') {
@@ -1121,16 +1124,14 @@ export function wire(e: Ep, msgs: Msg[]): Wire[] {
       if (!a.data) { t += `\n[${promptNameOf(a)}: not retained after reload]`; continue }
       // Files dragged in without a MIME mapping carry an empty `type`;
       // never send an empty media_type to Anthropic.
-      const mime = a.mime || (a.kind === 'img' ? 'image/png' : 'application/pdf')
-      // A text label immediately before its block is what keeps several
-      // images/PDFs distinguishable: the attachment index also numbers text
-      // files, so "item 1" alone does not reliably name the first block.
+      const mime = a.mime || 'image/png'
+      // A text label immediately before its block keeps several images
+      // distinguishable: the attachment index also numbers text files, so
+      // "item 1" alone does not reliably name the first block.
       c.push({ type: 'text', text: `[${promptNameOf(a)} — attachment ${i + 1} of ${total}]` })
       c.push(e.type === 'anthropic'
-        ? { type: a.kind === 'img' ? 'image' : 'document', source: { type: 'base64', media_type: mime, data: a.data } }
-        : a.kind === 'img'
-          ? { type: 'image_url', image_url: { url: `data:${mime};base64,${a.data}` } }
-          : { type: 'file', file: { filename: promptNameOf(a), file_data: `data:${mime};base64,${a.data}` } })
+        ? { type: 'image', source: { type: 'base64', media_type: mime, data: a.data } }
+        : { type: 'image_url', image_url: { url: `data:${mime};base64,${a.data}` } })
     }
     return [{ role: 'user', content: c.length ? [{ type: 'text', text: t }, ...c] : t }]
   })
