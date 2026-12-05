@@ -751,12 +751,12 @@ export function ResearchPanel({ msg, onClose }: { msg: Msg; onClose: () => void 
           <>
             {inline ? inline.map((b, i) => (
               <div key={i} className={b.specs ? 'my-3' : undefined}>
-                {b.text ? <article className="leading-7"><Md t={citeBlock(b.text)} cites={cites} /></article> : null}
+                {b.text ? <article className="leading-7"><Md t={citeBlock(b.text)} cites={cites} live={writing} /></article> : null}
                 {b.specs ? <ArtifactList specs={b.specs} /> : null}
               </div>
             )) : (
               <>
-                <article className="leading-7"><Md t={cited} cites={cites} /></article>
+                <article className="leading-7"><Md t={cited} cites={cites} live={writing} /></article>
                 {report.artifacts.length > 0 && (
                   <div className="mt-4 space-y-3">
                     {report.artifacts.map((spec, i) => <ArtifactCard key={`${spec.title}-${i}`} spec={spec} />)}
