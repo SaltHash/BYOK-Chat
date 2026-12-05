@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { splitFadeUnits, rehypeFade, fadeCutoff, fadeDelay, FADE_TAIL, FADE_STEP, FADE_SPREAD } = await import('./streamFade.ts')
+const { splitFadeUnits, splitWordGap, rehypeFade, fadeCutoff, fadeDelay, FADE_TAIL, FADE_STEP, FADE_SPREAD } = await import('./streamFade.ts')
 
 const classesOf = (n) => {
   const c = n.properties?.className
@@ -38,9 +38,13 @@ test('the markdown plugin fades exactly those units', () => {
   const tree = { type: 'root', children: [{ type: 'element', tagName: 'p', children: [{ type: 'text', value: ' a b' }] }] }
   rehypeFade()(tree)
   const kids = tree.children[0].children
-  assert.deepEqual(kids.map((k) => k.type), ['text', 'element', 'element'])
+  // The word takes the span; the whitespace after it is a text node of its own
+  // (an inline-block would trim it, running the words together).
+  assert.deepEqual(kids.map((k) => k.type), ['text', 'element', 'text', 'element'])
   assert.equal(kids[0].value, ' ')
-  assert.deepEqual(kids.slice(1).map((k) => k.children[0].value), ['a ', 'b'])
+  assert.deepEqual(kids.filter((k) => k.type === 'element').map((k) => k.children[0].value), ['a', 'b'])
+  assert.deepEqual(kids.filter((k) => k.type === 'text').map((k) => k.value), [' ', ' '])
+  assert.equal(textOf(tree), ' a b')
   assert.equal(kids[1].properties.className[0], 'sd-fade')
 })
 
@@ -61,7 +65,7 @@ test('only the newest words of a long block keep a fade span', () => {
   const spans = kids.filter((k) => k.type === 'element')
   assert.equal(kids.map(textOf).join(''), words)      // nothing is lost or reordered
   assert.equal(spans.length, FADE_TAIL)
-  assert.equal(spans[0].children[0].value, `w${100 - FADE_TAIL} `)
+  assert.equal(spans[0].children[0].value, `w${100 - FADE_TAIL}`)
   assert.equal(kids[0].type, 'text')                   // the earlier words stay plain
 })
 
@@ -88,6 +92,22 @@ test('a code block fades as one unit and keeps its own text', () => {
   rehypeFade()(tree)
   assert.deepEqual(tree.children[0].properties.className, ['sd-fade'])
   assert.equal(tree.children[0].children[0].value, 'const a = 1\n')
+})
+
+test('a faded word never keeps the gap after it inside its own span', () => {
+  assert.deepEqual(splitWordGap({ t: 'one ', fade: true }), { word: 'one', gap: ' ' })
+  assert.deepEqual(splitWordGap({ t: 'one\n\n', fade: true }), { word: 'one', gap: '\n\n' })
+  assert.deepEqual(splitWordGap({ t: 'one', fade: true }), { word: 'one', gap: '' })
+  assert.deepEqual(splitWordGap({ t: '  ', fade: false }), { word: '', gap: '  ' })
+})
+
+test('a wide burst fits its wave inside the spread instead of clumping', () => {
+  // 200 words in one frame: with a fixed 9 ms step the last 168 shared the
+  // 280 ms cap, so the paragraph arrived as a wave and then one flat clump.
+  assert.equal(fadeDelay(199, 0, 200), FADE_SPREAD)
+  assert.notEqual(fadeDelay(100, 0, 200), fadeDelay(101, 0, 200))
+  // A burst small enough for the authored step keeps it.
+  assert.equal(fadeDelay(3, 0, 4), 3 * FADE_STEP)
 })
 
 test('a block past the cutoff is left alone entirely', () => {

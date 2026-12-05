@@ -664,10 +664,18 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
    one flash; words released one at a time carry no delay. */
 .sd-fade { animation: sd-fade-in 200ms cubic-bezier(.22, 1, .36, 1) both; animation-duration: var(--sd-fade-ms, 200ms); animation-delay: var(--sd-fade-delay, 0ms); }
 /* A fade span is one word: inline-block gives it a transform box without
-   affecting where the line breaks. Whole units (pre, table, blockquote, img)
-   keep their own display. */
+   shifting where the line breaks. The whitespace after the word is a separate
+   text node in the renderer, never part of the span: an inline-block trims the
+   trailing whitespace inside itself, which ran the words of a fading reply
+   together. Whole units (pre, table, blockquote, img) keep their own display. */
 span.sd-fade { display: inline-block; }
 @keyframes sd-fade-in { from { opacity: 0; transform: translateY(.16em); } to { opacity: 1; transform: translateY(0); } }
+/* The fallback for a reply that finished before a word of it reached the page:
+   the body fades once as a unit. It sits on an inline container, where a
+   transform would not apply, so it animates opacity alone — the word fade's
+   rise would silently do nothing here and read as a different effect. */
+.sd-fade-body { animation: sd-fade-body-in 200ms ease-out both; animation-duration: var(--sd-fade-ms, 200ms); }
+@keyframes sd-fade-body-in { from { opacity: 0; } to { opacity: 1; } }
 /* A streaming body is re-rendered every frame; containing it keeps that work
    from invalidating the finished replies above and below it. Layout and style
    containment do that on their own: paint containment would also clip the
@@ -700,6 +708,7 @@ span.sd-fade { display: inline-block; }
 @media (prefers-reduced-motion: reduce) {
   /* The text is still paced word by word; it simply appears without moving. */
   .sd-fade { animation: none; }
+  .sd-fade-body { animation: none; }
 }
 
 .md > :first-child { margin-top: 0; }

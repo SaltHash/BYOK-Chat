@@ -62,8 +62,19 @@ test('a faded word always ends visible and takes its duration from the body', ()
   assert.match(rule, /animation:[^;]*\bboth\b/)
 })
 
+test('the whole-body fallback only fades, on the inline container it sits in', () => {
+  // The reply body is an inline container; a transform does not apply to one,
+  // so this keyframe must not pretend to move it.
+  const rule = block(/\.sd-fade-body\s*\{/)
+  assert.match(rule, /animation:[^;]*sd-fade-body-in/)
+  const frames = block(/@keyframes sd-fade-body-in/)
+  const props = [...frames.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1])
+  assert.deepEqual([...new Set(props)].sort(), ['opacity'])
+})
+
 test('reduced motion turns the fade off without removing the text', () => {
   assert.match(reducedMotion(), /\.sd-fade\s*\{\s*animation:\s*none;/)
+  assert.match(reducedMotion(), /\.sd-fade-body\s*\{\s*animation:\s*none;/)
 })
 
 test('no other rule overrides the fade animation', () => {

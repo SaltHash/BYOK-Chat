@@ -1,3 +1,5 @@
+import { isFadeSpace } from './streamFade'
+
 /* The decisions behind the reply fade-in, kept out of the renderer so the
  * rules can be read (and tested) without a DOM.
  *
@@ -40,8 +42,15 @@ export function arrivalFadeMs(opts: {
  * frame, which is why they work on char codes and allocate nothing.
  */
 
-/** `code` is whitespace, as far as splitting into words is concerned. */
-const isSpace = (code: number): boolean => code === 32 || (code >= 9 && code <= 13) || code === 0xa0
+/** `code` is whitespace, as far as splitting into words is concerned.
+ *
+ *  The definition lives in the renderer (`isFadeSpace`, src/streamFade.ts),
+ *  next to the unit split it has to match: the paced body may only release a
+ *  unit the renderer will fade, and it only calls a word complete when the
+ *  same character that ends it ends the renderer's unit. Two copies drifted
+ *  before — an em space, an ideographic space or a line separator in a reply
+ *  left the open word unreleasable until the hold dumped it, one burst late. */
+const isSpace = isFadeSpace
 
 /** Number of words in `text` from `from` on. */
 export function wordCount(text: string, from = 0): number {
@@ -80,4 +89,63 @@ export function releaseTo(text: string, from: number, limit: number): number {
     seen++
   }
   return i
+}
+
+/** Share of the unreleased words released per frame while catching up. */
+export const CATCH_UP = 0.15
+/** How long a trailing, still-open word may stay hidden before it is shown.
+ *  A word with no whitespace after it may still be growing, so showing it at
+ *  once would have it painted half-written and then extended; hiding it for
+ *  ever would lose the end of a reply that stops mid-word. One fade is the
+ *  measure already used for "this pause is a pause, not a continuation". */
+export const HOLD_MS = 200
+
+/** What the paced body does on one frame. */
+export type PaceFrame =
+  /** Everything received is already on screen. */
+  | { kind: 'idle' }
+  /** The buffer was rewritten shorter: start over from what is there now. */
+  | { kind: 'reset' }
+  /** The stream ended: show the rest at once. */
+  | { kind: 'flush'; to: number }
+  /** Put text up to `to` on screen; `more` says another frame is owed. */
+  | { kind: 'release'; to: number; more: boolean }
+  /** Only an open word is left; look again in `ms`. */
+  | { kind: 'wait'; ms: number }
+
+/** The next frame of the paced release, as a decision the caller applies.
+ *
+ *  `holdFor` is how long the unreleased remainder has been waiting, measured
+ *  from when the text arrived — not from the previous release. A burst is
+ *  released over several frames, and timing the hold from the last one made
+ *  the final word of every burst wait a full hold after its own arrival. */
+export function paceFrame(text: string, at: number, opts: {
+  done?: boolean
+  holdFor?: number
+  holdMs?: number
+  catchUp?: number
+} = {}): PaceFrame {
+  const { done = false, holdFor = 0, holdMs = HOLD_MS, catchUp = CATCH_UP } = opts
+  // A retried or rewritten reply can hand us a shorter buffer; the release
+  // point has to stay inside it.
+  if (at > text.length) return { kind: 'reset' }
+  const from = at > 0 ? at : 0
+  if (from >= text.length) return { kind: 'idle' }
+  // The stream has ended: show everything at once rather than keep the reader
+  // waiting for the buffer to catch up. The renderer staggers the words that
+  // arrive together, so a fast reply still resolves as writing rather than
+  // appearing as a finished paragraph in one frame.
+  if (done) return { kind: 'flush', to: text.length }
+  const words = Math.max(1, Math.ceil(wordCount(text, from) * catchUp))
+  const to = releaseTo(text, from, words)
+  if (to > from) return { kind: 'release', to, more: to < text.length }
+  // Only a partial word is left. It is held back until whitespace follows it
+  // (the next chunk schedules another frame), which is what keeps a word from
+  // being shown half-written and then extended. A stream that stops mid-word
+  // must not leave that word invisible, though, so once the pause outlasts one
+  // fade the word is shown as it stands; the rest of it extends the same span
+  // when it arrives.
+  const left = holdMs - holdFor
+  if (left > 0) return { kind: 'wait', ms: left }
+  return { kind: 'release', to: text.length, more: false }
 }
