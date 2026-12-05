@@ -270,12 +270,21 @@ test('sanitizeHtmlPreview removes the page title with its text', () => {
   assert.match(out, /<h1>Hi<\/h1>/)
 })
 
-test('previewKindFor routes html, svg, markdown and csv', () => {
+test('previewKindFor routes html, svg, markdown, csv and pdf', () => {
   assert.equal(previewKindFor('index.html', ''), 'html')
   assert.equal(previewKindFor('pic.svg', ''), 'svg')
   assert.equal(previewKindFor('notes.md', ''), 'markdown')
   assert.equal(previewKindFor('data.csv', ''), 'csv')
+  assert.equal(previewKindFor('report.PDF', 'binary'), 'pdf')
   assert.equal(previewKindFor('app.py', 'python'), 'code')
+})
+
+test('a replaced binary file reads as modified, not as unchanged text', () => {
+  const before = [{ path: 'report.pdf', content: '', blobId: 'b1' }]
+  const after = [{ path: 'report.pdf', content: '', blobId: 'b2' }]
+  assert.equal(changedFilesBetween(before, after)[0].status, 'modified')
+  assert.deepEqual(fileChangeStats(before, after)['report.pdf'], { status: 'modified', added: 0, removed: 0 })
+  assert.deepEqual(fileChangeStats(before, before)['report.pdf'], { status: 'same', added: 0, removed: 0 })
 })
 
 test('parseCsvPreview handles quotes and caps dimensions', () => {

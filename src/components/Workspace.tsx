@@ -6,7 +6,8 @@ import { useS, uid, type Msg } from '../store'
 import { clampWorkspaceSplit } from '../layout'
 import type { ToolCall } from '../engine'
 import { Md } from './Md'
-import { Area, Btn, Confirm, Dialog, Field, Input, Modal, PdfLightbox, Seg, Sel, Toggle, cx } from './ui'
+import { Area, Btn, Confirm, Dialog, Field, Input, Modal, Seg, Sel, Toggle, cx } from './ui'
+import { extractPdfText } from '../docs'
 import { buildZipEntries, workspaceLines, workspaceSize, workspaceBytes, isBinaryWorkspaceFile, buildFolderTree, expandedFoldersForPath, findWritingPath, groupWorkspaceVersions, sanitizePath, zipFilename, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, highlightLanguageFor, parseCsvPreview, isTruncatedContent, fileChangeStats, type Workspace, type WorkspaceFile, type WorkspaceRevision, type FileChangeStat } from '../workspace'
 import { blobGet } from '../storage/durable'
 
@@ -100,15 +101,16 @@ const fileMeta = (f: { content: string; blobId?: string; size?: number; mime?: s
     ? (f.size != null ? workspaceBytes(f.size) : (f.mime ?? 'binary'))
     : `${workspaceLines(f.content)} lines`
 
-/** The body of a generated file selected in the workspace panel or preview. */
-export function BinaryFileView({ file }: { file: WorkspaceFile }) {
+/** Load a generated file's bytes from local blob storage. */
+function useBinaryData(blobId?: string): { b64: string | null; missing: boolean } {
   const [b64, setB64] = useState<string | null>(null)
   const [missing, setMissing] = useState(false)
-  const [pages, setPages] = useState(false)
   useEffect(() => {
+    setB64(null)
+    setMissing(false)
+    if (!blobId) { setMissing(true); return }
     let live = true
-    if (!file.blobId) { setMissing(true); return }
-    void blobGet(file.blobId).then((raw) => {
+    void blobGet(blobId).then((raw) => {
       if (!live) return
       try {
         const v = JSON.parse(raw ?? '')
@@ -117,13 +119,64 @@ export function BinaryFileView({ file }: { file: WorkspaceFile }) {
       } catch { setMissing(true) }
     }).catch(() => { if (live) setMissing(true) })
     return () => { live = false }
-  }, [file.blobId])
+  }, [blobId])
+  return { b64, missing }
+}
+
+/** A PDF shown the way any other file's preview is: in the panel body, in the
+ *  pop-out window, or full screen. The browser's own viewer draws the pages;
+ *  a blob URL is used because a large data: URL is refused in a frame. */
+export function PdfPreview({ data, title }: { data?: string | null; title: string }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!data) { setUrl(null); return }
+    let made = ''
+    try {
+      made = URL.createObjectURL(new Blob([bytesOfB64(data) as BlobPart], { type: 'application/pdf' }))
+      setUrl(made)
+    } catch { setUrl(null) }
+    return () => { if (made) URL.revokeObjectURL(made) }
+  }, [data])
+  if (!url) return <p className="p-4 text-sm text-mu">{data ? 'This PDF could not be opened for preview.' : 'Opening the PDF…'}</p>
+  return <iframe title={`PDF: ${title}`} src={url} className="min-h-64 w-full flex-1 border-0 bg-white" />
+}
+
+/** The Code tab of a PDF: its text layer, for reading or copying the words
+ *  without the page layout. Rendered only when that tab is open. */
+export function PdfText({ b64 }: { b64: string | null }) {
+  const parsed = useMemo(() => {
+    if (!b64) return null
+    try { return extractPdfText(bytesOfB64(b64)) } catch { return { text: '', pages: 0 } }
+  }, [b64])
+  if (!b64) return <p className="px-4 py-3 text-sm text-mu">Opening the PDF…</p>
+  const text = parsed?.text ?? ''
+  if (!text.trim()) return <p className="px-4 py-3 text-sm text-mu">This PDF has no text layer to show. Open Preview to read its pages.</p>
+  const clipped = text.length > 200000 ? `${text.slice(0, 200000)}\n\n[text cut at 200,000 characters]` : text
+  return (
+    <div className="px-4 py-3">
+      <p className="mb-2 text-xs text-mu">Extracted text{parsed?.pages ? ` · ${parsed.pages} page${parsed.pages === 1 ? '' : 's'}` : ''}{text.length > 200000 ? ' · cut at 200,000 characters' : ''}</p>
+      <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-6">{clipped}</pre>
+    </div>
+  )
+}
+
+/** A PDF cannot be compared line by line; the Diff tab says what changed in
+ *  the terms a binary actually has: added, unchanged, or replaced by size. */
+export function BinaryDiff({ file, base, baseName }: { file: WorkspaceFile; base?: WorkspaceFile | null; baseName?: string }) {
+  const size = (f: WorkspaceFile) => (f.size != null ? workspaceBytes(f.size) : (f.mime ?? 'binary'))
+  if (!base) return <p className="px-4 py-3 text-sm text-mu">Added in this revision · {size(file)}.</p>
+  if (base.blobId === file.blobId) return <p className="px-4 py-3 text-sm text-mu">No changes since {baseName ? `“${baseName}”` : 'the earlier revision'}.</p>
+  return <p className="px-4 py-3 text-sm text-mu">Replaced in this revision · {size(base)} → {size(file)}.</p>
+}
+
+/** A generated file with no rich preview (an archive, a font): a card that
+ *  names it and hands over its bytes. */
+export function BinaryFileView({ file }: { file: WorkspaceFile }) {
+  const { b64, missing } = useBinaryData(file.blobId)
   if (missing) return <p className="px-4 py-3 text-sm text-mu">This file's contents are no longer in local storage.</p>
   if (!b64) return <div aria-label="Loading file" className="mx-4 my-3 h-40 animate-pulse rounded-xl bg-surf" />
   const name = sanitizePath(file.path).split('/').pop() || 'file'
   const mime = file.mime || 'application/octet-stream'
-  const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(name)
-  const src = `data:${mime};base64,${b64}`
   return (
     <div className="grid min-h-0 flex-1 place-items-center overflow-auto p-6">
       <div className="w-full max-w-md rounded-xl border border-bor bg-surf p-6 text-center">
@@ -131,11 +184,9 @@ export function BinaryFileView({ file }: { file: WorkspaceFile }) {
         <p className="mt-3 break-words font-mono text-sm">{name}</p>
         <p className="mt-1 text-xs text-mu">{mime}{file.size != null ? ` · ${workspaceBytes(file.size)}` : ''}</p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-          <a href={src} download={name} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-bor bg-bg px-3 py-1.5 text-sm font-medium transition-colors hover:bg-hov"><Download size={14} />Download</a>
-          {isPdf && <Btn v="soft" icon={Eye} onClick={() => setPages(true)}>Preview</Btn>}
+          <a href={`data:${mime};base64,${b64}`} download={name} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-bor bg-bg px-3 py-1.5 text-sm font-medium transition-colors hover:bg-hov"><Download size={14} />Download</a>
         </div>
       </div>
-      {pages && <PdfLightbox data={b64} title={name} close={() => setPages(false)} />}
     </div>
   )
 }
@@ -160,8 +211,9 @@ export function DiffView({ oldText, newText, maxLines = 2000 }: { oldText: strin
   )
 }
 
-/* Rich previews: sandboxed HTML iframe, rendered Markdown, SVG image, CSV table. */
-export function FilePreview({ path, language, content }: { path: string; language: string; content: string }) {
+/* Rich previews: sandboxed HTML iframe, rendered Markdown, SVG image, CSV table,
+ * and the browser's PDF viewer. */
+export function FilePreview({ path, language, content, data }: { path: string; language: string; content: string; /** Base64 bytes for a binary preview (a PDF). */ data?: string | null }) {
   const kind = previewKindFor(path, language)
   const [svgUrl, setSvgUrl] = useState<string | null>(null)
   useEffect(() => {
@@ -170,6 +222,7 @@ export function FilePreview({ path, language, content }: { path: string; languag
     setSvgUrl(url)
     return () => URL.revokeObjectURL(url)
   }, [kind, content])
+  if (kind === 'pdf') return <PdfPreview data={data} title={path} />
   /* Every preview is a flex child of the panel body (or of the pop-out
      window), so the frame takes the space it is given instead of collapsing
      to its min-height, and a small margin keeps it off the toolbar above. */
@@ -204,8 +257,8 @@ export function FilePreview({ path, language, content }: { path: string; languag
 /* A preview can leave the split panel entirely: popped out as a floating,
  *  resizable window, or opened straight into that window's full-screen state.
  *  Both entry points render this one shell so they cannot drift apart. */
-function PreviewWindow({ path, language, content, startFull = false, close }: {
-  path: string; language: string; content: string; startFull?: boolean; close: () => void
+function PreviewWindow({ path, language, content, data, startFull = false, close }: {
+  path: string; language: string; content: string; data?: string | null; startFull?: boolean; close: () => void
 }) {
   const [full, setFull] = useState(startFull)
   const [pos, setPos] = useState({ x: 0, y: 0 })
@@ -269,7 +322,7 @@ function PreviewWindow({ path, language, content, startFull = false, close }: {
           <Btn sm icon={X} title="Close preview" onClick={close} />
         </div>
         <div className="flex min-h-0 flex-1 flex-col">
-          <FilePreview path={path} language={language} content={content} />
+          <FilePreview path={path} language={language} content={content} data={data} />
         </div>
         {!full && (
           /* Pointer-only, like a desktop window's corner; keyboard users reach
@@ -496,7 +549,10 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
   const selectFile = (path: string) => {
     pick(path)
     const stat = stats[path]
-    onOpen?.(path, stat && stat.status !== 'same' ? 'diff' : 'code')
+    const file = files.find((f) => f.path === path)
+    // A PDF opens on its pages, like a page or a Markdown preview does.
+    const pdf = !!file && previewKindFor(file.path, file.language) === 'pdf'
+    onOpen?.(path, pdf ? 'preview' : stat && stat.status !== 'same' ? 'diff' : 'code')
   }
 
   /* Height follows the number of files, capped at ten rows: the list is sized
@@ -695,11 +751,23 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
   // A generated binary (a PDF from a code run) has no text to show, edit or
   // diff: the panel gives it a file card with download and page preview.
   const binary = !!selectedFile && isBinaryWorkspaceFile(selectedFile)
+  const { b64: binaryData, missing: binaryMissing } = useBinaryData(binary ? selectedFile!.blobId : undefined)
   // A file over the per-file cap is stored incomplete; make that visible before
   // the user downloads and runs a project that cannot build.
   const incomplete = !!selectedFile && !binary && (selectedFile.truncated === true || isTruncatedContent(selectedFile.content))
   const copy = (s: string) => { navigator.clipboard?.writeText(s) }
   const downloadOne = (p: string, content: string) => saveBlob(base(p), new Blob([content], { type: 'text/plain;charset=utf-8' }))
+  const downloadSelected = async () => {
+    if (!selectedFile) return
+    if (!isBinaryWorkspaceFile(selectedFile)) { downloadOne(selectedFile.path, selectedFile.content); flashFor('download'); return }
+    const raw = await blobGet(selectedFile.blobId!).catch(() => null)
+    try {
+      const v = JSON.parse(raw ?? '')
+      if (typeof v?.b64 !== 'string') return
+      saveBlob(base(selectedFile.path), new Blob([bytesOfB64(v.b64) as BlobPart], { type: selectedFile.mime || 'application/octet-stream' }))
+      flashFor('download')
+    } catch { /* nothing to save */ }
+  }
 
 
   const saveLocalEdit = () => {
@@ -765,12 +833,18 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
   // Build folder tree for expandable folders
   const folderTree = useMemo(() => buildFolderTree(files), [files])
 
-  const kind = selectedFile && !binary ? previewKindFor(selectedFile.path, selectedFile.language) : 'code'
+  const kind = selectedFile ? previewKindFor(selectedFile.path, selectedFile.language) : 'code'
   const canPreview = kind !== 'code'
   /* The tab group must highlight the view actually shown: a non-previewable
      file leaves `view` on "preview", which is not one of its tabs. */
   const shownView = view === 'preview' && !canPreview ? 'code' : view
+  const fillBody = (shownView === 'preview' && canPreview) || (binary && !canPreview)
   const highlightLang = selectedFile ? highlightLanguageFor(selectedFile.path, selectedFile.language) : 'plaintext'
+  // A PDF opens on its pages; a text file keeps its code view.
+  useEffect(() => {
+    if (initialView) return
+    if (selectedFile && previewKindFor(selectedFile.path, selectedFile.language) === 'pdf') setView('preview')
+  }, [initialView, focus, selectedFile?.path])
 
   // Diff base: explicit older revision, else the nearest earlier revision
   // that also contains this file (whole-file add when there is none).
@@ -778,7 +852,8 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
   const diffBaseRev = (diffBaseId ? workspace.revisions.find((r) => r.id === diffBaseId) : undefined)
     ?? [...olderRevs].reverse().find((r) => selectedFile && r.files.some((f) => f.path === selectedFile.path))
     ?? null
-  const diffBaseContent = selectedFile ? diffBaseRev?.files.find((f) => f.path === selectedFile.path)?.content ?? '' : ''
+  const diffBaseFile = selectedFile ? diffBaseRev?.files.find((f) => f.path === selectedFile.path) ?? null : null
+  const diffBaseContent = diffBaseFile?.content ?? ''
   const revChanges = useMemo(
     () => (diffBaseRev ? changedFilesBetween(diffBaseRev.files, revision.files).filter((c) => c.status !== 'same') : []),
     [diffBaseRev, revision],
@@ -835,10 +910,10 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
         {selectedFile && (
           <div className="flex min-h-0 flex-1 flex-col bg-code">
             <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
-              <span className="text-xs text-mu">{binary ? (isBinaryWorkspaceFile(selectedFile) ? (selectedFile.mime ?? 'binary') : '') : `${workspaceLines(selectedFile.content)} lines · ${workspaceSize(selectedFile.content)}`}</span>
+              <span className="text-xs text-mu">{binary ? `${selectedFile.mime ?? 'Binary'}${selectedFile.size != null ? ` · ${workspaceBytes(selectedFile.size)}` : ''}` : `${workspaceLines(selectedFile.content)} lines · ${workspaceSize(selectedFile.content)}`}</span>
               {selectedFile.path === writingPath && <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-ac"><span className="size-1.5 animate-pulse rounded-full bg-ac" />Writing…</span>}
               <span className="flex-1" />
-              {!binary && <Seg kind="tabs" size="sm" label="File view" v={shownView} set={setView}
+              {(!binary || canPreview) && <Seg kind="tabs" size="sm" label="File view" v={shownView} set={setView}
                 opts={(['code', 'preview', 'diff'] as const).filter((v) => v !== 'preview' || canPreview).map((v) => [v, v === 'code' ? 'Code' : v === 'preview' ? 'Preview' : 'Diff'] as [typeof v, string])} />}
               {canPreview && shownView === 'preview' && (
                 <>
@@ -846,7 +921,7 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
                   <Btn sm icon={Maximize2} title="Full screen preview" onClick={() => setPreviewWindow('full')} />
                 </>
               )}
-              {!binary && <Btn sm icon={flash === 'download' ? Check : Download} title="Download file" onClick={() => { downloadOne(selectedFile.path, selectedFile.content); flashFor('download') }} />}
+              <Btn sm icon={flash === 'download' ? Check : Download} title="Download file" onClick={() => { void downloadSelected() }} />
               {!binary && <Btn sm icon={Pencil} title="Edit locally" onClick={() => { setDraft(selectedFile.content); setEditing(true); setView('code') }} />}
               {!binary && <Btn sm icon={flash === 'copy' ? Check : Copy} title="Copy file" onClick={() => { copy(selectedFile.content); flashFor('copy') }} />}
               {!binary && <Btn sm icon={Send} title="Ask about this file in chat" onClick={askAboutFile} />}
@@ -857,7 +932,7 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
                 This file is incomplete: it was cut at the per-file limit. Ask the AI to continue it before downloading or running the project.
               </p>
             )}
-            {view === 'diff' && !binary && (
+            {view === 'diff' && (!binary || canPreview) && (
               <div className="flex flex-wrap items-center gap-2 px-4 pt-2 text-xs text-mu">
                 <DiffIcon size={13} className="shrink-0" />
                 <span>vs</span>
@@ -885,8 +960,10 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
                 )}
               </div>
             )}
-            <div className={cx('min-h-0 flex-1', (binary || (view === 'preview' && canPreview)) && !editing ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
-              {binary ? (
+            <div className={cx('min-h-0 flex-1', fillBody && !editing ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
+              {binary && binaryMissing ? (
+                <p className="px-4 py-3 text-sm text-mu">This file's contents are no longer in local storage.</p>
+              ) : binary && !canPreview ? (
                 <BinaryFileView file={selectedFile!} />
               ) : editing ? (
                 <div className="flex h-full min-h-0 flex-col gap-2 p-4">
@@ -897,9 +974,13 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
                   </div>
                 </div>
               ) : shownView === 'preview' && canPreview ? (
-                <FilePreview path={selectedFile.path} language={selectedFile.language} content={selectedFile.content} />
+                <FilePreview path={selectedFile.path} language={selectedFile.language} content={selectedFile.content} data={binary ? binaryData : undefined} />
               ) : shownView === 'diff' ? (
-                <DiffView oldText={diffBaseContent} newText={selectedFile.content} />
+                binary
+                  ? <BinaryDiff file={selectedFile} base={diffBaseFile} baseName={diffBaseRev?.name} />
+                  : <DiffView oldText={diffBaseContent} newText={selectedFile.content} />
+              ) : binary ? (
+                <PdfText b64={binaryData} />
               ) : (
                 <Md t={fence(highlightLang, selectedFile.content)} bare />
               )}
@@ -920,6 +1001,7 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
           path={selectedFile.path}
           language={selectedFile.language}
           content={selectedFile.content}
+          data={binary ? binaryData : undefined}
           startFull={previewWindow === 'full'}
           close={() => setPreviewWindow(null)}
         />

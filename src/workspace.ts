@@ -769,33 +769,40 @@ export type FileChangeStat = { status: FileChange['status']; added: number; remo
 
 const contentLines = (content: string) => (content ? content.split('\n').length : 0)
 
+/** What counts as the same file across revisions. A generated binary has no
+ *  text: its blob id is its identity, so a replaced PDF reads as modified
+ *  instead of always looking unchanged. */
+const fileSignature = (f: { content?: string; blobId?: string }): string =>
+  typeof f.blobId === 'string' && f.blobId ? `blob:${f.blobId}` : `text:${String(f.content ?? '')}`
+
 /** Per-file line counts between two revisions' file sets. Files absent from
  *  `next` are reported as removed so a summary can count them. Pure. */
 export function fileChangeStats(
-  prev: { path: string; content: string }[],
-  next: { path: string; content: string }[],
+  prev: { path: string; content: string; blobId?: string }[],
+  next: { path: string; content: string; blobId?: string }[],
 ): Record<string, FileChangeStat> {
-  const before = new Map(prev.map((f) => [f.path, f.content]))
-  const after = new Map(next.map((f) => [f.path, f.content]))
+  const before = new Map(prev.map((f) => [f.path, f]))
+  const after = new Map(next.map((f) => [f.path, f]))
   const out: Record<string, FileChangeStat> = {}
-  for (const [path, content] of after) {
+  for (const [path, file] of after) {
     const old = before.get(path)
-    if (old === undefined) out[path] = { status: 'added', added: contentLines(content), removed: 0 }
-    else if (old === content) out[path] = { status: 'same', added: 0, removed: 0 }
-    else out[path] = { status: 'modified', ...diffStat(diffLines(old, content)) }
+    if (!old) out[path] = { status: 'added', added: contentLines(file.content), removed: 0 }
+    else if (fileSignature(old) === fileSignature(file)) out[path] = { status: 'same', added: 0, removed: 0 }
+    else if (isBinaryWorkspaceFile(file) || isBinaryWorkspaceFile(old)) out[path] = { status: 'modified', added: 0, removed: 0 }
+    else out[path] = { status: 'modified', ...diffStat(diffLines(old.content, file.content)) }
   }
-  for (const [path, content] of before) if (!after.has(path)) out[path] = { status: 'removed', added: 0, removed: contentLines(content) }
+  for (const [path, file] of before) if (!after.has(path)) out[path] = { status: 'removed', added: 0, removed: contentLines(file.content) }
   return out
 }
 
 /** Per-path change list between two revisions' file sets. Pure. */
-export function changedFilesBetween(prev: { path: string; content: string }[], next: { path: string; content: string }[]): FileChange[] {
-  const a = new Map(prev.map((f) => [f.path, f.content]))
-  const b = new Map(next.map((f) => [f.path, f.content]))
+export function changedFilesBetween(prev: { path: string; content: string; blobId?: string }[], next: { path: string; content: string; blobId?: string }[]): FileChange[] {
+  const a = new Map(prev.map((f) => [f.path, f]))
+  const b = new Map(next.map((f) => [f.path, f]))
   const paths = [...new Set([...a.keys(), ...b.keys()])].sort()
   return paths.map((path) => ({
     path,
-    status: !a.has(path) ? 'added' : !b.has(path) ? 'removed' : a.get(path) === b.get(path) ? 'same' : 'modified',
+    status: !a.has(path) ? 'added' : !b.has(path) ? 'removed' : fileSignature(a.get(path)!) === fileSignature(b.get(path)!) ? 'same' : 'modified',
   }))
 }
 
@@ -1375,12 +1382,13 @@ const PREVIEWABLE_HTML = new Set(['html', 'htm', 'xhtml', 'svg'])
 const PREVIEWABLE_MD = new Set(['md', 'markdown'])
 const PREVIEWABLE_CSV = new Set(['csv', 'tsv'])
 
-export type PreviewKind = 'code' | 'html' | 'svg' | 'markdown' | 'csv'
+export type PreviewKind = 'code' | 'html' | 'svg' | 'markdown' | 'csv' | 'pdf'
 
 /** Which rich preview a file gets (code is the universal fallback). */
 export function previewKindFor(path: string, language: string): PreviewKind {
   const ext = path.split('.').pop()?.toLowerCase() ?? ''
   const lang = (language || '').toLowerCase()
+  if (ext === 'pdf' || lang === 'pdf') return 'pdf'
   if (ext === 'svg' || lang === 'svg') return 'svg'
   if (PREVIEWABLE_HTML.has(ext) || (lang === 'html' && !ext)) return 'html'
   if (PREVIEWABLE_MD.has(ext) || lang === 'markdown' || lang === 'md') return 'markdown'
