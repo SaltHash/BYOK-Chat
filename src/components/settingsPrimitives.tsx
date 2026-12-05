@@ -41,6 +41,15 @@ export function SettingRow({ label, children, className = '' }: { label: ReactNo
   )
 }
 
+/** The Reply fade-in duration in words, for `aria-valuetext`. The slider's own
+ *  value is a 0–1 fraction, so without this a screen reader announces "0.3" for
+ *  a 300 ms fade and "0" for off; every other duration slider in Settings
+ *  speaks its unit (see `archiveRetentionLabel` for the same pattern). */
+export function fadeDurationLabel(ms: number): string {
+  const value = Number.isFinite(ms) && ms > 0 ? Math.round(ms) : 0
+  return value === 0 ? 'Off' : `${value} milliseconds`
+}
+
 export function Panel({ id, k, n, add, addId, children }: { id: string; k?: Kind; n?: number; add?: string; addId?: string; children: ReactNode }) {
   const a = useS((s) => s.add)
   const t = SETTINGS_TABS.find((x) => x[0] === id)!
