@@ -25,6 +25,9 @@ type PlanState = {
   /** Full/standard/restricted/off; off must not advertise tools to the model. */
   toolMode?: ToolMode
   skills: unknown
+  /** Bare bones mode: send the message alone, with no system prompt, skill
+   *  catalog, tool definitions or earlier turns. */
+  bareBones?: boolean
   /** Code execution settings decide which languages the model may run. */
   codeRun?: unknown
 }
@@ -56,7 +59,9 @@ export function requestOverhead(
   const skills = opts.skillsOn === false ? [] : enabledSkills(normSkills(s.skills).skills)
   const catalog = composeSystemPrompt('', skills)
   const enabled: Record<string, boolean> = opts.toolsOn === false ? {} : { ...(s.tools ?? {}) }
-  if (opts.toolsOn !== false && opts.skillsOn !== false) {
+  // Skill tools are a model capability, not a user-facing tool, so they are
+  // offered whenever skills are on — including with the Tools feature off.
+  if (opts.skillsOn !== false) {
     enabled[SKILL_CREATE_TOOL_NAME] = true
     if (skills.length) enabled[SKILL_TOOL_NAME] = true
   }
@@ -71,6 +76,10 @@ export function requestOverhead(
 /** Pure request planner: picks pool/candidates/system prompt/validation error. */
 export function planRequest(s: PlanState, um: Msg, defaultFeatures: Record<FeatureId, boolean>) {
   const F = s.features ?? defaultFeatures
+  // Bare bones sends one message on its own: no system prompt, skill catalog,
+  // tool definitions or earlier turns. Deep research is a multi-call flow that
+  // cannot run without tools, so its own requests keep the full prompt.
+  const bare = (s.bareBones === true || um.bare === true) && um.intent !== 'research'
   const cmd = F.commands && um.cmd ? s.cmds.find((c) => c.id === um.cmd) : undefined
   const rawSel = s.sel ? (s.sel.k === 'pl' && !F.playlists ? undefined : (s.sel.k === 'pl' ? s.pls : s.eps).find((x) => x.id === s.sel!.id)) : undefined
   const sel = rawSel
@@ -108,7 +117,7 @@ export function planRequest(s: PlanState, um: Msg, defaultFeatures: Record<Featu
   // The date context rides along with every prompt so the model always knows
   // which day it is, even when the user wrote no prompt at all.
   const baseSys = [dateContext(), globalSys, scoped].filter(Boolean).join('\n\n')
-  const enabledTools = F.tools && s.toolMode !== 'off' ? TOOLS.filter(([name]) => s.tools[name] === true).map(([name]) => name) : []
+  const enabledTools = !bare && F.tools && s.toolMode !== 'off' ? TOOLS.filter(([name]) => s.tools[name] === true).map(([name]) => name) : []
   const widgetTools = enabledTools.some((name) => name === 'prompt_chip' || name === 'inline_poll')
   const widgetSys = widgetTools ? 'Follow-up chips and choice cards are rendered by the interface after your reply. Never mention them in your prose, never say that you added follow-up options, and never tell the user to click or fill them.' : ''
   // A search request is stored on the message, so the prompt has to say what
@@ -123,12 +132,12 @@ export function planRequest(s: PlanState, um: Msg, defaultFeatures: Record<Featu
   // the model never promises `pip install` or offers a language it cannot run.
   const sandboxNote = F.tools && s.toolMode !== 'off' ? codeRunNote(normCodeRun(s.codeRun)) : ''
   const toolSys = sandboxNote ? `${toolLine}${toolLine ? '\n\n' : ''}${sandboxNote}` : toolLine
-  const skills = F.skills && !effects.skillsOff ? enabledSkills(normSkills(s.skills).skills) : []
-  const sys = composeSystemPrompt(toolSys, skills)
+  const skills = !bare && F.skills && !effects.skillsOff ? enabledSkills(normSkills(s.skills).skills) : []
+  const sys = bare ? '' : composeSystemPrompt(toolSys, skills)
   let err: Notice = null
   if (!s.eps.length) err = { t: 'You have not added a model endpoint yet. Open Settings → Endpoints, choose a provider preset, paste your API key and the model id, then press Test connection. After that, send your message again.', tab: 'eps', label: 'Add an endpoint' }
   else if (!ready.length) err = { t: ex ? `${tgt} is disabled or incomplete. An endpoint must be enabled and have a base URL and a model id.` : `No endpoint in ${tgt} is ready. Enable one and make sure it has a base URL and a model id.`, tab: pl ? 'pls' : 'eps', label: 'Fix endpoints' }
   else if (!cand.length) err = { t: `Not sent: no ready endpoint in ${tgt} can process ${need.map((n) => (n === 'img' ? 'images' : n === 'media' ? 'audio or video' : 'PDFs')).join(' and ')}. Your attachments are still in the message box. Choose a compatible endpoint or model.`, tab: 'eps', label: 'Open endpoints' }
   else if (s.sel && !sel && (s.sel.k === 'ep' || F.playlists)) err = { t: `The selected ${s.sel.k === 'pl' ? 'playlist' : 'endpoint'} is no longer available. Choose another model${s.sel.k === 'pl' ? ' or playlist' : ''}, then send again.`, tab: s.sel.k === 'pl' ? 'pls' : 'eps', label: 'Fix selection' }
-  return { cmd, pl, ex, sys, cand, err, tgt, skills, effects }
+  return { cmd, pl, ex, sys, cand, err, tgt, skills, effects, bare }
 }

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { planRequest } = await import('./chatPlan.ts')
+const { planRequest, requestOverhead } = await import('./chatPlan.ts')
 
 const ep = { id: 'e1', name: 'Test', type: 'openai', url: 'https://x.test/v1', key: 'k', model: 'm', models: ['m'], modelsMode: 'separate', prices: {}, on: true }
 
@@ -46,6 +46,32 @@ test('unknown placeholders are left untouched', () => {
     globalPrompt: { on: true, text: 'Keep {notAVariable} as is.', qualities: [] },
   }), um, {})
   assert.match(p.sys, /Keep \{notAVariable\} as is\./)
+})
+
+test('bare bones sends the message alone: no system prompt, skills or history', () => {
+  const p = planRequest(state({ bareBones: true, skills: { skills: [{ id: 'writing', enabled: true }] } }), um, {})
+  assert.equal(p.bare, true)
+  assert.equal(p.sys, '')
+  assert.deepEqual(p.skills, [])
+})
+
+test('one message can go bare without turning the mode on', () => {
+  const p = planRequest(state(), { ...um, bare: true }, {})
+  assert.equal(p.bare, true)
+  assert.equal(p.sys, '')
+  assert.equal(planRequest(state(), um, {}).bare, false)
+})
+
+test('deep research keeps its prompt in bare bones mode', () => {
+  const p = planRequest(state({ bareBones: true }), { ...um, intent: 'research' }, {})
+  assert.equal(p.bare, false)
+  assert.match(p.sys, /Current date/)
+})
+
+test('skill tools are still offered when the Tools feature is off', () => {
+  const o = requestOverhead({ tools: {}, skills: { skills: [{ id: 'writing', enabled: true }] } }, { toolsOn: false, skillsOn: true })
+  assert.ok(o.toolCount >= 2)
+  assert.ok(o.skillTokens > 0)
 })
 
 test('a text-backed PDF sends on a non-Anthropic endpoint', () => {

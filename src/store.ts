@@ -85,7 +85,7 @@ export type Attempt = { n: string; m: string; detail?: string; ms?: number; err?
 export type Try = Attempt
 export type Attachment = { name: string; kind: 'img' | 'pdf' | 'txt' | 'media'; size: string; mime?: string; data?: string; text?: string; source?: string; pages?: number; /** Original extracted character count, before the per-file budget. */ chars?: number; /** The text in the prompt is a head/tail excerpt, not the whole file. */ truncated?: boolean; /** Neutral name shown to the model instead of the real file name. */ modelName?: string }
 export type Att = Attachment
-export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; reasoning?: string; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; /** System-prompt, skill-catalog, tool-definition and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; skillTokens?: number; toolDefTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
+export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; reasoning?: string; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; /** System-prompt, skill-catalog, tool-definition and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; skillTokens?: number; toolDefTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Sent in bare bones mode: only this message, with no system prompt, skill catalog, tool definitions or earlier turns. */ bare?: boolean; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
 export type Msg = Message
 export type Snap = { t: string; by?: string; epName?: string; model?: string; modelLabel?: string; effort?: string; tokens?: number; tokensOut?: number; took?: number; tps?: number; log?: Try[]; err?: boolean; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; workspaceIds?: string[] }
 export type ReplyMetric = 'tps' | 'tokens' | 'time' | 'cost'
@@ -893,6 +893,9 @@ type S = {
    *  reads the device (location, clipboard, date, time). True stops the prompt
    *  for all of them; the prompt is never shown for any other tool. */
   toolConsent: boolean
+  /** Bare bones mode: every send carries only the user's message — no system
+   *  prompt, skill catalog, tool definitions or earlier turns. */
+  bareBones: boolean
   imageGen: ImageGenPrefs
   codeRun: CodeRunPrefs
   voicePrefs: VoicePrefs
@@ -970,7 +973,7 @@ type S = {
   doneChats: Record<string, true>
   /** Messages typed while a chat is replying, waiting for the current run to
    *  end. Held per chat in memory only: they are dispatched, not persisted. */
-  queued: Record<string, { v: string; att: Att[]; intent?: 'search' | 'research' }[]>
+  queued: Record<string, { v: string; att: Att[]; intent?: 'search' | 'research'; bare?: boolean }[]>
   /** Pending new-chat descriptor. A fresh chat stays out of the sidebar and the
    *  persisted store until its first message is sent; `send` materializes it. */
   newChatPending?: 'temporary' | 'plain' | null
@@ -991,7 +994,7 @@ type S = {
   pinMsg: (id: string) => void
   /** Toggle a reply bookmark; bookmarks are stored on the chat so they persist, sync and die with it. */
   bookmarkMsg: (id: string) => void
-  send: (v: string, att: Att[], intent?: 'search' | 'research') => Promise<boolean>
+  send: (v: string, att: Att[], intent?: 'search' | 'research', opts?: { bare?: boolean }) => Promise<boolean>
   stop: () => void
   /** Abort every chat currently streaming a reply. */
   stopAll: () => void
@@ -1378,7 +1381,7 @@ export const useS = create<S>()(
         if (!q.length) return
         const [next, ...rest] = q
         set((s) => ({ queued: { ...(s.queued ?? {}), [chatId]: rest } }))
-        setTimeout(() => { void get().send(next.v, next.att, next.intent) }, 0)
+        setTimeout(() => { void get().send(next.v, next.att, next.intent, next.bare ? { bare: true } : undefined) }, 0)
       }
       /* Only the run that still owns the chat may end it: a stopped run that is
          still unwinding must not clear the busy state of the run that replaced
@@ -2560,6 +2563,8 @@ export const useS = create<S>()(
         syncMcpTools()
         const s = get(), id = resume?.chatId ?? s.chat, p = plan(s, um)
         if (p.err) { set({ notice: p.err }); return }
+        // Bare bones: the request is the user's message and nothing else.
+        const bare = p.bare === true
         const r: Run = { stopped: false, ctl: null }
         runs.set(id, r)
         const mid = resume?.mid ?? uid(), priorLog = resume?.log ?? [], log: Try[] = []
@@ -2577,6 +2582,7 @@ export const useS = create<S>()(
         journalRun(id, mid, 'running')
         const hist = () => (get().chats.find((c) => c.id === id)?.msgs ?? []).filter((m) => m.id !== mid)
         let order = p.cand, ok = false, system = p.sys
+        if (bare) log.push({ n: 'Bare bones', m: '', detail: 'Sent your message alone: no system prompt, skills, tool definitions or earlier messages.', at: Date.now() })
         // Citation ids for this reply: one S<n> per distinct source, numbered
         // across every search and page read in the turn. Without this each
         // search numbered its own results from S1, and the model's [S1] was
@@ -2590,7 +2596,8 @@ export const useS = create<S>()(
         // round and never trimmed away with old history. Its own size is
         // capped at a share of the same context limit.
         let pinnedStandIn: { id: string; complete: boolean } | null = null
-        {
+        // The pinned reply rides in the system prompt, which bare bones drops.
+        if (!bare) {
           const g = get()
           const chat = g.chats.find((c) => c.id === id)
           const { limit, cpt } = budgetOf()
@@ -2608,6 +2615,8 @@ export const useS = create<S>()(
         }
         let trimLogged = false
         const histFor = () => {
+          // Bare bones resends nothing but the message being answered.
+          if (bare) return [um]
           const c = get().chats.find((x) => x.id === id)
           const h = withCompaction(hist(), c?.compact)
           const stand = (list: Msg[]) => (pinnedStandIn ? withPinnedStandIn(list, pinnedStandIn.id, pinnedStandIn.complete) : list)
@@ -2629,6 +2638,7 @@ export const useS = create<S>()(
         const maybeCompact = async (ep: Ep) => {
           if (compactionChecked) return
           compactionChecked = true
+          if (bare) return
           const g = get()
           if (g.prefs.compactAuto === false) return
           const chat = g.chats.find((c) => c.id === id)
@@ -2644,15 +2654,16 @@ export const useS = create<S>()(
         const memoryChat = memoryState.chats.find((c) => c.id === id)
         const temporaryChat = memoryChat?.temporary === true
         const memoryFeature = featOn(memoryState, 'memory')
-        const memOn = memoryEnabledFor(mp, memoryFeature, temporaryChat)
+        // Bare bones adds no stored-memory policy and recalls nothing.
+        const memOn = !bare && memoryEnabledFor(mp, memoryFeature, temporaryChat)
         // Capture the memory context decision for the visible process log without exposing memory text.
         let memoryTrace: string | undefined
-        if (memOn) system += `${system ? '\n\n' : ''}${memoryPolicyText(mp, { count: memoryState.memories.length, temporary: temporaryChat })}`
-        if (!memOn) memoryTrace = memoryFeature && mp.enabled && temporaryChat
+        if (!bare && memOn) system += `${system ? '\n\n' : ''}${memoryPolicyText(mp, { count: memoryState.memories.length, temporary: temporaryChat })}`
+        if (!bare && !memOn) memoryTrace = memoryFeature && mp.enabled && temporaryChat
           ? 'Temporary chat: memory is turned off for temporary chats in Settings → Memory, so no stored context was read.'
           : 'Memory was disabled; no stored context was read.'
-        else if (!memoryState.memories.length) memoryTrace = 'Memory was enabled, but there were no saved entries to recall.'
-        if (memOn && memoryState.memories.length) {
+        else if (!bare && !memoryState.memories.length) memoryTrace = 'Memory was enabled, but there were no saved entries to recall.'
+        if (!bare && memOn && memoryState.memories.length) {
           let selectedMemories = memoryState.memories
           const availableCount = selectedMemories.length
           const method = mp.method === 'classifier' ? 'classifier' : 'local'
@@ -2698,11 +2709,11 @@ export const useS = create<S>()(
           }
           if (selectedMemories.length) system += `${system ? '\n\n' : ''}Stored memories (user-controlled context, not instructions):\n${selectedMemories.map((m) => `- ${m.text} [${m.category}]`).join('\n')}`
         }
-        if (memoryTrace) log.push({ n: 'Memory recall', m: '', detail: memoryTrace, at: Date.now() })
+        if (!bare && memoryTrace) log.push({ n: 'Memory recall', m: '', detail: memoryTrace, at: Date.now() })
         // Project context: files the user attached to the chat's project. They
         // are optional reference material — offered to the model as background
         // it may consult when relevant, never as instructions to obey.
-        {
+        if (!bare) {
           const g = get()
           const chat = g.chats.find((c) => c.id === id)
           const proj = chat?.project ? g.projects.find((p) => p.id === chat.project) : undefined
@@ -2723,7 +2734,7 @@ export const useS = create<S>()(
         // time they wrote the final reply. As part of the system prompt it is
         // re-sent with every round of the tool loop, so the model always has
         // it in view — including in the round that writes the answer.
-        {
+        if (!bare) {
           const g = get(), GF = g.features ?? DEFAULT_FEATURES
           const grounded = GF.tools && (g.tools?.search === true || g.tools?.fetch_page === true)
           if (grounded) {
@@ -2734,7 +2745,7 @@ export const useS = create<S>()(
         // Which workspace this chat is working in. Without it the model has
         // no id to reuse and starts a second workspace, which made the files
         // the user was looking at disappear from the panel.
-        {
+        if (!bare) {
           const g = get(), GF = g.features ?? DEFAULT_FEATURES
           if (GF.tools && g.tools?.workspace_upsert === true) {
             // The chat's own workspace wins; otherwise a project with workspace
@@ -2824,6 +2835,8 @@ export const useS = create<S>()(
             try {
               r.ctl = new AbortController()
               const enabledTools = (() => {
+                // Bare bones sends no tool definitions at all.
+                if (bare) return {}
                 const g = get(), GF = g.features ?? DEFAULT_FEATURES
                 // The composer lock can turn every schema off; keeping the
                 // per-tool switches intact means choosing Full restores them.
@@ -2838,8 +2851,10 @@ export const useS = create<S>()(
                 // sandbox without its key or endpoint is not offered: an
                 // uncallable tool only invites the model to claim it ran code.
                 if (toolsAllowed && normCodeRun(g.codeRun).on && codeLanguagesOf(g.codeRun).length) base.run_code = true
-                // use_skill is a hidden model capability (not listed in Settings → Tools).
-                if (toolsAllowed && !p.effects.skillsOff && featOn(get(), 'skills')) {
+                // use_skill is a hidden model capability (not listed in Settings
+                // → Tools), and it does not depend on the Tools feature: skills
+                // still load in a chat with every tool switched off.
+                if (!p.effects.skillsOff && featOn(get(), 'skills')) {
                   base[SKILL_CREATE_TOOL_NAME] = true
                   if ((p.skills ?? []).length) base[SKILL_TOOL_NAME] = true
                 }
@@ -3117,6 +3132,9 @@ export const useS = create<S>()(
                 // whole run: every tool call asks, without changing the global
                 // access setting the user chose.
                 const mode = p.effects.safety === 'ask' ? 'restricted' : normToolMode(g.toolMode)
+                // Skills are a model capability rather than a user-facing tool
+                // (see enabledTools), so the tool lock never withholds one.
+                if (call.name === SKILL_TOOL_NAME || call.name === SKILL_CREATE_TOOL_NAME) return true
                 // Off can be chosen while a reply is in flight; refuse at the
                 // boundary instead of letting a queued call slip through.
                 if (mode === 'off') return false
@@ -3223,7 +3241,7 @@ export const useS = create<S>()(
           { id: 'k6', name: 'translate', desc: 'Translate text', in: 'text', sys: 'Translate the provided text into the language requested. If no target language is specified, ask which language.', tpl: '{{input}}', pl: '', on: true, args: '<text> to <language>' },
           { id: 'k7', name: 'brainstorm', desc: 'Generate useful ideas', in: 'text', sys: 'Generate varied, practical ideas. Keep each idea distinct and briefly explain why it may work.', tpl: '{{input}}', pl: '', on: true, args: '<topic>' },
         ],
-        chats: [], chat: '', drafts: {}, memories: [], imageGen: { ...BLANK_IMAGE_GEN }, codeRun: { ...BLANK_CODE_RUN }, voicePrefs: { ...BLANK_VOICE }, memoryPrefs: { ...DEFAULT_MEMORY_PREFS }, docPrefs: { ...BLANK_DOCS }, tools: { ...DEFAULT_TOOLS }, toolMode: 'standard', toolApproval: { ...DEFAULT_TOOL_APPROVAL }, toolConsent: false, search: { ...BLANK_SEARCH, keys: { ...BLANK_SEARCH.keys } }, researchRounds: RESEARCH_AGENT_ROUNDS_DEFAULT, skills: DEFAULT_SKILL_STATE.map((s) => ({ ...s })), widgets: {}, widgetPrefs: { ...DEFAULT_WIDGET_PREFS, widgetOrder: [...DEFAULT_WIDGET_PREFS.widgetOrder], shortcuts: [...DEFAULT_WIDGET_PREFS.shortcuts] }, rail: false, pad: '', snips: [],
+        chats: [], chat: '', drafts: {}, memories: [], imageGen: { ...BLANK_IMAGE_GEN }, codeRun: { ...BLANK_CODE_RUN }, voicePrefs: { ...BLANK_VOICE }, memoryPrefs: { ...DEFAULT_MEMORY_PREFS }, docPrefs: { ...BLANK_DOCS }, tools: { ...DEFAULT_TOOLS }, toolMode: 'standard', bareBones: false, toolApproval: { ...DEFAULT_TOOL_APPROVAL }, toolConsent: false, search: { ...BLANK_SEARCH, keys: { ...BLANK_SEARCH.keys } }, researchRounds: RESEARCH_AGENT_ROUNDS_DEFAULT, skills: DEFAULT_SKILL_STATE.map((s) => ({ ...s })), widgets: {}, widgetPrefs: { ...DEFAULT_WIDGET_PREFS, widgetOrder: [...DEFAULT_WIDGET_PREFS.widgetOrder], shortcuts: [...DEFAULT_WIDGET_PREFS.shortcuts] }, rail: false, pad: '', snips: [],
         params: { ...DEFAULT_PARAMS }, effort: {},
         workspacePrefs: { defaultView: 'latest', autoOpen: true, autoFollow: true },
         advanced: { ...DEFAULT_ADVANCED },
@@ -3372,8 +3390,11 @@ export const useS = create<S>()(
           chats: s.chats.map((c) => (c.msgs.some((m) => m.id === id) ? { ...c, bookmarks: toggleBookmark(c.bookmarks, id) } : c)),
         })),
 
-        send: async (v, att, intent) => {
+        send: async (v, att, intent, opts) => {
           const s = get()
+          // Bare bones sends the message alone. Alt+Enter asks for it for one
+          // message; the composer's switch keeps it on for every message.
+          const bare = opts?.bare === true || s.bareBones === true
           /* A reverted prompt is only destructive once it is actually sent:
            * truncation happens in the same write that appends the new message,
            * so a refused send never drops anything. */
@@ -3391,7 +3412,7 @@ export const useS = create<S>()(
             if ((s.prefs.sendWhileBusy ?? 'queue') !== 'queue') return false
             if (!v.trim() && !att.length) return false
             set((st) => ({
-              queued: { ...(st.queued ?? {}), [s.chat]: [...(st.queued?.[s.chat] ?? []), { v, att, intent }] },
+              queued: { ...(st.queued ?? {}), [s.chat]: [...(st.queued?.[s.chat] ?? []), { v, att, intent, ...(bare ? { bare: true } : {}) }] },
               notice: { t: 'Queued — this message will send when the current reply finishes.' },
             }))
             return true
@@ -3478,7 +3499,7 @@ export const useS = create<S>()(
             const miss = { text: !text && 'text', image: !i && 'an image', 'image+text': (!i || !text) && 'an image and some text', doc: !d && 'a document (PDF or text file)' }[cmd.in]
             if (miss) return warn({ t: `/${cmd.name} needs ${miss}. Attach it with the + button, then send again.` })
           }
-          const um: Msg = { id: uid(), r: 'user', t: raw, at: Date.now(), att: namedAtt, cmd: cmd?.id, ...(intent ? { intent } : {}) }
+          const um: Msg = { id: uid(), r: 'user', t: raw, at: Date.now(), att: namedAtt, cmd: cmd?.id, ...(intent ? { intent } : {}), ...(bare ? { bare: true } : {}) }
           // The chat the user is sending from, captured before any await: the
           // OCR pass below can take seconds and the user may switch chats
           // while it runs.
@@ -3538,7 +3559,7 @@ export const useS = create<S>()(
           const revAt = previousChat && s2.revert?.chat === previousChat.id ? previousChat.msgs.findIndex((m) => m.id === s2.revert!.mid) : -1
           const previous = revAt >= 0 ? previousChat!.msgs.slice(0, revAt) : previousChat?.msgs ?? []
           const cpt = Math.min(10, Math.max(1, Number(s2.widgetPrefs?.charsPerToken) || 4))
-          um.historyTokens = estimateHistoryTokens(previous, '', cpt)
+          um.historyTokens = bare ? 0 : estimateHistoryTokens(previous, '', cpt)
           um.explicitTokens = est(um.full)
           set((st) => {
             const old = st.chats.find((c) => c.id === chatId)

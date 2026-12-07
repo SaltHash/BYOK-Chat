@@ -5,7 +5,9 @@ import { create } from 'zustand'
  *  full       — enabled tools run without asking.
  *  standard   — only tools marked "Require approval" ask.
  *  restricted — every enabled tool call asks.
- *  off        — no tool schemas are offered and no call can run.
+ *  off        — no user-facing tool is offered and no call can run. Skill
+ *               loading is a model capability rather than a tool, so skills
+ *               can still be loaded in this mode.
  */
 export type ToolMode = 'full' | 'standard' | 'restricted' | 'off'
 
@@ -26,7 +28,7 @@ export const TOOL_MODES: { id: ToolMode; label: string; short: string; descripti
   { id: 'full', label: 'Full access', short: 'Full', description: 'Enabled tools run without asking. This is the original behaviour.' },
   { id: 'standard', label: 'Standard', short: 'Standard', description: 'Only tools marked Require approval pause for your permission.' },
   { id: 'restricted', label: 'Restricted', short: 'Restricted', description: 'Every tool call pauses for permission, including MCP and hidden capabilities.' },
-  { id: 'off', label: 'Disabled', short: 'Off', description: 'No tool is offered to the model, and any in-flight call is refused.' },
+  { id: 'off', label: 'Disabled', short: 'Off', description: 'No tool is offered to the model, and any in-flight call is refused. Skills can still load.' },
 ]
 
 export const modeInfo = (mode: unknown) =>

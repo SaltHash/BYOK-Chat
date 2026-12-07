@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Plus, FileUp, FileText, ArrowUp, Square, ChevronRight, ListMusic, ListPlus, Cpu, ScrollText, Settings, Search, BookOpen, X, TriangleAlert, Wrench, Link as LinkIcon, ScanText, Loader2, Mic, Star, GripVertical, Check, Globe, Pencil, Undo2, Eye } from 'lucide-react'
+import { Plus, FileUp, FileText, ArrowUp, Square, ChevronRight, ListMusic, ListPlus, Cpu, ScrollText, Settings, Search, BookOpen, X, TriangleAlert, Wrench, Link as LinkIcon, ScanText, Loader2, Mic, Star, GripVertical, Check, Globe, Pencil, Undo2, Eye, Feather } from 'lucide-react'
 import { useS, usable, modelsOf, modelNameOf, featOn, normDocs, normSearch, fetchOptsOf, helperRef, splitHelperRef, toggleFavRef, type Att, type Ep } from '../store'
 import { DEFAULT_QUALITY_FAVS, normQualities, normQualityFavs, type PromptQuality } from '../flair'
 import { CI } from '../meta'
@@ -517,7 +517,11 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
     requestAnimationFrame(() => ta.current?.focus())
   }
   const ready = !!v.trim() || att.length > 0 || !!quote
-  const submit = async () => {
+  /* `bareOnce` is true only from Alt+Enter: this one message is sent in bare
+   * bones mode whatever the composer's switch says. The send button passes a
+   * click event, hence the strict comparison. */
+  const submit = async (bareOnce?: boolean) => {
+    const bare = bareOnce === true
     if (streaming && !queueMode) return
     if (!s.eps.length) {
       s.add('eps')
@@ -534,7 +538,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
     // blockquote so it survives reload and copy.
     const quoted = quote ? quoteForSend(quote) : ''
     const raw = `${quoted}${v}`, files = att
-    if (await s.send(raw, files, armed ?? undefined)) {
+    if (await s.send(raw, files, armed ?? undefined, bare ? { bare: true } : undefined)) {
       // The history records what the user composed (the visible draft), not
       // the armed `@tool(…)` wrapper, so recall reproduces the typing. With
       // recall off nothing is recorded at all.
@@ -854,6 +858,13 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
                   return
                 }
               }
+              // Alt+Enter sends this one message in bare bones mode, whether
+              // or not the composer's switch is on.
+              if (e.key === 'Enter' && e.altKey && !e.shiftKey && (!streaming || queueMode)) {
+                e.preventDefault()
+                if (ready) void submit(true)
+                return
+              }
               if (e.key === 'Enter') {
                 if (!e.shiftKey && s.prefs.enterSends && (!streaming || queueMode)) { e.preventDefault(); if (ready) void submit(); return }
                 // Shift+Enter (or Enter when send-on-enter is off) inserts a
@@ -909,6 +920,14 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
           <Pop up w="w-64" trigger={() => <Btn icon={Plus} title="Attach files or manage tools" className="rounded-full" />}>
             {(close) => (
               <>
+                <Item
+                  icon={Feather}
+                  toggle={{ on: s.bareBones, set: (v) => s.patch({ bareBones: v }), label: 'Bare bones mode' }}
+                  onClick={() => { s.patch({ bareBones: !s.bareBones }) }}
+                  title={s.bareBones ? 'Bare bones is on. Click to send with your full setup again.' : 'Send messages with no tools, skills, system prompt or history. Alt+Enter does it for one message.'}
+                  sub={s.bareBones ? 'On' : undefined}
+                >Bare bones mode</Item>
+                <div className="mx-2 my-1 border-t border-bor" />
                 <Item icon={FileUp} onClick={() => { pick(''); close() }}
                   action={<Btn sm icon={Settings} title="Document settings" onClick={() => { close(); cfg('chats#documents') }} />}>Upload a file</Item>
                 <Item icon={LinkIcon} onClick={() => { setUrlOpen(true); close() }}
@@ -923,6 +942,17 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
               </>
             )}
           </Pop>
+          {s.bareBones && (
+            <button
+              type="button"
+              onClick={() => s.patch({ bareBones: false })}
+              aria-pressed
+              title="Bare bones is on: messages are sent without tools, skills, the system prompt or earlier messages. Click to turn it off."
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-hov px-2.5 text-xs font-medium text-ac transition-colors hover:text-tx"
+            >
+              <Feather size={13} />Bare bones<X size={11} />
+            </button>
+          )}
           <Pop up w="w-[26rem]" scroll={false} trigger={(o) => {
             const activeEp = s.sel?.k === 'ep' && s.sel?.id ? s.eps.find((e) => e.id === s.sel!.id) : undefined
             const activeModel = s.sel?.k === 'ep' && s.sel.model ? s.sel.model : undefined
@@ -1030,7 +1060,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             <Btn
               icon={streaming && !queueMode ? StopIcon : queueMode ? ListPlus : ArrowUp}
               v={streaming || ready ? 'solid' : 'soft'}
-              onClick={streaming && !queueMode ? s.stop : submit}
+              onClick={streaming && !queueMode ? s.stop : () => { void submit() }}
               title={streaming && !queueMode ? 'Stop' : queueMode ? 'Queue this message' : 'Send'}
               className="rounded-full"
             />
