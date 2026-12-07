@@ -8,7 +8,7 @@ import { normSkills, resolveSkill } from '../skills'
 import { CI, WIDGETS, KEYS, orderTools } from '../meta'
 import { WORKSPACE_TEMPLATES } from '../workspace'
 import { pickFortune } from '../flair'
-import { focusComposer } from '../hooks'
+import { focusComposer, useResolvedMode } from '../hooks'
 import { Confirm, DialogPanel, Input, Modal, cx, type Ic } from './ui'
 
 const TAB_FEATURE: Record<string, FeatureId> = {
@@ -25,6 +25,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     themeMode: st.themeMode, themeLight: st.themeLight, themeDark: st.themeDark,
     newChat: st.newChat, patch: st.patch,
   })))
+  const resolvedMode = useResolvedMode(s.themeMode)
   const [q, setQ] = useState('')
   const [i, setI] = useState(0)
   const [clearChat, setClearChat] = useState('')
@@ -80,8 +81,8 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     ...(featOn(s, 'commands') ? s.cmds.map((c) => action(Terminal, `Edit command: /${c.name}`, 'Setting', `edit command slash ${c.name} ${c.desc} template`, () => cfg(`cmds#command-${c.id}`))) : []),
     // Every workspace template.
     ...(featOn(s, 'workspace') ? WORKSPACE_TEMPLATES.map((t) => action(FolderOpen, `Template: ${t.name}`, 'Setting', `template ${t.name} ${t.id} ${t.description} scaffold workspace`, () => cfg(`workspace#template-${t.id}`))) : []),
-    ...Object.entries(THEMES).map(([k, n]) => action(Pi, n, 'Theme', `theme color ${n}`, () => s.patch(themePatch(s, k as keyof typeof THEMES)))),
-    action(Pi, 'Next theme', 'Action', 'cycle theme appearance colors', () => s.patch(nextThemePatch(s))),
+    ...Object.entries(THEMES).map(([k, n]) => action(Pi, n, 'Theme', `theme color ${n}`, () => s.patch(themePatch(s, k as keyof typeof THEMES, resolvedMode)))),
+    action(Pi, 'Next theme', 'Action', 'cycle theme appearance colors', () => s.patch(nextThemePatch(s, resolvedMode))),
     ...(featOn(s, 'prompts') ? [action(ScrollText, 'Next prompt', 'Action', 'cycle prompt system instruction', () => s.patch({ pr: stepPromptSelection(s.prompts, s.pr) }))] : []),
     action(Cpu, 'Next model', 'Action', 'cycle model endpoint provider', () => { const next = stepModelSelection(s.eps, s.sel, 1); s.patch({ sel: next }) }),
   ]

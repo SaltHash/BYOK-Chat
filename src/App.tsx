@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { useS, exportChat, featOn } from './store'
+import { useS, exportChat, featOn, themeFontsOf } from './store'
 import { isArchivedChatExpired } from './archive'
 import { combo, rec } from './engine'
 import { clampSidebarWidth, clampWidgetWidth } from './layout'
-import { canUseDOM, focusComposer, useThemeCss, useStyleCss, useVisualPrefs, usePanelResize } from './hooks'
+import { canUseDOM, focusComposer, useThemeCss, useResolvedMode, useStyleCss, useVisualPrefs, usePanelResize } from './hooks'
 import { useFontCss, sanitizeFontName } from './fonts'
 import { nextThemePatch, stepModelSelection, stepPromptSelection } from './selection'
 import { Sidebar } from './components/Sidebar'
@@ -27,9 +27,10 @@ import { Btn } from './components/ui'
 import { ErrorBoundary } from './components/ErrorBoundary'
 
 export default function App() {
-  const { themeMode, themeDark, themeLight, customDarkColors, customLightColors, rail, widgets, prefs, setupDone, features } = useS(useShallow((s) => ({
+  const { themeMode, themeDark, themeLight, customDarkColors, customLightColors, customDarkTheme, customLightTheme, rail, widgets, prefs, setupDone, features } = useS(useShallow((s) => ({
     themeMode: s.themeMode, themeDark: s.themeDark, themeLight: s.themeLight,
     customDarkColors: s.customDarkColors, customLightColors: s.customLightColors,
+    customDarkTheme: s.customDarkTheme, customLightTheme: s.customLightTheme,
     rail: s.rail, widgets: s.widgets, prefs: s.prefs, setupDone: s.setupDone, features: s.features,
   })))
   const [storageWarning, setStorageWarning] = useState(getStorageWarning)
@@ -97,13 +98,14 @@ export default function App() {
     prevSettingsOpen.current = !!cfg
   }, [cfg, shareId, currentChat])
   const resize = usePanelResize()
-  useFontCss(prefs.fontBody, prefs.fontHeader, prefs.fontMono)
+  const resolvedMode = useResolvedMode(themeMode)
+  useFontCss(themeFontsOf({ themeMode, themeDark, themeLight, customDarkTheme, customLightTheme }, resolvedMode))
   useStyleCss(prefs.stylePreset, prefs.density, prefs.uiSpacing)
   useVisualPrefs(prefs.textScale, prefs.codeWrap, prefs.reduceTransparency, prefs.highContrast)
   // Reduced transparency removes the modal blur entirely rather than dimming
   // it, so the overlay switch is the single source of the flat look.
   useThemeCss({
-    themeMode, themeDark, themeLight, customDarkColors, customLightColors,
+    themeMode, themeDark, themeLight, customDarkColors, customLightColors, resolvedMode,
     modalBlur: prefs.reduceTransparency ? 0 : prefs.modalBlur ?? 12,
   })
   useEffect(() => {
@@ -252,7 +254,7 @@ export default function App() {
         <Btn v="soft" onClick={() => setCfg('data#export')}>Export data</Btn>
         <Btn sm onClick={() => setStorageWarning('')}>Dismiss</Btn>
       </div>}
-      {side && <div className="fixed inset-0 z-10 md:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim, #000) 50%, transparent)' }} onClick={() => setSide(false)} />}
+      {side && <div className="fixed inset-0 z-10 md:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => setSide(false)} />}
       <Sidebar open={side} toggle={() => setSide((v) => !v)} cfg={setCfg} width={clampSidebarWidth(prefs.sidebarWidth)} />
       {side && <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={resize('sidebarWidth')} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize md:block" />}
       {/* A render failure inside the conversation stays in the conversation:
@@ -262,7 +264,7 @@ export default function App() {
       </ErrorBoundary>
       {rail && featOn({ features }, 'widgets') && Object.values(widgets).some(Boolean) && (
         <>
-          <div className="fixed inset-0 z-10 lg:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim, #000) 50%, transparent)' }} onClick={() => useS.getState().patch({ rail: false })} />
+          <div className="fixed inset-0 z-10 lg:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => useS.getState().patch({ rail: false })} />
           <div role="separator" aria-orientation="vertical" aria-label="Resize widget panel" onPointerDown={resize('widgetWidth', true)} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize lg:block" />
           <Suspense fallback={<div className="hidden w-80 shrink-0 lg:block" aria-hidden="true" />}>
             <ErrorBoundary compact title="The widgets panel could not render"><Widgets width={clampWidgetWidth(prefs.widgetWidth)} /></ErrorBoundary>

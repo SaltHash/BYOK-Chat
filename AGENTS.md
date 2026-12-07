@@ -34,22 +34,26 @@ built frontend in `dist/` is served as static assets.
 
 ## Conventions that bite
 
-- Themes exist twice: `[data-t=...]` blocks in `src/index.css` (runtime) and
-  `THEME_COLORS` in `src/store.ts` (pickers, swatches, seeds). Keep their
-  `bg`/`side`/`surf` values identical. `src/contrast.test.mjs` enforces
-  muted-text contrast, CSS/store palette sync, and that `--side` stays lighter
-  than `--bg`.
-- Built-in dark and light palettes lift the sidebar above `--bg`, with panels
-  above it. Custom palettes come from `customPalette()` in `src/theme.ts`,
-  where 50% is the balanced anchor. Their steps are measured in OKLCH
-  lightness: dark canvases lift (sidebar 0.04 L over `--bg`, panels 0.09,
-  hover 0.145), while light canvases deepen a tint below the canvas because
-  near-white has almost no headroom. Keep the steps roughly even, with the
-  sidebar-to-canvas gap the smallest: the sidebar should read as the same room
-  as the conversation. Keep light surfaces responsive all the way to 100%
-  instead of clamping them at white, and never settle for a 3% RGB lift.
-- Colours only through the theme tokens; style presets change radii and shadows
-  only. No colour literals in components.
+- Themes exist twice: `[data-theme=<family>][data-mode=<light|dark>]` blocks in
+  `src/index.css` (runtime) and `THEME_COLORS` in `src/store.ts` (pickers,
+  swatches, seeds). There are four families × two modes; Twilight + System is
+  the default. Keep every token identical across the two files.
+  `src/contrast.test.mjs` enforces text, muted, accent, focus, border-strong,
+  status and syntax contrast, CSS/store palette sync, and the surface ladder.
+- Fonts belong to the family, not the mode: `--font-display`, `--font-body`,
+  `--font-mono` come from the family block and are saved with custom presets.
+  Font files are self-hosted in `public/fonts`; never add a Google Fonts fetch.
+- Built-in light palettes mirror the shipped scales: `--side` tints below
+  `--bg`, panels lift toward white, and raised sits just below the panel. Dark
+  palettes climb from `--bg` through sidebar and panels. Custom palettes come
+  from `customPalette()` in `src/theme.ts`, where 50% is the balanced anchor and
+  the generated ladder is calibrated to the shipped scale shape. Keep the
+  sidebar-to-canvas step the smallest: the sidebar should read as the same room
+  as the conversation.
+- Colours only through theme tokens (including SVG and charts). No colour
+  literals in components; `src/colorTokens.test.mjs` enforces it. Layering,
+  accent/status roles and type rules are in `THEMING.md`.
+- Style presets change radii and shadows only.
 - Settings live in `localStorage`; chats, workspaces and blobs live in
   `src/storage/durable.ts` (IndexedDB, with OPFS and in-memory fallbacks).
   Bump `STORE_VERSION` in `src/persistence.ts` when the persisted shape changes.

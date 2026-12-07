@@ -1,13 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Plus, Clock, PanelLeftClose, Pin, Pencil, Trash2, Server, ListMusic, ScrollText, Terminal, Wrench, Settings, Palette, PanelRight, Folder, FolderPlus, FolderMinus, ChevronRight, Bookmark, Download, Archive, ArchiveRestore, MoreVertical, Check, X, ListChecks, LockKeyhole } from 'lucide-react'
-import { useS, chatMd, dl, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLORS, themeKeyOf, DEFAULT_LIBRARY_SHOW, featOn, type Chat, type FeatureId } from '../store'
+import { useS, chatMd, dl, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLORS, themeKeyOf, themePatch, DEFAULT_LIBRARY_SHOW, featOn, type Chat, type FeatureId } from '../store'
 import { searchChats } from '../recall'
 import { useApprovals } from '../toolApprovals'
 import { useQuestions } from '../questions'
 import { bookmarkEntries } from '../bookmarks'
 import { clampSidebarWidth } from '../layout'
-import { focusComposer, useShiftHeld } from '../hooks'
+import { focusComposer, useResolvedMode, useShiftHeld } from '../hooks'
 import { Btn, Confirm, ContextMenu, Input, Item, SearchInput, Seg, cx, useMenuNav } from './ui'
 import { ProjectModal } from './ProjectModal'
 import { DndPlaceholder, DndLiveRegion, showDragOverlay, moveDragOverlay, hideDragOverlay, measureBox, DND_ACTIVATION_PX, useFlipAnimate, restDocTop, pointerDocY, edgeScroll } from './dnd'
@@ -244,8 +244,9 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   const jump = (chatId: string, msgId: string | null) => {
     s.patch({ chat: chatId, flashMsg: msgId, activeProject: '' }); onNavigate()
   }
-  const th = s.themeMode === 'light' ? [...LIGHT_THEMES, 'custom'] : [...DARK_THEMES, 'custom']
-  const thCur = s.themeMode === 'light' ? s.themeLight : s.themeDark
+  const resolvedMode = useResolvedMode(s.themeMode)
+  const th = resolvedMode === 'light' ? [...LIGHT_THEMES, 'custom'] : [...DARK_THEMES, 'custom']
+  const thCur = resolvedMode === 'light' ? s.themeLight : s.themeDark
   const thNext = th[(th.indexOf(thCur) + 1) % th.length]
   const libFeature: Record<string, FeatureId> = { pls: 'playlists', prompts: 'prompts', cmds: 'commands', tools: 'tools', memory: 'memory', widgets: 'widgets' }
   const show = s.libraryShow ?? DEFAULT_LIBRARY_SHOW
@@ -560,7 +561,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   return (
     <aside ref={asideRef} aria-label="Chats and projects" style={{ width: safeWidth, maxWidth: '90vw', padding: 'var(--ui-side-pad)', gap: 'var(--ui-side-gap)' }} className="side-shell z-20 flex min-w-0 shrink-0 flex-col border-r border-bor bg-side max-md:fixed max-md:inset-y-0 max-md:left-0">
       <div className="flex gap-2">
-        <Btn v="solid" icon={s.prefs.temporaryByDefault ? Clock : Plus} title={s.prefs.temporaryByDefault ? 'New temporary chat' : 'New chat'} className="flex-1" onClick={() => { s.newChat(); focusComposer(); onNavigate() }}>{s.prefs.temporaryByDefault ? 'Temporary chat' : 'New chat'}</Btn>
+        <Btn v="soft" icon={s.prefs.temporaryByDefault ? Clock : Plus} title={s.prefs.temporaryByDefault ? 'New temporary chat' : 'New chat'} className="flex-1 border border-bor bg-hov text-tx hover:border-mu/60 hover:bg-surf" onClick={() => { s.newChat(); focusComposer(); onNavigate() }}>{s.prefs.temporaryByDefault ? 'Temporary chat' : 'New chat'}</Btn>
         <Btn icon={s.prefs.temporaryByDefault ? Plus : Clock} title={s.prefs.temporaryByDefault ? 'New regular chat' : 'New temporary chat'} onClick={() => { s.newChat(!s.prefs.temporaryByDefault); focusComposer(); onNavigate() }} />
         <Btn icon={PanelLeftClose} title="Hide sidebar" onClick={toggle} />
       </div>
@@ -707,7 +708,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         <Btn icon={Settings} className="flex-1 justify-start" onPointerEnter={() => { void import('./Settings').catch(() => {}) }} onClick={() => cfg('eps')}>Settings</Btn>
         <span ref={themeTriggerRef} className="inline-flex"><Btn icon={Palette} title={`Theme: ${THEMES[themeKeyOf(s)]} · Shift-click to cycle`} aria-haspopup="menu" aria-expanded={!!themeMenu} onClick={(e) => {
           // Shift-click keeps the old gesture: cycle to the next theme.
-          if (e.shiftKey) { s.patch(s.themeMode === 'light' ? { themeLight: thNext as typeof s.themeLight } : { themeDark: thNext as typeof s.themeDark }); return }
+          if (e.shiftKey) { s.patch(themePatch(s, thNext as keyof typeof THEMES, resolvedMode)); return }
           const r = e.currentTarget.getBoundingClientRect()
           setThemeMenu({ x: r.right, y: r.top })
         }} /></span>
@@ -715,13 +716,13 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
       {themeMenu && (
         <ContextMenu menuRef={themeMenuRef} label="Choose a theme" onKeyDown={themeMenuKeys}
           left={Math.max(8, Math.min(themeMenu.x - 208, (typeof window !== 'undefined' ? window.innerWidth : 0) - 216))} top={Math.max(8, themeMenu.y - 8 - (th.length * 40 + 40))}>
-          <div className="px-2.5 pb-1 text-xs font-medium text-mu">{s.themeMode === 'light' ? 'Light themes' : 'Dark themes'}</div>
+          <div className="px-2.5 pb-1 text-xs font-medium text-mu">{resolvedMode === 'light' ? 'Light themes' : 'Dark themes'}</div>
           {th.map((k) => {
             const active = k === thCur
-            const accent = k === 'custom' ? (s.themeMode === 'light' ? s.customLightColors.ac : s.customDarkColors.ac) : THEME_COLORS[k]?.ac
+            const accent = k === 'custom' ? (resolvedMode === 'light' ? s.customLightColors.ac : s.customDarkColors.ac) : THEME_COLORS[k]?.ac
             return (
               <button key={k} role="menuitemradio" aria-checked={active} onClick={() => {
-                s.patch(s.themeMode === 'light' ? { themeLight: k as typeof s.themeLight } : { themeDark: k as typeof s.themeDark })
+                s.patch(themePatch(s, k as keyof typeof THEMES, resolvedMode))
                 setThemeMenu(null)
               }} className={item}>
                 <span aria-hidden="true" className="size-4 shrink-0 rounded-full border border-bor" style={{ background: accent }} />

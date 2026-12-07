@@ -1,73 +1,104 @@
 <!doctype html>
-<html lang="en" data-t="neutral">
+<html lang="en" data-theme="twilight" data-mode="dark" data-t="twilight">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="description" content="A customizable, browser-based chat client with your own model endpoints, tools, MCP servers, and local-first storage." />
-    <meta name="theme-color" content="#181818" />
+    <meta name="theme-color" content="#0F1020" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="BYOK" />
 
-    <style>html { background: #181818; }</style>
+    <style>html { background: #0F1020; }</style>
     <script data-theme-boot>
-      /* Paint the saved palette before the stylesheet or React can mount. The
-       * app waits for IndexedDB hydration before rendering, so without this the
-       * neutral/plum fallback is visible for the whole boot. If the saved
-       * palette is missing or invalid, stay neutral rather than flashing a
-       * brand theme. Keep these keys in step with THEME_COLOR_KEYS. */
+      /* Paint the saved family and mode before the stylesheet or React can
+       * mount. Twilight with System mode is the default, so a fresh install
+       * follows the OS immediately; headless boots assume dark. The family
+       * carries its own fonts, so custom presets restore their type here too. */
       (() => {
         const root = document.documentElement
         const meta = document.querySelector('meta[name="theme-color"]')
-        const darkThemes = ['plum', 'claude', 'obsidian', 'graphite']
-        const lightThemes = ['paper', 'sage', 'frost', 'sunset']
-        const legacyThemes = { nord: 'claude', amoled: 'obsidian', sepia: 'sunset', porcelain: 'frost', sand: 'sunset' }
-        const themeBackgrounds = {
-          plum: '#181220', claude: '#181817', obsidian: '#0e131b', graphite: '#0e0e0f',
-          paper: '#eeedea', sage: '#e5ebe7', frost: '#e9ecf1', sunset: '#f1eae3',
+        const families = ['twilight', 'gold', 'verdigris', 'plum']
+        const familyOfLightKey = { 'twilight-light': 'twilight', 'gold-day': 'gold', 'verdigris-day': 'verdigris', 'plum-day': 'plum' }
+        const darkKeys = { twilight: 'twilight', gold: 'gold', verdigris: 'verdigris', plum: 'plum' }
+        const lightKeys = { twilight: 'twilight-light', gold: 'gold-day', verdigris: 'verdigris-day', plum: 'plum-day' }
+        const legacy = {
+          claude: 'gold', obsidian: 'verdigris', graphite: 'twilight', paper: 'twilight',
+          sage: 'verdigris', frost: 'twilight', sunset: 'gold', nord: 'gold',
+          amoled: 'verdigris', sepia: 'gold', porcelain: 'twilight', sand: 'gold',
         }
-        const paletteKeys = ['bg', 'side', 'surf', 'hov', 'tx', 'mu', 'ac', 'acx', 'er', 'code', 'codeh', 'c2', 'c3', 'c4', 'c5']
+        const backgrounds = {
+          twilight: '#0F1020', 'twilight-light': '#F6F6FC',
+          gold: '#14120E', 'gold-day': '#FAF6EC',
+          verdigris: '#0C1412', 'verdigris-day': '#F3F8F6',
+          plum: '#160F1A', 'plum-day': '#FBF5F8',
+        }
+        const paletteKeys = ['bg', 'side', 'surf', 'hov', 'tx', 'mu', 'ac', 'ach', 'acp', 'acx', 'ac2', 'ok', 'warn', 'er', 'info', 'code', 'codeh', 'c2', 'c3', 'c4', 'c5']
+        const sans = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+        const serif = 'ui-serif, Georgia, Cambria, "Times New Roman", serif'
+        const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+        const familyFonts = {
+          twilight: ['Gabarito', 'Onest', 'DM Mono'],
+          gold: ['Fraunces', 'Instrument Sans', 'Martian Mono'],
+          verdigris: ['Bricolage Grotesque', 'Hanken Grotesk', 'Spline Sans Mono'],
+          plum: ['Young Serif', 'Figtree', 'IBM Plex Mono'],
+        }
+        const serifFonts = ['Fraunces', 'Young Serif']
+        const fontStack = (name, role) => {
+          const clean = typeof name === 'string' ? name.replace(/["']/g, '') : ''
+          if (!clean) return role === 'mono' ? mono : role === 'display' ? sans : sans
+          return `"${clean}", ${role === 'mono' ? mono : role === 'display' && serifFonts.includes(clean) ? serif : sans}`
+        }
         const isHex = (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
-        const paint = (background) => {
+        const applyFonts = (fonts, family) => {
+          const fallback = familyFonts[family] || familyFonts.twilight
+          const display = fonts && fonts.display || fallback[0]
+          const body = fonts && fonts.body || fallback[1]
+          const monoFont = fonts && fonts.mono || fallback[2]
+          root.style.setProperty('--font-display', fontStack(display, 'display'))
+          root.style.setProperty('--font-body', fontStack(body, 'body'))
+          root.style.setProperty('--font-mono', fontStack(monoFont, 'mono'))
+        }
+        const paint = (background, mode, family, key) => {
+          root.dataset.theme = family
+          root.dataset.mode = mode
+          root.dataset.t = key
+          root.style.colorScheme = mode
           root.style.backgroundColor = background
           meta?.setAttribute('content', background)
         }
-        const neutral = () => {
-          root.dataset.t = 'neutral'
-          root.style.colorScheme = 'dark'
-          paint('#181818')
-        }
+        const twilight = () => paint(backgrounds.twilight, 'dark', 'twilight', 'twilight')
         try {
           const parsed = JSON.parse(localStorage.getItem('byok.v1') || 'null')
           const state = parsed && typeof parsed === 'object' && parsed.state && typeof parsed.state === 'object'
             ? parsed.state
             : parsed
-          if (!state || typeof state !== 'object') { neutral(); return }
-          const mode = state.themeMode === 'light' ? 'light' : 'dark'
-          const storedKey = mode === 'light' ? state.themeLight : state.themeDark
-          if (typeof storedKey !== 'string') { neutral(); return }
-          const key = Object.prototype.hasOwnProperty.call(legacyThemes, storedKey) ? legacyThemes[storedKey] : storedKey
-          if (key === 'custom') {
+          if (!state || typeof state !== 'object') { twilight(); return }
+          const storedMode = state.themeMode === 'light' || state.themeMode === 'dark' ? state.themeMode : 'system'
+          const prefersDark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches : true
+          const mode = storedMode === 'system' ? (prefersDark ? 'dark' : 'light') : storedMode
+          const stored = mode === 'light' ? state.themeLight : state.themeDark
+          if (stored === 'custom') {
             const colors = mode === 'light' ? state.customLightColors : state.customDarkColors
-            if (!colors || typeof colors !== 'object' || !paletteKeys.every((name) => isHex(colors[name]))) {
-              neutral()
-              return
-            }
-            root.dataset.t = 'custom'
+            if (!colors || typeof colors !== 'object' || !paletteKeys.every((name) => isHex(colors[name]))) { twilight(); return }
             for (const name of paletteKeys) root.style.setProperty(`--${name}`, colors[name].toLowerCase())
             if (isHex(colors.bor)) root.style.setProperty('--bor', colors.bor.toLowerCase())
-            const background = colors.bg.toLowerCase()
-            const rgb = Number.parseInt(background.slice(1), 16)
-            const luminance = ((rgb >> 16) & 255) * 0.299 + ((rgb >> 8) & 255) * 0.587 + (rgb & 255) * 0.114
-            root.style.colorScheme = luminance > 145 ? 'light' : 'dark'
-            paint(background)
+            if (isHex(colors.bors)) root.style.setProperty('--bors', colors.bors.toLowerCase())
+            const custom = mode === 'light' ? state.customLightTheme : state.customDarkTheme
+            const customBase = custom && typeof custom.base === 'string' ? custom.base.replace(/-day$|-light$/, '') : 'twilight'
+            applyFonts(custom && custom.fonts, families.includes(customBase) ? customBase : 'twilight')
+            root.style.colorScheme = mode
+            paint(colors.bg.toLowerCase(), mode, 'custom', 'custom')
             return
           }
-          if (!(mode === 'light' ? lightThemes : darkThemes).includes(key)) { neutral(); return }
-          root.dataset.t = key
-          paint(themeBackgrounds[key])
+          const mapped = typeof stored === 'string' ? legacy[stored] || stored : 'twilight'
+          const raw = mode === 'light' ? familyOfLightKey[mapped] || mapped : mapped
+          const family = families.includes(raw) ? raw : 'twilight'
+          const key = mode === 'light' ? lightKeys[family] : darkKeys[family]
+          applyFonts(null, family)
+          paint(backgrounds[key], mode, family, key)
         } catch {
-          neutral()
+          twilight()
         }
       })()
     </script>

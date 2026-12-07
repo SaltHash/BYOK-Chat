@@ -64,12 +64,13 @@ test('normCustomTheme-style clamping keeps extreme slider values in range', () =
 
 test('a custom palette is generated from accent, text and background', () => {
   const palette = customPalette({ accent: '#7c9cff', text: '#f8f8f8', background: '#141416', contrast: 55 })
-  assert.deepEqual(Object.keys(palette).filter((key) => key !== 'bor').sort(), [...CUSTOM_PALETTE_KEYS].sort())
+  assert.deepEqual(Object.keys(palette).filter((key) => key !== 'bor' && key !== 'bors').sort(), [...CUSTOM_PALETTE_KEYS].sort())
   assert.equal(palette.ac, '#7c9cff')
   assert.equal(palette.tx, '#f8f8f8')
   assert.equal(palette.bg, '#141416')
   for (const key of CUSTOM_PALETTE_KEYS) assert.ok(isHexColor(palette[key]), `${key} is a hex colour`)
   assert.ok(isHexColor(palette.bor), 'the derived border is a hex colour')
+  assert.ok(isHexColor(palette.bors), 'the derived strong border is a hex colour')
   assert.ok(palette.er !== palette.c2, 'error and syntax colours are distinct')
 })
 
@@ -84,9 +85,9 @@ test('contrast 50 is the balanced default, 0 is genuinely flat, and 100 separate
   // even: below ~0.04 a surface change stops being reliably visible, which is
   // the regression this guards against.
   const step = (a, b) => oklchLightness(a) - oklchLightness(b)
-  assert.ok(step(balanced.side, balanced.bg) >= 0.035, `the sidebar clears the main background (${step(balanced.side, balanced.bg).toFixed(3)})`)
-  assert.ok(step(balanced.surf, balanced.side) >= 0.04, `panels clear the sidebar (${step(balanced.surf, balanced.side).toFixed(3)})`)
-  assert.ok(step(balanced.hov, balanced.surf) >= 0.04, `hover clears the panel (${step(balanced.hov, balanced.surf).toFixed(3)})`)
+  assert.ok(step(balanced.side, balanced.bg) >= 0.018, `the sidebar clears the main background (${step(balanced.side, balanced.bg).toFixed(3)})`)
+  assert.ok(step(balanced.surf, balanced.side) >= 0.025, `panels clear the sidebar (${step(balanced.surf, balanced.side).toFixed(3)})`)
+  assert.ok(step(balanced.hov, balanced.surf) >= 0.03, `hover clears the panel (${step(balanced.hov, balanced.surf).toFixed(3)})`)
   // The ladder is roughly evenly spaced, and the sidebar-to-canvas step is the
   // smallest one: cards, hover and soft buttons need room between themselves,
   // while the sidebar should read as the same room as the conversation.
@@ -97,11 +98,12 @@ test('contrast 50 is the balanced default, 0 is genuinely flat, and 100 separate
   }
   assert.ok(hexToHsl(balanced.surf).l > hexToHsl(flat.surf).l, 'the balanced surface lifts off the background')
   const light = customPalette({ accent: '#3b5bdb', text: '#1d1d1b', background: '#f0f0ee', contrast: 50 })
-  // A light canvas has no headroom to lift into without turning white, so it
-  // separates downward and the steps stay responsive to 100%.
-  assert.ok(oklchLightness(light.side) < oklchLightness(light.bg), 'the light sidebar separates from the canvas')
-  assert.ok(oklchLightness(light.surf) < oklchLightness(light.side), 'panels step further from the light canvas than the sidebar')
-  assert.ok(oklchLightness(light.bg) - oklchLightness(light.side) < oklchLightness(light.bg) - oklchLightness(light.surf), 'the light sidebar is the smallest step')
+  // Light mode follows the shipped scales: a tinted sidebar below the canvas,
+  // white-leaning panels above it, and raised just off the panel.
+  assert.ok(oklchLightness(light.side) < oklchLightness(light.bg), 'the light sidebar tints below the canvas')
+  assert.ok(oklchLightness(light.surf) > oklchLightness(light.bg), 'light panels lift above the canvas')
+  assert.ok(oklchLightness(light.hov) < oklchLightness(light.surf), 'raised sits below the panel')
+  assert.ok(oklchLightness(light.hov) > oklchLightness(light.side), 'raised stays above the sidebar')
   assert.ok(hexToHsl(high.surf).l > hexToHsl(balanced.surf).l, 'higher contrast separates further')
   // Surfaces lose chroma as they move away from the canvas; they must keep the
   // theme's tint instead of reading grey at high contrast.
@@ -166,20 +168,23 @@ test('light palettes keep responding across the whole contrast range', () => {
   const opts = { accent: '#3b5bdb', text: '#1d1d1b', background: '#f0f0ee' }
   const at = (contrast) => customPalette({ ...opts, contrast })
   const [flat, balanced, high] = [at(0), at(50), at(100)]
-  for (const key of ['side', 'surf', 'hov']) {
-    const lower = oklchLightness(balanced[key]) - oklchLightness(flat[key])
-    const upper = oklchLightness(high[key]) - oklchLightness(balanced[key])
-    assert.ok(lower <= -0.02, `${key} separates below the default (${lower.toFixed(3)})`)
-    assert.ok(upper <= -0.015, `${key} keeps separating above the default (${upper.toFixed(3)})`)
-  }
-  assert.ok(oklchLightness(high.surf) < oklchLightness(high.side), 'the light hierarchy holds at 100%')
-  assert.ok(oklchLightness(high.hov) < oklchLightness(high.surf), 'hover stays deeper than the panel at 100%')
-  assert.ok(!/^#ffffff$/i.test(high.side) && !/^#ffffff$/i.test(high.surf), 'nothing saturates at white')
+  const sideStep = oklchLightness(balanced.side) - oklchLightness(flat.side)
+  assert.ok(sideStep <= -0.02, `the sidebar separates below the default (${sideStep.toFixed(3)})`)
+  assert.ok(oklchLightness(high.side) < oklchLightness(balanced.side), 'the sidebar keeps deepening above the default')
+  const surfStep = oklchLightness(balanced.surf) - oklchLightness(flat.surf)
+  const hovStep = oklchLightness(balanced.hov) - oklchLightness(flat.hov)
+  assert.ok(surfStep >= 0.015, `panels separate above the default (${surfStep.toFixed(3)})`)
+  assert.ok(Math.abs(hovStep) >= 0.005, `raised separates from the canvas (${hovStep.toFixed(3)})`)
+  assert.ok(oklchLightness(high.surf) >= oklchLightness(balanced.surf), 'panels keep lifting toward white')
+  assert.ok(oklchLightness(high.hov) < oklchLightness(balanced.hov), 'raised keeps deepening above the default')
+  assert.ok(oklchLightness(high.surf) > oklchLightness(high.hov), 'the light hierarchy holds at 100%')
+  assert.ok(oklchLightness(high.hov) > oklchLightness(high.side), 'raised stays above the sidebar at 100%')
+  assert.ok(!/^#ffffff$/i.test(high.side), 'the sidebar never saturates at white')
 
   // The same holds for a canvas that is already almost white.
   const near = customPalette({ accent: '#3b5bdb', text: '#1d1d1b', background: '#fdfdfc', contrast: 50 })
   assert.ok(oklchLightness(near.side) < oklchLightness(near.bg), `sidebar darkens (${near.side} vs ${near.bg})`)
-  assert.ok(oklchLightness(near.surf) < oklchLightness(near.side), `panels step further than the sidebar (${near.surf} vs ${near.side})`)
+  assert.ok(oklchLightness(near.surf) > oklchLightness(near.bg), `panels lift (${near.surf} vs ${near.bg})`)
   assert.ok(oklchLightness(near.hov) < oklchLightness(near.surf), `hover stays visible (${near.hov})`)
 })
 

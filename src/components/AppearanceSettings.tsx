@@ -1,17 +1,17 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Check, ChevronRight, Moon, Star, Sun, X } from 'lucide-react'
+import { Check, ChevronRight, Monitor, Moon, Star, Sun, X } from 'lucide-react'
 import {
-  useSConfig, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLOR_KEYS, THEME_COLOR_LABELS, THEME_COLORS,
-  defaultCustomTheme, customThemeColors, normCustomTheme, splitHelperRef, modelNameOf,
+  useSConfig, THEME_COLOR_KEYS, THEME_COLOR_LABELS, THEME_COLORS, THEME_FAMILIES,
+  FAMILY_LABELS, defaultCustomTheme, customThemeColors, normCustomTheme, familyThemeKey,
+  themeFontsOf, splitHelperRef, modelNameOf, type ThemeFamily, type ThemeFonts, type BaseTheme, type DarkTheme, type LightTheme,
 } from '../store'
+import { FAMILY_FONTS, FONT_CHOICES, fontStack, contrastRatio } from '../theme'
+import { useResolvedMode } from '../hooks'
 import { DENSITIES, DENSITY_IDS, SPACING_LIMITS, STYLE_PRESETS, STYLE_PRESET_IDS, hasSpacingOverrides, resolveSpacing } from '../style'
 import { Btn, Input, RangeSlider, SearchSelect, Seg, Toggle, cx } from './ui'
 import { Anchor, Panel, Section, SettingRow } from './settingsPrimitives'
 import { ColorPicker } from './ColorPicker'
 import { ThemePreview } from './ThemePreview'
-
-const FONT_OPTIONS: [string, string][] = [['system', 'System default'], ['Arial', 'Arial'], ['Verdana', 'Verdana'], ['Georgia', 'Georgia'], ['Trebuchet MS', 'Trebuchet MS'], ['Times New Roman', 'Times New Roman'], ['Inter', 'Inter'], ['Roboto', 'Roboto'], ['Open Sans', 'Open Sans'], ['Segoe UI', 'Segoe UI'], ['Helvetica Neue', 'Helvetica Neue']]
-const MONO_OPTIONS: [string, string][] = [['system', 'System monospace'], ['Consolas', 'Consolas'], ['Menlo', 'Menlo'], ['Monaco', 'Monaco'], ['Courier New', 'Courier New'], ['Cascadia Code', 'Cascadia Code'], ['JetBrains Mono', 'JetBrains Mono'], ['Fira Code', 'Fira Code']]
 
 function SpacingSlider({ label, value, min, max, set }: { label: string; value: number; min: number; max: number; set: (n: number) => void }) {
   return (
@@ -25,23 +25,42 @@ function SpacingSlider({ label, value, min, max, set }: { label: string; value: 
   )
 }
 
-/** Appearance settings. Kept in its own module so the heavy settings editor
- *  stays out of the initial chunk. */
+/** A small step badge for the theme studio. */
+function Step({ n }: { n: number }) {
+  return <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-full bg-ac/15 text-[11px] font-semibold text-ac">{n}</span>
+}
+
+function Swatches({ colors }: { colors: { bg: string; side: string; surf: string; hov: string; ac: string; ac2?: string } }) {
+  return (
+    <span aria-hidden="true" className="flex gap-1">
+      {[colors.bg, colors.side, colors.surf, colors.hov, colors.ac, colors.ac2].filter((c): c is string => !!c).map((color) => (
+        <span key={color} className="size-3 rounded-full ring-1 ring-black/10" style={{ background: color }} />
+      ))}
+    </span>
+  )
+}
+
+/** Appearance settings: family + mode first, then the theme studio where
+ *  colours, fonts and contrast are created together. Kept in its own module so
+ *  the heavy settings editor stays out of the initial chunk. */
 export function AppearanceSettings() {
   const s = useSConfig()
   const row = (anchor: string, label: string, control: ReactNode) => (
     <Anchor id={anchor}><SettingRow label={label}>{control}</SettingRow></Anchor>
   )
-  const mode = s.themeMode === 'light' ? 'light' : 'dark'
-  const custom = mode === 'light' ? s.customLightTheme : s.customDarkTheme
-  const customColors = mode === 'light' ? s.customLightColors : s.customDarkColors
-  const customActive = (mode === 'light' ? s.themeLight : s.themeDark) === 'custom'
+  const resolvedMode = useResolvedMode(s.themeMode)
+  const activeKey = resolvedMode === 'light' ? s.themeLight : s.themeDark
+  const activeFamily = activeKey === 'custom' ? 'custom' : (activeKey.replace(/-(light|day)$/, '') as ThemeFamily)
+  const customActive = activeKey === 'custom'
+  const custom = resolvedMode === 'light' ? s.customLightTheme : s.customDarkTheme
+  const customColors = resolvedMode === 'light' ? s.customLightColors : s.customDarkColors
+  const activeFonts = themeFontsOf(s, resolvedMode)
   const pickerTheme = { accent: custom.accent, text: custom.text, background: custom.background }
   const savedThemes = s.savedThemes ?? []
   const savedPalettes = useMemo(() => new Map(savedThemes.map((t) => [t.id, customThemeColors(t.theme)])), [savedThemes])
   const [themeName, setThemeName] = useState('')
   const themeNameTrim = themeName.trim()
-  const replacesSaved = !!themeNameTrim && savedThemes.some((t) => t.mode === mode && t.name.toLowerCase() === themeNameTrim.toLowerCase())
+  const replacesSaved = !!themeNameTrim && savedThemes.some((t) => t.mode === resolvedMode && t.name.toLowerCase() === themeNameTrim.toLowerCase())
   const saveTheme = () => {
     if (!themeNameTrim) return
     s.saveTheme(themeNameTrim)
@@ -52,7 +71,7 @@ export function AppearanceSettings() {
     key === 'acx' ? 'onAccent' : key === 'mu' ? 'text' : key === 'er' || key.startsWith('c') ? 'accent' : 'background'
   const setCustomTheme = (next: typeof custom) => {
     const norm = normCustomTheme(next, defaultCustomTheme(custom.base))
-    s.patch(mode === 'light' ? { customLightTheme: norm, customLightColors: customThemeColors(norm) } : { customDarkTheme: norm, customDarkColors: customThemeColors(norm) })
+    s.patch(resolvedMode === 'light' ? { customLightTheme: norm, customLightColors: customThemeColors(norm) } : { customDarkTheme: norm, customDarkColors: customThemeColors(norm) })
   }
   const setOverride = (key: typeof advancedKeys[number], value: string | null) => {
     const overrides = { ...custom.overrides }
@@ -60,6 +79,29 @@ export function AppearanceSettings() {
     else delete overrides[key]
     setCustomTheme({ ...custom, overrides })
   }
+  const setFont = (role: keyof ThemeFonts, name: string) => setCustomTheme({ ...custom, fonts: { ...custom.fonts, [role]: name } })
+  const pickFamily = (family: ThemeFamily) => s.patch({
+    themeDark: familyThemeKey(family, 'dark') as DarkTheme,
+    themeLight: familyThemeKey(family, 'light') as LightTheme,
+  })
+  const startCustom = () => {
+    if (customActive) return
+    const source = THEME_COLORS[activeKey] ?? THEME_COLORS.twilight
+    const seed = normCustomTheme(
+      { ...custom, accent: source.ac, text: source.tx, background: source.bg, overrides: {}, fonts: { ...activeFonts } },
+      defaultCustomTheme(activeKey as BaseTheme),
+    )
+    s.patch(resolvedMode === 'light'
+      ? { themeLight: 'custom', customLightTheme: seed, customLightColors: customThemeColors(seed) }
+      : { themeDark: 'custom', customDarkTheme: seed, customDarkColors: customThemeColors(seed) })
+  }
+  const live = useMemo(() => customThemeColors(custom), [custom])
+  const contrastChecks = [
+    { label: 'Body text', value: contrastRatio(live.tx, live.surf), min: 4.5 },
+    { label: 'Muted text', value: contrastRatio(live.mu, live.surf), min: 4.5 },
+    { label: 'Accent', value: contrastRatio(live.ac, live.surf), min: 3 },
+    { label: 'On accent', value: contrastRatio(live.acx, live.ac), min: 4.5 },
+  ]
   const spacing = resolveSpacing(s.prefs.density, s.prefs.uiSpacing)
   const customSpacing = hasSpacingOverrides(s.prefs.uiSpacing)
   const setSpacing = (patch: Partial<NonNullable<typeof s.prefs.uiSpacing>>) =>
@@ -68,48 +110,88 @@ export function AppearanceSettings() {
   return (
     <Panel id="look">
       <Section>
-        {row('appearance-mode', 'Theme', <Seg v={s.themeMode} set={(themeMode) => s.patch({ themeMode: themeMode as 'dark' | 'light' })} opts={[['dark', 'Dark', Moon], ['light', 'Light', Sun]]} />)}
+        <Anchor id="appearance-mode">
+          <SettingRow label={<span>Mode <span className="text-xs text-mu">· follows the system by default</span></span>}>
+            <Seg
+              label="Appearance mode"
+              v={s.themeMode}
+              set={(themeMode) => s.patch({ themeMode })}
+              opts={[['system', 'System', Monitor], ['light', 'Light', Sun], ['dark', 'Dark', Moon]]}
+            />
+          </SettingRow>
+        </Anchor>
+
         <Anchor id="theme-picker">
-          <div className="grid grid-cols-2 gap-2 py-4 sm:grid-cols-3 lg:grid-cols-5">
-            {[...(mode === 'light' ? LIGHT_THEMES : DARK_THEMES), 'custom'].map((k) => {
-              const name = THEMES[k as keyof typeof THEMES]
-              const active = (mode === 'light' ? s.themeLight : s.themeDark) === k
-              // A custom entry previews the palette that is actually saved, so
-              // the card is a live look at the theme rather than a placeholder.
-              const colors = k === 'custom' ? customColors : THEME_COLORS[k]
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    const before = mode === 'light' ? s.themeLight : s.themeDark
-                    if (k === 'custom' && before !== 'custom') {
-                      const source = THEME_COLORS[before]
-                      const seed = mode === 'light' ? s.customLightTheme : s.customDarkTheme
-                      const next = normCustomTheme({ ...seed, accent: source.ac, text: source.tx, background: source.bg, overrides: {} }, defaultCustomTheme(before as typeof seed.base))
-                      s.patch(mode === 'light' ? { themeLight: 'custom' as const, customLightTheme: next, customLightColors: customThemeColors(next) } : { themeDark: 'custom' as const, customDarkTheme: next, customDarkColors: customThemeColors(next) })
-                    } else {
-                      s.patch(mode === 'light' ? { themeLight: k as typeof s.themeLight } : { themeDark: k as typeof s.themeDark })
-                    }
-                  }}
-                  className={cx('space-y-1.5 rounded-lg border p-1.5 text-left text-sm transition-colors', active ? 'border-ac ring-1 ring-ac/50' : 'border-bor hover:border-mu/50 hover:bg-hov')}
-                >
-                  <ThemePreview colors={colors} />
-                  <span className="flex items-center justify-between gap-2 px-0.5 pb-0.5 text-xs font-medium">
-                    <span className="min-w-0 truncate">{name}</span>
-                    {active && <Check size={13} className="shrink-0 text-ac" aria-hidden="true" />}
-                  </span>
-                </button>
-              )
-            })}
+          <div className="py-4">
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <div className="font-display text-lg font-semibold">Theme family</div>
+                <p className="text-xs leading-relaxed text-mu">Each family brings its own palette and its own type in both modes.</p>
+              </div>
+              <span className="rounded-full border border-bor px-2.5 py-1 text-[11px] text-mu">
+                {s.themeMode === 'system' ? `System · ${resolvedMode === 'light' ? 'Light' : 'Dark'}` : resolvedMode === 'light' ? 'Light' : 'Dark'}
+              </span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              {THEME_FAMILIES.map((family) => {
+                const colors = THEME_COLORS[familyThemeKey(family, resolvedMode)]
+                const fonts = FAMILY_FONTS[family]
+                const active = !customActive && activeFamily === family
+                return (
+                  <button
+                    key={family}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => pickFamily(family)}
+                    className={cx('group rounded-xl border p-2 text-left transition-colors', active ? 'border-ac bg-surf ring-1 ring-ac/40' : 'border-bor bg-surf hover:border-mu/50 hover:bg-hov')}
+                  >
+                    <ThemePreview colors={colors} font={fonts.display} className="h-16" />
+                    <span className="mt-2 flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-display text-[15px] font-semibold" style={{ fontFamily: fontStack(fonts.display, 'display') }}>
+                        {FAMILY_LABELS[family]}
+                      </span>
+                      {active && <Check size={14} className="shrink-0 text-ac" aria-hidden="true" />}
+                    </span>
+                    <span className="mt-1.5 flex items-center justify-between gap-2">
+                      <Swatches colors={colors} />
+                      <span className="text-[11px] text-mu">{resolvedMode === 'light' ? 'Day' : 'Night'}</span>
+                    </span>
+                    <span className="mt-2 block truncate text-[11px] text-mu" style={{ fontFamily: fontStack(fonts.body, 'body') }}>{fonts.body}</span>
+                    <span className="mt-0.5 block truncate font-mono text-[10px] text-mu" style={{ fontFamily: fontStack(fonts.mono, 'mono') }}>{fonts.mono}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={startCustom}
+              className={cx('mt-2 flex w-full items-center gap-3 rounded-xl border border-dashed p-3 text-left transition-colors', customActive ? 'border-ac bg-surf ring-1 ring-ac/40' : 'border-bor hover:border-mu/50 hover:bg-hov')}
+            >
+              <span aria-hidden="true" className="flex h-11 w-16 shrink-0 flex-col justify-center gap-1 rounded-md p-1.5" style={{ background: live.bg }}>
+                <span className="flex gap-1">
+                  <span className="size-3 rounded-full" style={{ background: live.ac }} />
+                  <span className="size-3 rounded-full" style={{ background: live.ac2 }} />
+                  <span className="size-3 rounded-full" style={{ background: live.ok }} />
+                </span>
+                <span className="h-1 w-3/4 rounded-full" style={{ background: live.mu }} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2 font-display text-sm font-semibold">{customActive ? 'Editing your theme' : 'Build your own'}{customActive && <Check size={14} className="text-ac" aria-hidden="true" />}</span>
+                <span className="block text-[11px] leading-4 text-mu">Three colours, three fonts, one contrast slider. The rest of the palette follows.</span>
+              </span>
+              <ChevronRight size={16} className={cx('shrink-0 text-mu transition-transform', customActive && 'rotate-90')} aria-hidden="true" />
+            </button>
           </div>
         </Anchor>
+
         {savedThemes.length > 0 && (
           <Anchor id="saved-themes">
             <div className="space-y-2 py-4">
-              <div className="text-sm font-medium">Saved themes</div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="text-sm font-medium">Saved themes</div>
+                <div className="text-[11px] text-mu">Colours, fonts and contrast travel together.</div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
                 {savedThemes.map((t) => {
                   const palette = savedPalettes.get(t.id)
                   return (
@@ -118,13 +200,14 @@ export function AppearanceSettings() {
                         type="button"
                         onClick={() => s.applySavedTheme(t.id)}
                         title={`Apply ${t.name}`}
-                        className="w-full space-y-1.5 rounded-lg border border-bor p-1.5 pr-8 text-left text-sm transition-colors hover:border-mu/50 hover:bg-hov focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40"
+                        className="w-full rounded-lg border border-bor bg-surf p-1.5 pr-8 text-left text-sm transition-colors hover:border-mu/50 hover:bg-hov focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40"
                       >
-                        {palette && <ThemePreview colors={palette} />}
-                        <span className="flex items-center justify-between gap-2 px-0.5 text-xs">
+                        {palette && <ThemePreview colors={palette} font={t.theme.fonts.display} />}
+                        <span className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-xs">
                           <span className="min-w-0 truncate font-medium">{t.name}</span>
-                          <span className="shrink-0 text-[11px] text-mu">{t.mode === 'light' ? 'Light' : 'Dark'}</span>
+                          <span className="shrink-0 text-[10px] text-mu">{t.mode === 'light' ? 'Light' : 'Dark'} · {t.theme.contrast}%</span>
                         </span>
+                        <span className="mt-0.5 block truncate px-0.5 text-[10px] text-mu" style={{ fontFamily: fontStack(t.theme.fonts.display, 'display') }}>{t.theme.fonts.display} · {t.theme.fonts.body}</span>
                       </button>
                       <button
                         type="button"
@@ -142,69 +225,172 @@ export function AppearanceSettings() {
             </div>
           </Anchor>
         )}
+
         {customActive && (
           <Anchor id="custom-colors">
-            <div className="space-y-4 py-4">
-              <div className="grid gap-3 sm:grid-cols-3">
-                {([['accent', 'Accent'], ['text', 'Text'], ['background', 'Background']] as const).map(([key, label]) => (
-                  <div key={key} className="space-y-1.5">
-                    <span className="block text-sm">{label}</span>
-                    <ColorPicker
-                      value={custom[key]}
-                      onChange={(color) => setCustomTheme(key === 'accent' ? { ...custom, accent: color } : key === 'text' ? { ...custom, text: color } : { ...custom, background: color })}
-                      label={`${label} color`}
-                      role={key}
-                      theme={pickerTheme}
-                    />
-                  </div>
-                ))}
+            <div className="mt-4 overflow-hidden rounded-xl border border-bor bg-surf">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-bor px-4 py-3">
+                <div>
+                  <div className="font-display text-lg font-semibold">Theme studio</div>
+                  <p className="text-xs leading-relaxed text-mu">Pick three colours and three fonts. Contrast is measured live as you go.</p>
+                </div>
+                <div className="flex gap-2">
+                  <Btn v="ghost" className="px-2 py-1" onClick={() => setCustomTheme(defaultCustomTheme(custom.base))}>Reset</Btn>
+                </div>
               </div>
-              <SettingRow label={`Contrast · ${custom.contrast}%`}>
-                <RangeSlider label="Custom theme contrast" min={0} max={100} step={1} value={custom.contrast} set={(v) => setCustomTheme({ ...custom, contrast: Math.round(v) })} className="w-52 max-w-full" />
-              </SettingRow>
-              <SettingRow label="Save this theme">
-                <div className="w-44 max-w-full"><Input
-                  value={themeName}
-                  set={setThemeName}
-                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveTheme() } }}
-                  placeholder="Theme name"
-                  aria-label="Saved theme name"
-                  maxLength={40}
-                  size="xs"
-                  tone="bg"
-                  className="border border-bor"
-                /></div>
-                <Btn type="button" v="soft" disabled={!themeNameTrim} onClick={saveTheme}>{replacesSaved ? 'Update theme' : 'Save theme'}</Btn>
-              </SettingRow>
-              <details className="group">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
-                  <span>Advanced colors</span>
-                  <ChevronRight size={16} className="text-mu transition-transform group-open:rotate-90" />
-                </summary>
-                <div className="grid gap-2 pb-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {advancedKeys.map((key) => {
-                    const overridden = Object.prototype.hasOwnProperty.call(custom.overrides, key)
-                    return (
-                      <div key={key} className="space-y-1.5 rounded-lg bg-surf p-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium">{THEME_COLOR_LABELS[key]}</span>
-                          <button type="button" disabled={!overridden} onClick={() => setOverride(key, null)} className={cx('rounded px-1.5 py-0.5 text-[11px]', overridden ? 'bg-ac/15 text-ac hover:bg-ac/25' : 'text-mu/60')}>{overridden ? 'Reset' : 'Auto'}</button>
+
+              <div className="grid gap-4 p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)]">
+                <div className="space-y-3">
+                  <div className="rounded-lg border border-bor p-3">
+                    <div className="mb-3 flex items-center gap-2">
+                      <Step n={1} />
+                      <span className="text-sm font-medium">Colours</span>
+                      <span className="ml-auto text-[11px] text-mu">Surfaces, borders and status tones are derived</span>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      {([['accent', 'Accent'], ['text', 'Text'], ['background', 'Background']] as const).map(([key, label]) => (
+                        <div key={key} className="space-y-1.5">
+                          <span className="block text-xs font-medium text-mu">{label}</span>
+                          <ColorPicker
+                            value={custom[key]}
+                            onChange={(color) => setCustomTheme(key === 'accent' ? { ...custom, accent: color } : key === 'text' ? { ...custom, text: color } : { ...custom, background: color })}
+                            label={`${label} color`}
+                            role={key}
+                            theme={pickerTheme}
+                          />
                         </div>
-                        <ColorPicker value={customColors[key]} onChange={(color) => setOverride(key, color)} label={`${THEME_COLOR_LABELS[key]} color`} role={roleFor(key)} theme={pickerTheme} />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-bor p-3">
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                      <Step n={2} />
+                      <span className="text-sm font-medium">Type</span>
+                      <span className="ml-auto text-[11px] text-mu">Saved with this theme</span>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      {([['display', 'Display'], ['body', 'Body'], ['mono', 'Mono']] as const).map(([role, label]) => (
+                        <div key={role} className="space-y-1.5">
+                          <span className="block text-xs font-medium text-mu">{label}</span>
+                          <SearchSelect
+                            inline
+                            ariaLabel={`${label} font`}
+                            placeholder="Search fonts"
+                            value={custom.fonts[role]}
+                            set={(name) => setFont(role, name)}
+                            opts={FONT_CHOICES[role].map((name) => [name, name] as [string, string])}
+                          />
+                          <span className={cx('block truncate text-[11px] text-mu', role === 'display' ? 'text-base text-tx' : role === 'mono' ? 'font-mono' : 'text-sm')} style={{ fontFamily: fontStack(custom.fonts[role], role) }}>
+                            {role === 'display' ? 'Aa — Evening' : role === 'body' ? 'Aa — Body copy' : '12:04 · 1,204'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-3 rounded-lg bg-bg p-3" style={{ color: live.tx }}>
+                      <div className="text-xl leading-tight" style={{ fontFamily: fontStack(custom.fonts.display, 'display') }}>A calmer place to think.</div>
+                      <p className="mt-1 text-sm leading-relaxed" style={{ fontFamily: fontStack(custom.fonts.body, 'body') }}>Assistant replies use the body font on the canvas. Fonts belong to this theme, in light and dark.</p>
+                      <div className="mt-2 text-[11px] text-mu" style={{ fontFamily: fontStack(custom.fonts.mono, 'mono') }}>14:05 · 1,204 tokens · mock-demo</div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-bor p-3">
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      <Step n={3} />
+                      <span className="text-sm font-medium">Contrast</span>
+                      <span className="ml-auto text-[11px] text-mu">50% is balanced · higher separates more</span>
+                    </div>
+                    <RangeSlider
+                      label="Custom theme contrast"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={custom.contrast}
+                      set={(v) => setCustomTheme({ ...custom, contrast: Math.round(v) })}
+                      className="w-full"
+                    />
+                    <div className="mt-1 flex justify-between text-[10px] text-mu"><span>Soft</span><span>Balanced</span><span>Crisp</span></div>
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {contrastChecks.map((check) => {
+                        const pass = check.value >= check.min
+                        return (
+                          <div key={check.label} className={cx('rounded-md border px-2 py-1.5 text-[11px]', pass ? 'border-ok/40 bg-ok/10' : 'border-er/40 bg-er/10')}>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="truncate">{check.label}</span>
+                              <span className={cx('font-mono tabular-nums', pass ? 'text-ok' : 'text-er')}>{check.value.toFixed(1)}:1</span>
+                            </div>
+                            <div className="mt-0.5 text-[10px] text-mu">{pass ? `Meets ${check.min}:1` : `Needs ${check.min}:1`}</div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <details className="group rounded-lg border border-bor">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
+                      <span>Advanced colours</span>
+                      <span className="ml-auto flex items-center gap-2 text-[11px] text-mu">{Object.keys(custom.overrides).length ? `${Object.keys(custom.overrides).length} overridden` : 'All derived'}<ChevronRight size={16} className="transition-transform group-open:rotate-90" /></span>
+                    </summary>
+                    <div className="grid gap-2 px-3 pb-3 sm:grid-cols-2">
+                      {advancedKeys.map((key) => {
+                        const overridden = Object.prototype.hasOwnProperty.call(custom.overrides, key)
+                        return (
+                          <div key={key} className="space-y-1.5 rounded-lg bg-bg p-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium">{THEME_COLOR_LABELS[key]}</span>
+                              <button type="button" disabled={!overridden} onClick={() => setOverride(key, null)} className={cx('rounded px-1.5 py-0.5 text-[11px]', overridden ? 'bg-ac/15 text-ac hover:bg-ac/25' : 'text-mu/60')}>{overridden ? 'Reset' : 'Auto'}</button>
+                            </div>
+                            <ColorPicker value={customColors[key]} onChange={(color) => setOverride(key, color)} label={`${THEME_COLOR_LABELS[key]} color`} role={roleFor(key)} theme={pickerTheme} />
+                          </div>
+                        )
+                      })}
+                    </div>
+                    <div className="flex justify-end px-3 pb-3">
+                      <Btn v="ghost" className="px-2 py-1" disabled={!Object.keys(custom.overrides).length} onClick={() => setCustomTheme({ ...custom, overrides: {} })}>Reset advanced colours</Btn>
+                    </div>
+                  </details>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="rounded-lg border border-bor p-2">
+                    <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] text-mu"><span>Live preview</span><span>{custom.contrast}% contrast</span></div>
+                    <ThemePreview colors={live} font={custom.fonts.display} className="h-24" />
+                    <div className="mt-2 rounded-md p-3" style={{ background: live.bg, color: live.tx }}>
+                      <div className="text-sm" style={{ fontFamily: fontStack(custom.fonts.display, 'display') }}>Ask anything</div>
+                      <div className="mt-2 rounded-md px-2 py-1.5 text-[11px]" style={{ background: live.hov, color: live.tx, fontFamily: fontStack(custom.fonts.body, 'body') }}>A user message sits in a raised bubble.</div>
+                      <p className="mt-2 text-[11px] leading-relaxed" style={{ color: live.tx, fontFamily: fontStack(custom.fonts.body, 'body') }}>Assistant replies sit directly on the canvas, in the theme’s own body font.</p>
+                      <div className="mt-2 flex items-center gap-1.5">
+                        <span className="rounded-md px-2 py-1 text-[10px] font-medium" style={{ background: live.ac, color: live.acx }}>Send</span>
+                        <span className="rounded-full px-1.5 py-0.5 text-[9px]" style={{ background: `${live.ac2}2a`, color: live.ac2 }}>New</span>
+                        <span className="rounded-full px-1.5 py-0.5 text-[9px]" style={{ background: `${live.ok}2a`, color: live.ok }}>Saved</span>
                       </div>
-                    )
-                  })}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-bor p-3">
+                    <div className="text-sm font-medium">Save this theme</div>
+                    <p className="mt-0.5 text-[11px] leading-4 text-mu">The name, colours, fonts and contrast are stored as one preset.</p>
+                    <div className="mt-2 flex gap-2">
+                      <div className="min-w-0 flex-1"><Input
+                        value={themeName}
+                        set={setThemeName}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveTheme() } }}
+                        placeholder="Theme name"
+                        aria-label="Saved theme name"
+                        maxLength={40}
+                        size="xs"
+                        tone="bg"
+                        className="border border-bor"
+                      /></div>
+                      <Btn type="button" v="soft" disabled={!themeNameTrim} onClick={saveTheme}>{replacesSaved ? 'Update' : 'Save'}</Btn>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex justify-end pb-2">
-                  <Btn v="ghost" className="px-2 py-1" disabled={!Object.keys(custom.overrides).length} onClick={() => setCustomTheme({ ...custom, overrides: {} })}>Reset advanced colors</Btn>
-                </div>
-              </details>
-              <div className="flex justify-end">
-                <Btn v="ghost" className="px-2 py-1" onClick={() => setCustomTheme(defaultCustomTheme(custom.base))}>Reset to defaults</Btn>
               </div>
             </div>
           </Anchor>
         )}
+
         {row('seasonal', 'Seasonal touches', <Toggle on={s.prefs.seasonal !== false} set={(seasonal) => s.patch({ prefs: { ...s.prefs, seasonal } })} label="Seasonal touches" />)}
         {row('completion-cues', 'Completion cues', <Toggle on={!!s.prefs.cues} set={(cues) => s.patch({ prefs: { ...s.prefs, cues } })} label="Completion cues" />)}
       </Section>
@@ -324,10 +510,17 @@ export function AppearanceSettings() {
         {row('settings-opacity', `Overlay dimming · ${s.prefs.settingsOpacity}%`, <RangeSlider label="Settings background opacity" min={0} max={100} step={5} value={s.prefs.settingsOpacity} set={(settingsOpacity) => s.patch({ prefs: { ...s.prefs, settingsOpacity } })} className="w-52 max-w-full" />)}
       </Section>
 
-      <Section title="Typography">
-        {row('fonts', 'Body font', <SearchSelect inline allowCustom className="w-56" ariaLabel="Body font" placeholder="Search fonts or type a name" value={s.prefs.fontBody} set={(fontBody) => s.patch({ prefs: { ...s.prefs, fontBody } })} opts={FONT_OPTIONS} />)}
-        {row('fonts-heading', 'Heading font', <SearchSelect inline allowCustom className="w-56" ariaLabel="Heading font" placeholder="Search fonts or type a name" value={s.prefs.fontHeader} set={(fontHeader) => s.patch({ prefs: { ...s.prefs, fontHeader } })} opts={FONT_OPTIONS} />)}
-        {row('fonts-mono', 'Monospace font', <SearchSelect inline allowCustom className="w-56" ariaLabel="Monospace font" placeholder="Search fonts or type a name" value={s.prefs.fontMono} set={(fontMono) => s.patch({ prefs: { ...s.prefs, fontMono } })} opts={MONO_OPTIONS} />)}
+      <Section title="Typography" hint="Type comes from the active theme. These options only change size and code layout.">
+        <Anchor id="theme-fonts">
+          <SettingRow label="Theme fonts">
+            <span className="text-right text-xs leading-5 text-mu">
+              <span className="block text-tx" style={{ fontFamily: fontStack(activeFonts.display, 'display') }}>{activeFonts.display}</span>
+              <span style={{ fontFamily: fontStack(activeFonts.body, 'body') }}>{activeFonts.body}</span>
+              <span className="mx-1">·</span>
+              <span style={{ fontFamily: fontStack(activeFonts.mono, 'mono') }}>{activeFonts.mono}</span>
+            </span>
+          </SettingRow>
+        </Anchor>
         {row('text-size', `Text size · ${s.prefs.textScale ?? 100}%`, <RangeSlider label="Text size" min={85} max={135} step={5} value={s.prefs.textScale ?? 100} set={(textScale) => s.patch({ prefs: { ...s.prefs, textScale } })} className="w-52 max-w-full" />)}
         {row('code-wrap', 'Wrap long code lines', <Toggle on={!!s.prefs.codeWrap} set={(codeWrap) => s.patch({ prefs: { ...s.prefs, codeWrap } })} label="Wrap long code lines" />)}
         {row('code-line-numbers', 'Code line numbers', <Toggle on={s.prefs.codeLines === true} set={(codeLines) => s.patch({ prefs: { ...s.prefs, codeLines } })} label="Code line numbers" />)}

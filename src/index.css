@@ -19,6 +19,20 @@
   --color-c3: var(--c3);
   --color-c4: var(--c4);
   --color-c5: var(--c5);
+  /* Semantic names for new work. Existing components use the short aliases;
+     both resolve to the same active theme tokens. */
+  --color-surface: var(--surf);
+  --color-raised: var(--hov);
+  --color-fg: var(--tx);
+  --color-fg-muted: var(--mu);
+  --color-accent: var(--ac);
+  --color-accent-hover: var(--ach);
+  --color-accent-pressed: var(--acp);
+  --color-on-accent: var(--acx);
+  --color-accent2: var(--ac2);
+  --color-success: var(--ok);
+  --color-warning: var(--warn);
+  --color-info: var(--info);
   --font-sans: var(--font-body, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
   /* Style presets own radii and elevation through these indirections, so a
      single `data-style` switch restyles every rounded/shadowed surface. */
@@ -226,37 +240,124 @@ html[data-codewrap] .md pre code { white-space: pre-wrap; overflow-wrap: anywher
  * the code keep the same height. */
 html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* c2..c5 are the syntax colors for strings, numbers, titles and types in each theme */
-[data-t=plum] { color-scheme: dark; --bg:#181220; --side:#211829; --surf:#2b2035; --hov:#382b45; --tx:#f4ecf8; --mu:#b2a0c0; --ac:#d68cf0; --acx:#1a0f22; --er:#f2777a; --code:#120c18; --codeh:#261b30; --bor:#32273d; --c2:#9fe3c5; --c3:#f2b98b; --c4:#8fb9ff; --c5:#c7a6ff }
-[data-t=claude] { color-scheme: dark; --bg:#181817; --side:#242423; --surf:#2e2e2d; --hov:#3a3938; --tx:#ece7db; --mu:#a09891; --ac:#d97757; --acx:#121211; --er:#e46a6a; --code:#111110; --codeh:#121211; --bor:#34312d; --c2:#7ec699; --c3:#f4a58a; --c4:#7cace8; --c5:#e8c47c }
-[data-t=obsidian] { color-scheme: dark; --bg:#0e131b; --side:#151c27; --surf:#1d2634; --hov:#283347; --tx:#e6ecf3; --mu:#8a9bb0; --ac:#2dd4bf; --acx:#06201d; --er:#f2706f; --code:#0a0e14; --codeh:#172030; --bor:#202b39; --c2:#34d399; --c3:#fbbf24; --c4:#38bdf8; --c5:#c084fc }
-[data-t=graphite] { color-scheme: dark; --bg:#0e0e0f; --side:#161617; --surf:#1f1f21; --hov:#2b2b2e; --tx:#ececee; --mu:#98989f; --ac:#cfd3dc; --acx:#111113; --er:#f06b6b; --code:#09090a; --codeh:#19191b; --bor:#27282c; --c2:#a3e635; --c3:#fb923c; --c4:#facc15; --c5:#e879f9 }
-[data-t=paper] { color-scheme: light; --bg:#eeedea; --side:#faf9f6; --surf:#ffffff; --hov:#e6e4dc; --tx:#1c1b18; --mu:#66645b; --ac:#3b5bdb; --acx:#ffffff; --er:#c0392b; --code:#e8e6df; --codeh:#dbd8ce; --bor:#dddbd3; --c2:#2b8a3e; --c3:#d9480f; --c4:#7048e8; --c5:#0b7285 }
-[data-t=sage] { color-scheme: light; --bg:#e5ebe7; --side:#f3f7f4; --surf:#ffffff; --hov:#d8e5dd; --tx:#15231f; --mu:#536863; --ac:#0f766e; --acx:#ffffff; --er:#be3455; --code:#e3ebe5; --codeh:#d3dfd7; --bor:#cfdad4; --c2:#15803d; --c3:#c2410c; --c4:#0284c7; --c5:#7e22ce }
-[data-t=frost] { color-scheme: light; --bg:#e9ecf1; --side:#f6f8fb; --surf:#ffffff; --hov:#dfe5ee; --tx:#0f172a; --mu:#56657c; --ac:#2563eb; --acx:#ffffff; --er:#c8333f; --code:#e4e9f1; --codeh:#d4dbe8; --bor:#d3dae5; --c2:#16a34a; --c3:#ea580c; --c4:#0369a1; --c5:#9333ea }
-[data-t=sunset] { color-scheme: light; --bg:#f1eae3; --side:#fbf7f2; --surf:#ffffff; --hov:#ead9ca; --tx:#35261e; --mu:#6f5b4c; --ac:#c2410c; --acx:#ffffff; --er:#b91c1c; --code:#eee3d8; --codeh:#e2d3c4; --bor:#e4d6ca; --c2:#3f6212; --c3:#b45309; --c4:#1d4ed8; --c5:#a21caf }
-[data-t=custom] { color-scheme: dark; --bg:#181220; --side:#221a2b; --surf:#2e2737; --hov:#3c3545; --tx:#f4ecf8; --mu:#a19aa7; --ac:#d68cf0; --acx:#101010; --er:#e26965; --code:#0c0812; --codeh:#130c1c; --bor:#332c3c; --c2:#79d8ca; --c3:#bcd879; --c4:#7990d8; --c5:#bc79d8 }
-/* Pre-paint fallback: a neutral surface, never a branded theme, so a slow boot
- * cannot flash plum before the saved appearance is applied. */
-[data-t=neutral] { color-scheme: dark; --bg:#181818; --side:#242424; --surf:#2a2a2a; --hov:#313131; --tx:#eaeaea; --mu:#a0a0a0; --ac:#c0c0c0; --acx:#131313; --er:#e46a6a; --code:#111111; --codeh:#1a1a1a; --c2:#9fe3c5; --c3:#f2b98b; --c4:#8fb9ff; --c5:#c7a6ff }
+/* ------------------------------------------------------------------ */
+/* Typography: self-hosted, one family per theme family. Fonts belong  */
+/* to the family, not the mode: both modes of a family share them.     */
+/* ------------------------------------------------------------------ */
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/bricolage-grotesque-400.woff2") format("woff2"); }
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/bricolage-grotesque-500.woff2") format("woff2"); }
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/bricolage-grotesque-600.woff2") format("woff2"); }
+@font-face { font-family: "DM Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/dm-mono-400.woff2") format("woff2"); }
+@font-face { font-family: "DM Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/dm-mono-500.woff2") format("woff2"); }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/figtree-400.woff2") format("woff2"); }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/figtree-500.woff2") format("woff2"); }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/figtree-600.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/fraunces-400.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/fraunces-500.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/fraunces-600.woff2") format("woff2"); }
+@font-face { font-family: "Gabarito"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/gabarito-400.woff2") format("woff2"); }
+@font-face { font-family: "Gabarito"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/gabarito-500.woff2") format("woff2"); }
+@font-face { font-family: "Gabarito"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/gabarito-600.woff2") format("woff2"); }
+@font-face { font-family: "Hanken Grotesk"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/hanken-grotesk-400.woff2") format("woff2"); }
+@font-face { font-family: "Hanken Grotesk"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/hanken-grotesk-500.woff2") format("woff2"); }
+@font-face { font-family: "Hanken Grotesk"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/hanken-grotesk-600.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/ibm-plex-mono-400.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/ibm-plex-mono-500.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/ibm-plex-mono-600.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/instrument-sans-400.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/instrument-sans-500.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/instrument-sans-600.woff2") format("woff2"); }
+@font-face { font-family: "Martian Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/martian-mono-400.woff2") format("woff2"); }
+@font-face { font-family: "Martian Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/martian-mono-500.woff2") format("woff2"); }
+@font-face { font-family: "Onest"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/onest-400.woff2") format("woff2"); }
+@font-face { font-family: "Onest"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/onest-500.woff2") format("woff2"); }
+@font-face { font-family: "Onest"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/onest-600.woff2") format("woff2"); }
+@font-face { font-family: "Spline Sans Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/spline-sans-mono-400.woff2") format("woff2"); }
+@font-face { font-family: "Spline Sans Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/spline-sans-mono-500.woff2") format("woff2"); }
+@font-face { font-family: "Spline Sans Mono"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/spline-sans-mono-600.woff2") format("woff2"); }
+@font-face { font-family: "Young Serif"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/young-serif-400.woff2") format("woff2"); }
+
+:root { --font-display: "Gabarito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --font-body: "Onest", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+[data-theme="twilight"][data-mode="dark"] { color-scheme: dark; --bg:#0F1020; --side:#14152A; --surf:#1A1C33; --hov:#23253F; --tx:#E9EAF7; --mu:#9A9DC0; --ac:#8B93FF; --ach:#A5ABFF; --acp:#6E76E8; --acx:#0F1020; --ac2:#FFB38A; --ok:#4ADE9B; --warn:#F5C04A; --er:#F0645F; --info:#7FB2FF; --code:#1A1C33; --codeh:#23253F; --c2:#4ade9b; --c3:#ffb38a; --c4:#7fb2ff; --c5:#84a7ff; --bor:#34375A; --bors:#6c6f86; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 14%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 55%); --focus-ring: var(--ac); }
+[data-theme="gold"][data-mode="dark"] { color-scheme: dark; --bg:#14120E; --side:#181510; --surf:#1D1A14; --hov:#27231B; --tx:#EDE6D6; --mu:#9A9282; --ac:#D4A537; --ach:#E6BB52; --acp:#B38A28; --acx:#14120E; --ac2:#7FB7C9; --ok:#7FB069; --warn:#E8872E; --er:#E0605A; --info:#8FA6E8; --code:#1D1A14; --codeh:#27231B; --c2:#7fb069; --c3:#7fb7c9; --c4:#8fa6e8; --c5:#a8a9b6; --bor:#3A3428; --bors:#726d63; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 14%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 55%); --focus-ring: var(--ac); }
+[data-theme="verdigris"][data-mode="dark"] { color-scheme: dark; --bg:#0C1412; --side:#101A17; --surf:#131E1B; --hov:#1B2A26; --tx:#E2EDE8; --mu:#8CA19A; --ac:#3FD4B0; --ach:#66E3C5; --acp:#2BA88B; --acx:#0C1412; --ac2:#E8825A; --ok:#8BD450; --warn:#E5B84B; --er:#E5655E; --info:#6AA6E8; --code:#131E1B; --codeh:#1B2A26; --c2:#8bd450; --c3:#e8825a; --c4:#6aa6e8; --c5:#5eb7d6; --bor:#2A3D38; --bors:#66736e; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 14%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 55%); --focus-ring: var(--ac); }
+[data-theme="plum"][data-mode="dark"] { color-scheme: dark; --bg:#160F1A; --side:#1A1220; --surf:#1F1625; --hov:#2A1F31; --tx:#EFE4EC; --mu:#A692A3; --ac:#F0799E; --ach:#F698B6; --acp:#D45A82; --acx:#160F1A; --ac2:#F4B183; --ok:#7CCB9A; --warn:#E8B04B; --er:#E5603F; --info:#8FB8E8; --code:#1F1625; --codeh:#2A1F31; --c2:#7ccb9a; --c3:#f4b183; --c4:#8fb8e8; --c5:#b9a5ce; --bor:#40314A; --bors:#746978; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 14%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 55%); --focus-ring: var(--ac); }
+[data-theme="twilight"][data-mode="light"] { color-scheme: light; --bg:#F6F6FC; --side:#EDEEF8; --surf:#FFFFFF; --hov:#F0F1FA; --tx:#17182E; --mu:#666A8F; --ac:#4F57D6; --ach:#6068E6; --acp:#3F46B8; --acx:#FFFFFF; --ac2:#B4491A; --ok:#1A7F55; --warn:#8F6205; --er:#C0392F; --info:#3A5FC8; --code:#FFFFFF; --codeh:#F0F1FA; --c2:#1a7f55; --c3:#b4491a; --c4:#3a5fc8; --c5:#425ccd; --bor:#DCDDEE; --bors:#878892; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 12%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 35%); --focus-ring: var(--ac); }
+[data-theme="gold"][data-mode="light"] { color-scheme: light; --bg:#FAF6EC; --side:#F1EBDC; --surf:#FFFDF7; --hov:#EFE8D6; --tx:#231E12; --mu:#6F6650; --ac:#8A6414; --ach:#A57A1C; --acp:#6F500F; --acx:#FFFFFF; --ac2:#2F6F8A; --ok:#4C7A32; --warn:#A8590F; --er:#B8352F; --info:#3F5FB0; --code:#FFFDF7; --codeh:#EFE8D6; --c2:#4c7a32; --c3:#2f6f8a; --c4:#3f5fb0; --c5:#5b6685; --bor:#DDD3BB; --bors:#88847c; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 12%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 35%); --focus-ring: var(--ac); }
+[data-theme="verdigris"][data-mode="light"] { color-scheme: light; --bg:#F3F8F6; --side:#E7F0ED; --surf:#FFFFFF; --hov:#EAF2EF; --tx:#0F1F1B; --mu:#56706A; --ac:#0E7C66; --ach:#129378; --acp:#0A604F; --acx:#FFFFFF; --ac2:#B84A22; --ok:#4C7F1E; --warn:#8F6A0A; --er:#C0392F; --info:#2F68B0; --code:#FFFFFF; --codeh:#EAF2EF; --c2:#4c7f1e; --c3:#b84a22; --c4:#2f68b0; --c5:#247197; --bor:#CFE0DA; --bors:#848987; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 12%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 35%); --focus-ring: var(--ac); }
+[data-theme="plum"][data-mode="light"] { color-scheme: light; --bg:#FBF5F8; --side:#F3E8EE; --surf:#FFFFFF; --hov:#F6ECF1; --tx:#2A1630; --mu:#7A6275; --ac:#B8225A; --ach:#D13A70; --acp:#961A49; --acx:#FFFFFF; --ac2:#B45A1E; --ok:#2F7D55; --warn:#8F5F0A; --er:#C2411A; --info:#3A64A8; --code:#FFFFFF; --codeh:#F6ECF1; --c2:#2f7d55; --c3:#b45a1e; --c4:#3a64a8; --c5:#73598e; --bor:#E6D3DD; --bors:#8c858e; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 12%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 35%); --focus-ring: var(--ac); }
+
+[data-theme="twilight"] {
+  --font-display: "Gabarito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Onest", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="gold"] {
+  --font-display: "Fraunces", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+  --font-body: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="verdigris"] {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="plum"] {
+  --font-display: "Young Serif", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+  --font-body: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="neutral"] {
+  --font-display: "Gabarito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Onest", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="custom"] {
+  --font-display: "Gabarito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Onest", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="neutral"] { color-scheme: dark; --bg:#0F1020; --side:#14152A; --surf:#1A1C33; --hov:#23253F; --tx:#E9EAF7; --mu:#9A9DC0; --ac:#8B93FF; --ach:#A5ABFF; --acp:#6E76E8; --acx:#0F1020; --ac2:#FFB38A; --ok:#4ADE9B; --warn:#F5C04A; --er:#F0645F; --info:#7FB2FF; --code:#1A1C33; --codeh:#23253F; --c2:#4ade9b; --c3:#ffb38a; --c4:#7fb2ff; --c5:#84a7ff; --bor:#34375A; --bors:#6c6f86; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 14%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 55%); --focus-ring: var(--ac); }
+[data-theme="custom"][data-mode="dark"] { color-scheme: dark; --bg:#0F1020; --side:#14152A; --surf:#1A1C33; --hov:#23253F; --tx:#E9EAF7; --mu:#9A9DC0; --ac:#8B93FF; --ach:#A5ABFF; --acp:#6E76E8; --acx:#0F1020; --ac2:#FFB38A; --ok:#4ADE9B; --warn:#F5C04A; --er:#F0645F; --info:#7FB2FF; --code:#1A1C33; --codeh:#23253F; --c2:#4ade9b; --c3:#ffb38a; --c4:#7fb2ff; --c5:#84a7ff; --bor:#34375A; --bors:#6c6f86; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 14%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 55%); --focus-ring: var(--ac); }
+
+[data-theme="custom"][data-mode="light"] { color-scheme: light; --bg:#F6F6FC; --side:#EDEEF8; --surf:#FFFFFF; --hov:#F0F1FA; --tx:#17182E; --mu:#666A8F; --ac:#4F57D6; --ach:#6068E6; --acp:#3F46B8; --acx:#FFFFFF; --ac2:#B4491A; --ok:#1A7F55; --warn:#8F6205; --er:#C0392F; --info:#3A5FC8; --code:#FFFFFF; --codeh:#F0F1FA; --c2:#1a7f55; --c3:#b4491a; --c4:#3a5fc8; --c5:#425ccd; --bor:#DCDDEE; --bors:#878892; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 12%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 35%); --focus-ring: var(--ac); }
+
+/* Large media keeps its detail without glaring on a dark canvas. Icons use
+   currentColor SVG, so only real pictures are dimmed. */
+html[data-mode="dark"] .md img,
+html[data-mode="dark"] .media-preview img,
+html[data-mode="dark"] canvas.artifact-canvas { filter: brightness(0.92); }
+
+/* Theme switches animate colour only: backgrounds, text and hairlines settle
+   in 150ms. Transforms, sizes and shadows stay instant so switching never
+   reflows the conversation. Reduced motion turns the fade off entirely. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(body, header, aside, main, section, nav, article, button, a, input, textarea, select, summary,
+    [role="button"], [role="menuitem"], [role="option"], [role="tab"], .menu-surface, .side-shell,
+    .widgets-shell, .panel-shell, .msg-row) {
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+}
 
 @layer base {
   body { @apply bg-bg font-sans text-tx antialiased; }
-  h1, h2, h3, h4, h5, h6 { font-family: var(--font-heading, var(--font-body)); }
+  h1, h2, h3, h4, h5, h6 { font-family: var(--font-display, var(--font-body)); }
   /* Headings balance across their lines instead of leaving one word alone on
    * the last one. Body copy is left ragged on purpose (see `.md` below): a
    * balanced paragraph evens out an entire reply into a mechanical block. */
   :is(h1, h2, h3) { text-wrap: balance; }
-  code, pre, kbd { font-family: var(--font-mono-custom, ui-monospace, monospace); }
+  code, pre, kbd { font-family: var(--font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
   ::placeholder { color: color-mix(in srgb, var(--mu) 70%, transparent); }
   /* One selection colour everywhere, tinted by the active theme. */
-  ::selection { background: color-mix(in srgb, var(--ac) 30%, transparent); }
-  * { scrollbar-width: thin; scrollbar-color: var(--hov) transparent; }
+  ::selection { background: var(--accent-subtle); }
+  * { scrollbar-width: thin; scrollbar-color: var(--border-strong) var(--raised); }
   button { cursor: pointer; }
   /* Timestamps and other figures read better when digits do not shift width
    * (e.g. "14:05" lining up down a transcript). */
   time { font-variant-numeric: tabular-nums; }
-  :focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   /* The app owns its own scroll containers; stop the page itself from
      rubber-banding (which would otherwise drag the whole shell). */
@@ -281,11 +382,7 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
 /* Service-tier badges in the provider picker. These hues are fixed rather than
    themed, because a tier means the same thing under every theme; the light
    themes get deeper tones so the small label stays readable on white. */
-:root { --tier-priority: #b794f6; --tier-ultrafast: #f6ad55; --tier-flex: #68d391; --tier-other: #76b4f2; }
-:root[data-t=paper], :root[data-t=sage], :root[data-t=frost], :root[data-t=sunset],
-:root[data-t=custom][style*="color-scheme: light"], :root[data-t=custom][style*="color-scheme:light"] {
-  --tier-priority: #6d28d9; --tier-ultrafast: #c2410c; --tier-flex: #15803d; --tier-other: #1d4ed8;
-}
+:root { --tier-priority: var(--accent-2); --tier-ultrafast: var(--warning); --tier-flex: var(--success); --tier-other: var(--info); }
 .tier-badge {
   flex: none;
   border: 1px solid color-mix(in srgb, var(--tier) 38%, transparent);
@@ -304,10 +401,7 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
    available for a local override; flat mode removes the shadow. Dark themes
    keep a lifted but softer edge; light themes need a much lighter cast. */
 :root { --menu-shadow: 0 16px 38px rgb(0 0 0 / 34%), 0 4px 12px rgb(0 0 0 / 16%); }
-:root[data-t=paper], :root[data-t=sage], :root[data-t=frost], :root[data-t=sunset],
-:root[data-t=custom][style*="color-scheme: light"], :root[data-t=custom][style*="color-scheme:light"] {
-  --menu-shadow: 0 12px 30px rgb(0 0 0 / 12%), 0 3px 8px rgb(0 0 0 / 7%);
-}
+:root[data-mode=light] { --menu-shadow: 0 12px 30px rgb(0 0 0 / 12%), 0 3px 8px rgb(0 0 0 / 7%); }
 .menu-surface {
   border: 1px solid color-mix(in srgb, var(--mu) 20%, var(--bor));
   box-shadow: var(--menu-shadow);
@@ -501,7 +595,7 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
   background: color-mix(in srgb, var(--ac) 30%, transparent);
   box-shadow: 0 0 0 2px var(--ac);
 }
-.mention-input::selection { background: color-mix(in srgb, var(--ac) 30%, transparent); }
+.mention-input::selection { background: var(--accent-subtle); }
 @keyframes mention-in { from { opacity: 0; } to { opacity: 1; } }
 .mention-banner { animation: mention-in 140ms ease-out both; }
 /* A quote can sit above a search/research strip. Only the first strip should

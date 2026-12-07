@@ -53,9 +53,12 @@ test('prompt stepping cycles through the configured prompts', () => {
 })
 
 test('theme cycling walks the active mode and includes the custom palette', () => {
-  assert.equal(nextThemeKey({ themeMode: 'dark', themeDark: 'plum', themeLight: 'paper' }), 'claude')
-  assert.equal(nextThemeKey({ themeMode: 'dark', themeDark: 'graphite', themeLight: 'paper' }), 'custom')
-  assert.equal(nextThemeKey({ themeMode: 'light', themeDark: 'plum', themeLight: 'sunset' }), 'custom')
-  const patch = nextThemePatch({ themeMode: 'dark', themeDark: 'plum', themeLight: 'paper' })
-  assert.equal(patch.themeDark, 'claude')
+  assert.equal(nextThemeKey({ themeMode: 'dark', themeDark: 'twilight', themeLight: 'twilight-light' }), 'gold')
+  assert.equal(nextThemeKey({ themeMode: 'dark', themeDark: 'plum', themeLight: 'plum-day' }), 'custom')
+  assert.equal(nextThemeKey({ themeMode: 'light', themeDark: 'plum', themeLight: 'plum-day' }), 'custom')
+  assert.equal(nextThemeKey({ themeMode: 'light', themeDark: 'gold', themeLight: 'twilight-light' }), 'gold-day')
+  assert.equal(nextThemeKey({ themeMode: 'system', themeDark: 'gold', themeLight: 'gold-day' }, 'light'), 'verdigris-day')
+  const patch = nextThemePatch({ themeMode: 'dark', themeDark: 'twilight', themeLight: 'twilight-light' })
+  assert.equal(patch.themeDark, 'gold')
+  assert.equal(patch.themeLight, 'gold-day')
 })

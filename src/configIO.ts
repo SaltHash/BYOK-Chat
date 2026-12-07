@@ -15,7 +15,7 @@ export function detectAvailableCategories(j: Record<string, unknown>, themes: Re
     skills: Array.isArray(j.skills),
     memory: Array.isArray(j.memories) || o(j.memoryPrefs),
     keys: o(j.keys),
-    appearance: (typeof j.themeMode === 'string' && (j.themeMode === 'dark' || j.themeMode === 'light'))
+    appearance: (typeof j.themeMode === 'string' && (j.themeMode === 'dark' || j.themeMode === 'light' || j.themeMode === 'system'))
       || (typeof j.themeDark === 'string' && (j.themeDark as string) in themes)
       || (typeof j.themeLight === 'string' && (j.themeLight as string) in themes)
       || o(j.customDarkColors) || o(j.customLightColors) || o(j.customDarkTheme) || o(j.customLightTheme)

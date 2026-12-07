@@ -305,7 +305,7 @@ export function celebrate(enabled: boolean): void {
   const layer = document.createElement('div')
   layer.setAttribute('aria-hidden', 'true')
   layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:9999'
-  const colors = ['#e8b04b', '#6fbf8e', '#6aa6e0', '#e07a9b', '#b59be0']
+  const colors = ['var(--ac)', 'var(--ok)', 'var(--info)', 'var(--ac2)', 'var(--c4)']
   document.body.appendChild(layer)
   for (let i = 0; i < 36; i++) {
     const p = document.createElement('span')

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useS } from '../store'
+import { useResolvedMode } from '../hooks'
 import { ARTIFACT_SANDBOX, artifactDocument, artifactHeight, artifactTheme, type ArtifactSpec } from '../artifacts'
 import { roundEmbeds, replyBlocks, type LayoutCall } from '../replyLayout'
 
@@ -8,7 +9,8 @@ import { roundEmbeds, replyBlocks, type LayoutCall } from '../replyLayout'
  *  part of the reply rather than as an embedded widget. */
 export function ArtifactCard({ spec }: { spec: ArtifactSpec }) {
   const themeMode = useS((s) => s.themeMode)
-  const doc = useMemo(() => artifactDocument(spec, artifactTheme()), [spec, themeMode])
+  const resolvedMode = useResolvedMode(themeMode)
+  const doc = useMemo(() => artifactDocument(spec, artifactTheme()), [spec, themeMode, resolvedMode])
   const frame = useRef<HTMLIFrameElement>(null)
   /* The document reports its own content height, so the artifact is always
    * shown in full: nothing is clipped and no scrollbar appears. Only this

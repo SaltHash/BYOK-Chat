@@ -49,7 +49,7 @@ import { replySpeed } from './replyMetrics'
 import { appendUsageRows, usageRowOf, usageRowsFromChats, usageTitlesFromChats, type UsageRow } from './usageStats'
 import { readUsageLedger, usageLedgerExists, writeUsageLedger } from './storage/usageLedger'
 import { providerPresetEntries } from './providerRegistry'
-import { customPalette, isHexColor, normalizeHex } from './theme'
+import { FAMILY_FONTS, FONT_CHOICES, customPalette, isHexColor, normalizeHex } from './theme'
 import { PROMPT_ARCHITECT_TEXT } from './promptArchitect'
 import { isLocalHost, isLocalMockEndpoint, localMockEndpoint, mockSearchData, withLocalMockModels } from './devMocks'
 import { normDensity, normSpacing, normStylePreset, type Density, type SpacingOverrides, type StylePreset } from './style'
@@ -178,14 +178,20 @@ export const widgetOn = (s: { features?: Record<FeatureId, boolean>; widgets: Re
   return !!s.widgets[id]
 }
 
-export const THEMES = { plum: 'Plum', claude: 'Claude', obsidian: 'Obsidian', graphite: 'Graphite', paper: 'Paper', sage: 'Sage', frost: 'Frost', sunset: 'Sunset', custom: 'Custom' }
-export const DARK_THEMES = ['plum', 'claude', 'obsidian', 'graphite'] as const
-export const LIGHT_THEMES = ['paper', 'sage', 'frost', 'sunset'] as const
+export const THEME_FAMILIES = ['twilight', 'gold', 'verdigris', 'plum'] as const
+export type ThemeFamily = typeof THEME_FAMILIES[number]
+/** The four shipped families. Each owns a dark and a light palette and one
+ *  set of fonts; mode never changes the type. */
+export const FAMILY_LABELS: Record<ThemeFamily, string> = { twilight: 'Twilight', gold: 'Gold', verdigris: 'Verdigris', plum: 'Plum & Rose' }
+export const THEMES = { twilight: 'Twilight', 'twilight-light': 'Twilight Light', gold: 'Gold', 'gold-day': 'Gold Day', verdigris: 'Verdigris', 'verdigris-day': 'Verdigris Day', plum: 'Plum & Rose', 'plum-day': 'Plum Day', custom: 'Custom' }
+export const DARK_THEMES = ['twilight', 'gold', 'verdigris', 'plum'] as const
+export const LIGHT_THEMES = ['twilight-light', 'gold-day', 'verdigris-day', 'plum-day'] as const
 /** Built-in themes that can back a custom palette. */
-export const BASE_THEMES = ['plum', 'claude', 'obsidian', 'graphite', 'paper', 'sage', 'frost', 'sunset'] as const
+export const BASE_THEMES = ['twilight', 'twilight-light', 'gold', 'gold-day', 'verdigris', 'verdigris-day', 'plum', 'plum-day'] as const
 export type BaseTheme = typeof BASE_THEMES[number]
 /** A custom palette is built from three primary colours plus a contrast knob.
- *  `overrides` are advanced per-token choices layered over the generated set. */
+ *  `overrides` are advanced per-token choices layered over the generated set,
+ *  and `fonts` keeps the type with the look when it is saved as a preset. */
 export type CustomTheme = {
   base: BaseTheme
   accent: string
@@ -194,62 +200,159 @@ export type CustomTheme = {
   /** 0–100: higher separates surfaces and text more strongly. */
   contrast: number
   overrides: Partial<ThemeColors>
+  fonts: ThemeFonts
 }
-/** Migration map for theme keys removed from the palette. */
-export const LEGACY_THEME_MAP: Record<string, string> = { nord: 'claude', amoled: 'obsidian', sepia: 'sunset', porcelain: 'frost', sand: 'sunset' }
-/** Normalize a stored theme key: remap removed themes, keep 'custom', discard anything unknown. */
+/** Migration map for theme keys removed from the palette. The old eight map
+ *  onto the family whose tone they closest matched. */
+export const LEGACY_THEME_MAP: Record<string, string> = {
+  plum: 'plum', claude: 'gold', obsidian: 'verdigris', graphite: 'twilight',
+  paper: 'twilight-light', sage: 'verdigris-day', frost: 'twilight-light', sunset: 'gold-day',
+  nord: 'gold', amoled: 'verdigris', sepia: 'gold-day', porcelain: 'twilight-light', sand: 'gold-day',
+}
+/** Normalize a stored theme key into the palette for the requested mode. */
 export const normThemeKeyOf = (key: unknown, isDark: boolean): string | null => {
   if (typeof key !== 'string') return null
-  let k = LEGACY_THEME_MAP[key] ?? key
+  const k = LEGACY_THEME_MAP[key] ?? key
   if (k === 'custom') return k
-  const valid = (isDark ? DARK_THEMES : LIGHT_THEMES) as readonly string[]
-  if (!valid.includes(k)) return null
-  return k
+  const family = themeFamilyOf(k)
+  if (family === 'custom') return null
+  return familyThemeKey(family, isDark ? 'dark' : 'light')
 }
-export type ThemeMode = 'dark' | 'light'
+export type ThemeMode = 'system' | 'light' | 'dark'
+export type ResolvedMode = 'light' | 'dark'
 export type DarkTheme = typeof DARK_THEMES[number] | 'custom'
 export type LightTheme = typeof LIGHT_THEMES[number] | 'custom'
-/** Effective `data-t` value for the current mode (custom stays `custom`; vars come from the mode's custom colors). */
-export const themeKeyOf = (s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme }) => {
-  const t = s.themeMode === 'light' ? s.themeLight : s.themeDark
-  return (t === 'custom' ? 'custom' : t) as keyof typeof THEMES
+export const normThemeMode = (v: unknown): ThemeMode => (v === 'light' || v === 'dark' ? v : 'system')
+/** Whether the OS currently asks for a dark canvas. System mode resolves from
+ *  this; a server or headless test without matchMedia falls back to dark. */
+export const systemPrefersDark = (): boolean =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)').matches
+    : true
+export const resolveThemeMode = (mode: ThemeMode, prefersDark = true): ResolvedMode =>
+  mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode
+export const themeFamilyOf = (key: string): ThemeFamily | 'custom' => {
+  if (key === 'custom') return 'custom'
+  const family = key.replace(/-(light|day)$/, '')
+  return ((THEME_FAMILIES as readonly string[]).includes(family) ? family : 'twilight') as ThemeFamily
+}
+export const themeModeOf = (key: string): ResolvedMode => /-(light|day)$/.test(key) ? 'light' : 'dark'
+/** The palette key for a family in a mode. */
+export const familyThemeKey = (family: ThemeFamily, mode: ResolvedMode): DarkTheme | LightTheme =>
+  mode === 'dark' ? family : ((family === 'twilight' ? 'twilight-light' : `${family}-day`) as LightTheme)
+/** Effective palette key for the current mode. Pass the resolved mode when the
+ *  setting is System so the caller's media query is the single source. */
+export const themeKeyOf = (
+  s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme },
+  resolved?: ResolvedMode,
+) => {
+  const mode = resolved ?? resolveThemeMode(s.themeMode, true)
+  const key = mode === 'light' ? s.themeLight : s.themeDark
+  return (key === 'custom' ? 'custom' : key) as keyof typeof THEMES
 }
 /** Custom colors for the active mode, or null when a built-in theme is active. */
-export const themeCustomOf = (s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme; customDarkColors: ThemeColors; customLightColors: ThemeColors }) =>
-  s.themeMode === 'light'
+export const themeCustomOf = (
+  s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme; customDarkColors: ThemeColors; customLightColors: ThemeColors },
+  resolved?: ResolvedMode,
+) => {
+  const mode = resolved ?? resolveThemeMode(s.themeMode, true)
+  return mode === 'light'
     ? (s.themeLight === 'custom' ? s.customLightColors : null)
     : (s.themeDark === 'custom' ? s.customDarkColors : null)
-/** Patch selecting a theme key, switching mode when the key belongs to the other palette. `custom` applies to the current mode and starts from the theme it replaced. */
-export const themePatch = (s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme }, key: keyof typeof THEMES) => {
+}
+/** Patch selecting a palette. Selecting a family in either mode also aligns the
+ *  other mode, so switching Light/Dark keeps the family. */
+export const themePatch = (
+  s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme },
+  key: keyof typeof THEMES,
+  resolved?: ResolvedMode,
+) => {
+  const mode = resolved ?? resolveThemeMode(s.themeMode, true)
   if (key === 'custom') {
-    const cur = s.themeMode === 'light' ? s.themeLight : s.themeDark
-    const curKey = cur === 'custom' ? (s.themeMode === 'light' ? s.themeDark : s.themeLight) : cur
-    const base = (BASE_THEMES as readonly string[]).includes(curKey) ? (curKey as BaseTheme) : 'plum'
+    const cur = mode === 'light' ? s.themeLight : s.themeDark
+    const curKey = cur === 'custom' ? (mode === 'light' ? s.themeDark : s.themeLight) : cur
+    const base = (BASE_THEMES as readonly string[]).includes(curKey) ? (curKey as BaseTheme) : 'twilight'
     const custom = defaultCustomTheme(base)
-    if (s.themeMode === 'light') return { themeLight: 'custom' as LightTheme, customLightTheme: custom, customLightColors: customThemeColors(custom) }
-    return { themeDark: 'custom' as DarkTheme, customDarkTheme: custom, customDarkColors: customThemeColors(custom) }
+    if (mode === 'light') return { themeMode: 'light' as ThemeMode, themeLight: 'custom' as LightTheme, customLightTheme: custom, customLightColors: customThemeColors(custom) }
+    return { themeMode: 'dark' as ThemeMode, themeDark: 'custom' as DarkTheme, customDarkTheme: custom, customDarkColors: customThemeColors(custom) }
   }
-  if ((DARK_THEMES as readonly string[]).includes(key)) return { themeMode: 'dark' as ThemeMode, themeDark: key as DarkTheme }
-  return { themeMode: 'light' as ThemeMode, themeLight: key as LightTheme }
+  const targetMode = themeModeOf(key)
+  const family = themeFamilyOf(key)
+  if (family === 'custom') return { themeMode: targetMode }
+  const patch: Record<string, unknown> = { themeMode: targetMode }
+  if (targetMode === 'light') {
+    patch.themeLight = key
+    patch.themeDark = familyThemeKey(family, 'dark')
+  } else {
+    patch.themeDark = key
+    patch.themeLight = familyThemeKey(family, 'light')
+  }
+  return patch as { themeMode: ThemeMode; themeDark?: DarkTheme; themeLight?: LightTheme }
 }
-export const THEME_COLOR_KEYS = ['bg', 'side', 'surf', 'hov', 'tx', 'mu', 'ac', 'acx', 'er', 'code', 'codeh', 'c2', 'c3', 'c4', 'c5'] as const
+export const THEME_COLOR_KEYS = ['bg', 'side', 'surf', 'hov', 'tx', 'mu', 'ac', 'ach', 'acp', 'acx', 'ac2', 'ok', 'warn', 'er', 'info', 'code', 'codeh', 'c2', 'c3', 'c4', 'c5'] as const
 export type ThemeColorKey = typeof THEME_COLOR_KEYS[number]
-export type ThemeColors = Record<ThemeColorKey, string> & { /** Derived border colour, emitted by customThemeColors. */ bor?: string }
-export const THEME_COLOR_LABELS: Record<ThemeColorKey, string> = { bg: 'Main background', side: 'Sidebar', surf: 'Panel surface', hov: 'Hover and selection', tx: 'Main text', mu: 'Muted text', ac: 'Accent', acx: 'Text on accent', er: 'Error', code: 'Code block', codeh: 'Code block header', c2: 'Syntax: strings', c3: 'Syntax: numbers', c4: 'Syntax: titles', c5: 'Syntax: types' }
-export const THEME_COLORS: Record<string, ThemeColors> = {
-  plum: { bg: '#181220', side: '#211829', surf: '#2b2035', hov: '#382b45', tx: '#f4ecf8', mu: '#b2a0c0', ac: '#d68cf0', acx: '#1a0f22', er: '#f2777a', code: '#120c18', codeh: '#261b30', c2: '#9fe3c5', c3: '#f2b98b', c4: '#8fb9ff', c5: '#c7a6ff', bor: '#32273d' },
-  claude: { bg: '#181817', side: '#242423', surf: '#2e2e2d', hov: '#3a3938', tx: '#ece7db', mu: '#a09891', ac: '#d97757', acx: '#121211', er: '#e46a6a', code: '#111110', codeh: '#121211', c2: '#7ec699', c3: '#f4a58a', c4: '#7cace8', c5: '#e8c47c', bor: '#34312d' },
-  obsidian: { bg: '#0e131b', side: '#151c27', surf: '#1d2634', hov: '#283347', tx: '#e6ecf3', mu: '#8a9bb0', ac: '#2dd4bf', acx: '#06201d', er: '#f2706f', code: '#0a0e14', codeh: '#172030', c2: '#34d399', c3: '#fbbf24', c4: '#38bdf8', c5: '#c084fc', bor: '#202b39' },
-  graphite: { bg: '#0e0e0f', side: '#161617', surf: '#1f1f21', hov: '#2b2b2e', tx: '#ececee', mu: '#98989f', ac: '#cfd3dc', acx: '#111113', er: '#f06b6b', code: '#09090a', codeh: '#19191b', c2: '#a3e635', c3: '#fb923c', c4: '#facc15', c5: '#e879f9', bor: '#27282c' },
-  paper: { bg: '#eeedea', side: '#faf9f6', surf: '#ffffff', hov: '#e6e4dc', tx: '#1c1b18', mu: '#66645b', ac: '#3b5bdb', acx: '#ffffff', er: '#c0392b', code: '#e8e6df', codeh: '#dbd8ce', c2: '#2b8a3e', c3: '#d9480f', c4: '#7048e8', c5: '#0b7285', bor: '#dddbd3' },
-  sage: { bg: '#e5ebe7', side: '#f3f7f4', surf: '#ffffff', hov: '#d8e5dd', tx: '#15231f', mu: '#536863', ac: '#0f766e', acx: '#ffffff', er: '#be3455', code: '#e3ebe5', codeh: '#d3dfd7', c2: '#15803d', c3: '#c2410c', c4: '#0284c7', c5: '#7e22ce', bor: '#cfdad4' },
-  frost: { bg: '#e9ecf1', side: '#f6f8fb', surf: '#ffffff', hov: '#dfe5ee', tx: '#0f172a', mu: '#56657c', ac: '#2563eb', acx: '#ffffff', er: '#c8333f', code: '#e4e9f1', codeh: '#d4dbe8', c2: '#16a34a', c3: '#ea580c', c4: '#0369a1', c5: '#9333ea', bor: '#d3dae5' },
-  sunset: { bg: '#f1eae3', side: '#fbf7f2', surf: '#ffffff', hov: '#ead9ca', tx: '#35261e', mu: '#6f5b4c', ac: '#c2410c', acx: '#ffffff', er: '#b91c1c', code: '#eee3d8', codeh: '#e2d3c4', c2: '#3f6212', c3: '#b45309', c4: '#1d4ed8', c5: '#a21caf', bor: '#e4d6ca' },
+export type ThemeColors = Record<ThemeColorKey, string> & {
+  /** Derived hairline between panels. */
+  bor?: string
+  /** The stronger edge of an interactive control (3:1 on its surface). */
+  bors?: string
 }
-/** A fresh custom palette starts from a built-in theme's three primary colours. */
+export const THEME_COLOR_LABELS: Record<ThemeColorKey, string> = {
+  bg: 'Main background', side: 'Sidebar', surf: 'Panel surface', hov: 'Raised and hover',
+  tx: 'Main text', mu: 'Muted text', ac: 'Accent', ach: 'Accent hover', acp: 'Accent pressed',
+  acx: 'Text on accent', ac2: 'Secondary accent', ok: 'Success', warn: 'Warning',
+  er: 'Error', info: 'Info', code: 'Code block', codeh: 'Code block header',
+  c2: 'Syntax: strings', c3: 'Syntax: numbers', c4: 'Syntax: types', c5: 'Syntax: tags',
+}
+export const THEME_COLORS: Record<string, ThemeColors> = {
+'twilight': { bg: '#0F1020', side: '#14152A', surf: '#1A1C33', hov: '#23253F', tx: '#E9EAF7', mu: '#9A9DC0', ac: '#8B93FF', ach: '#A5ABFF', acp: '#6E76E8', acx: '#0F1020', ac2: '#FFB38A', ok: '#4ADE9B', warn: '#F5C04A', er: '#F0645F', info: '#7FB2FF', code: '#1A1C33', codeh: '#23253F', c2: '#4ade9b', c3: '#ffb38a', c4: '#7fb2ff', c5: '#84a7ff', bor: '#34375A', bors: '#6c6f86' },
+'gold': { bg: '#14120E', side: '#181510', surf: '#1D1A14', hov: '#27231B', tx: '#EDE6D6', mu: '#9A9282', ac: '#D4A537', ach: '#E6BB52', acp: '#B38A28', acx: '#14120E', ac2: '#7FB7C9', ok: '#7FB069', warn: '#E8872E', er: '#E0605A', info: '#8FA6E8', code: '#1D1A14', codeh: '#27231B', c2: '#7fb069', c3: '#7fb7c9', c4: '#8fa6e8', c5: '#a8a9b6', bor: '#3A3428', bors: '#726d63' },
+'verdigris': { bg: '#0C1412', side: '#101A17', surf: '#131E1B', hov: '#1B2A26', tx: '#E2EDE8', mu: '#8CA19A', ac: '#3FD4B0', ach: '#66E3C5', acp: '#2BA88B', acx: '#0C1412', ac2: '#E8825A', ok: '#8BD450', warn: '#E5B84B', er: '#E5655E', info: '#6AA6E8', code: '#131E1B', codeh: '#1B2A26', c2: '#8bd450', c3: '#e8825a', c4: '#6aa6e8', c5: '#5eb7d6', bor: '#2A3D38', bors: '#66736e' },
+'plum': { bg: '#160F1A', side: '#1A1220', surf: '#1F1625', hov: '#2A1F31', tx: '#EFE4EC', mu: '#A692A3', ac: '#F0799E', ach: '#F698B6', acp: '#D45A82', acx: '#160F1A', ac2: '#F4B183', ok: '#7CCB9A', warn: '#E8B04B', er: '#E5603F', info: '#8FB8E8', code: '#1F1625', codeh: '#2A1F31', c2: '#7ccb9a', c3: '#f4b183', c4: '#8fb8e8', c5: '#b9a5ce', bor: '#40314A', bors: '#746978' },
+'twilight-light': { bg: '#F6F6FC', side: '#EDEEF8', surf: '#FFFFFF', hov: '#F0F1FA', tx: '#17182E', mu: '#666A8F', ac: '#4F57D6', ach: '#6068E6', acp: '#3F46B8', acx: '#FFFFFF', ac2: '#B4491A', ok: '#1A7F55', warn: '#8F6205', er: '#C0392F', info: '#3A5FC8', code: '#FFFFFF', codeh: '#F0F1FA', c2: '#1a7f55', c3: '#b4491a', c4: '#3a5fc8', c5: '#425ccd', bor: '#DCDDEE', bors: '#878892' },
+'gold-day': { bg: '#FAF6EC', side: '#F1EBDC', surf: '#FFFDF7', hov: '#EFE8D6', tx: '#231E12', mu: '#6F6650', ac: '#8A6414', ach: '#A57A1C', acp: '#6F500F', acx: '#FFFFFF', ac2: '#2F6F8A', ok: '#4C7A32', warn: '#A8590F', er: '#B8352F', info: '#3F5FB0', code: '#FFFDF7', codeh: '#EFE8D6', c2: '#4c7a32', c3: '#2f6f8a', c4: '#3f5fb0', c5: '#5b6685', bor: '#DDD3BB', bors: '#88847c' },
+'verdigris-day': { bg: '#F3F8F6', side: '#E7F0ED', surf: '#FFFFFF', hov: '#EAF2EF', tx: '#0F1F1B', mu: '#56706A', ac: '#0E7C66', ach: '#129378', acp: '#0A604F', acx: '#FFFFFF', ac2: '#B84A22', ok: '#4C7F1E', warn: '#8F6A0A', er: '#C0392F', info: '#2F68B0', code: '#FFFFFF', codeh: '#EAF2EF', c2: '#4c7f1e', c3: '#b84a22', c4: '#2f68b0', c5: '#247197', bor: '#CFE0DA', bors: '#848987' },
+'plum-day': { bg: '#FBF5F8', side: '#F3E8EE', surf: '#FFFFFF', hov: '#F6ECF1', tx: '#2A1630', mu: '#7A6275', ac: '#B8225A', ach: '#D13A70', acp: '#961A49', acx: '#FFFFFF', ac2: '#B45A1E', ok: '#2F7D55', warn: '#8F5F0A', er: '#C2411A', info: '#3A64A8', code: '#FFFFFF', codeh: '#F6ECF1', c2: '#2f7d55', c3: '#b45a1e', c4: '#3a64a8', c5: '#73598e', bor: '#E6D3DD', bors: '#8c858e' },
+}
+/** Fonts per family. A custom theme carries its own set, so a saved look
+ *  restores its type along with its colours. */
+export const THEME_FONTS: Record<string, ThemeFonts> = {
+  twilight: FAMILY_FONTS.twilight,
+  'twilight-light': FAMILY_FONTS.twilight,
+  gold: FAMILY_FONTS.gold,
+  'gold-day': FAMILY_FONTS.gold,
+  verdigris: FAMILY_FONTS.verdigris,
+  'verdigris-day': FAMILY_FONTS.verdigris,
+  plum: FAMILY_FONTS.plum,
+  'plum-day': FAMILY_FONTS.plum,
+  custom: FAMILY_FONTS.twilight,
+}
+export type ThemeFonts = { display: string; body: string; mono: string }
+export const normThemeFonts = (v: unknown, fallback: ThemeFonts): ThemeFonts => {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<ThemeFonts>
+  const pick = (name: unknown, role: keyof ThemeFonts) => {
+    const clean = typeof name === 'string' ? name.trim() : ''
+    return (FONT_CHOICES[role] as readonly string[]).includes(clean) ? clean : fallback[role]
+  }
+  return { display: pick(o.display, 'display'), body: pick(o.body, 'body'), mono: pick(o.mono, 'mono') }
+}
+/** The fonts the active palette owns. Custom themes read their saved set. */
+export const themeFontsOf = (
+  s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme; customDarkTheme: CustomTheme; customLightTheme: CustomTheme },
+  resolved?: ResolvedMode,
+): ThemeFonts => {
+  const mode = resolved ?? resolveThemeMode(s.themeMode, true)
+  const key = mode === 'light' ? s.themeLight : s.themeDark
+  if (key === 'custom') return (mode === 'light' ? s.customLightTheme : s.customDarkTheme).fonts
+  return THEME_FONTS[key] ?? THEME_FONTS.twilight
+}
+/** A fresh custom palette starts from a built-in theme's three primary colours
+ *  and its fonts. */
 export const defaultCustomTheme = (base: BaseTheme): CustomTheme => {
-  const colors = THEME_COLORS[base] ?? THEME_COLORS.plum
-  return { base, accent: colors.ac, text: colors.tx, background: colors.bg, contrast: 50, overrides: {} }
+  const colors = THEME_COLORS[base] ?? THEME_COLORS.twilight
+  const family = themeFamilyOf(base)
+  const fonts = { ...(family === 'custom' ? FAMILY_FONTS.twilight : FAMILY_FONTS[family]) }
+  return { base, accent: colors.ac, text: colors.tx, background: colors.bg, contrast: 50, overrides: {}, fonts }
 }
 /** Resolve the primary colours and contrast into the actual theme colours. */
 export const customThemeColors = (custom: CustomTheme): ThemeColors => customPalette({
@@ -259,21 +362,18 @@ export const customThemeColors = (custom: CustomTheme): ThemeColors => customPal
   contrast: custom.contrast,
   overrides: custom.overrides,
 }) as ThemeColors
-export const DEFAULT_CUSTOM_DARK_THEME = defaultCustomTheme('plum')
-export const DEFAULT_CUSTOM_LIGHT_THEME = defaultCustomTheme('paper')
+export const DEFAULT_CUSTOM_DARK_THEME = defaultCustomTheme('twilight')
+export const DEFAULT_CUSTOM_LIGHT_THEME = defaultCustomTheme('twilight-light')
 export const DEFAULT_CUSTOM_COLORS: ThemeColors = customThemeColors(DEFAULT_CUSTOM_DARK_THEME)
 export const DEFAULT_CUSTOM_LIGHT_COLORS: ThemeColors = customThemeColors(DEFAULT_CUSTOM_LIGHT_THEME)
 /** Keep a persisted custom palette valid and in range. Old slider-based themes
  *  are migrated by taking their three primary colours; their hand-tuned
- *  advanced tokens carry over as overrides. */
+ *  advanced tokens carry over as overrides, and their fonts fall back to the
+ *  base family's set. */
 export const normCustomTheme = (v: unknown, fallback: CustomTheme, colors?: Partial<ThemeColors>): CustomTheme => {
   const o = (v && typeof v === 'object' ? v : {}) as Partial<CustomTheme> & { hue?: number; sat?: number; bright?: number }
   const base = (BASE_THEMES as readonly string[]).includes(o.base as string) ? (o.base as BaseTheme) : fallback.base
   const legacy = !isHexColor(o.accent) && !isHexColor(o.text) && !isHexColor(o.background)
-  // The old custom-theme editor drove the palette with hue, saturation and
-  // brightness sliders and a 1–2 contrast slider. New themes encode their
-  // three primary colours directly, so only old-shaped themes should have
-  // their 1–2 contrast values rescaled; 1 and 2 are real percentages now.
   const legacyContrast = legacy || o.hue !== undefined || o.sat !== undefined || o.bright !== undefined
   const pick = (value: unknown, key: keyof ThemeColors, fallbackValue: string) =>
     isHexColor(value) ? normalizeHex(value, fallbackValue) : colors && isHexColor(colors[key]) ? normalizeHex(colors[key], fallbackValue) : fallbackValue
@@ -295,15 +395,16 @@ export const normCustomTheme = (v: unknown, fallback: CustomTheme, colors?: Part
       if (key !== 'ac' && key !== 'tx' && key !== 'bg' && isHexColor(colors[key])) overrides[key] = normalizeHex(colors[key], background)
     }
   }
-  return { base, accent, text, background, contrast, overrides }
+  const baseFonts = { ...(themeFamilyOf(base) === 'custom' ? FAMILY_FONTS.twilight : FAMILY_FONTS[themeFamilyOf(base) as ThemeFamily]) }
+  return { base, accent, text, background, contrast, overrides, fonts: normThemeFonts(o.fonts, fallback.fonts ?? baseFonts) }
 }
 /** A named palette the user saved from the theme editor, so a look can be
- *  re-applied later without rebuilding its colours. */
+ *  re-applied later without rebuilding its colours or fonts. */
 export type SavedTheme = {
   id: string
   name: string
   /** Appearance mode it was saved in; applying it switches to that mode. */
-  mode: ThemeMode
+  mode: ResolvedMode
   theme: CustomTheme
 }
 /** Enough room for a working collection without letting storage drift. */
@@ -317,7 +418,7 @@ export const normSavedThemes = (v: unknown): SavedTheme[] => {
     const o = raw as Partial<SavedTheme>
     const name = typeof o.name === 'string' ? o.name.trim().slice(0, 40) : ''
     if (!name) continue
-    const mode: ThemeMode = o.mode === 'light' ? 'light' : 'dark'
+    const mode: ResolvedMode = o.mode === 'light' ? 'light' : 'dark'
     const id = typeof o.id === 'string' && o.id ? o.id : uid()
     if (out.some((t) => t.id === id)) continue
     const fallback = mode === 'light' ? DEFAULT_CUSTOM_LIGHT_THEME : DEFAULT_CUSTOM_DARK_THEME
@@ -325,6 +426,8 @@ export const normSavedThemes = (v: unknown): SavedTheme[] => {
   }
   return out.slice(-SAVED_THEME_LIMIT)
 }
+
+
 /* Inference-router presets come from the provider registry, so adding a
  * provider there makes it selectable here without touching the UI. */
 const ROUTER_PRE = Object.fromEntries(providerPresetEntries()) as Record<string, ['openai' | 'anthropic', string, string, 'author' | 'provider']>
@@ -3124,7 +3227,7 @@ export const useS = create<S>()(
         params: { ...DEFAULT_PARAMS }, effort: {},
         workspacePrefs: { defaultView: 'latest', autoOpen: true, autoFollow: true },
         advanced: { ...DEFAULT_ADVANCED },
-        arena: { ...DEFAULT_ARENA, contestants: [], history: [] }, sel: null, favs: [], pr: 'software-engineering', globalPrompt: { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] }, qualities: DEFAULT_QUALITIES.map((q) => ({ ...q, ...(q.effect ? { effect: { ...q.effect } } : {}) })), features: { ...DEFAULT_FEATURES }, featureOrder: FEATURES.map(([id]) => id), libraryShow: { ...DEFAULT_LIBRARY_SHOW }, themeMode: 'dark', themeDark: 'plum', themeLight: 'paper', customDarkColors: { ...DEFAULT_CUSTOM_COLORS }, customLightColors: { ...DEFAULT_CUSTOM_LIGHT_COLORS }, customDarkTheme: { ...DEFAULT_CUSTOM_DARK_THEME }, customLightTheme: { ...DEFAULT_CUSTOM_LIGHT_THEME }, savedThemes: [], setupDone: false, prefs: { ...DEFAULT_PREFS },
+        arena: { ...DEFAULT_ARENA, contestants: [], history: [] }, sel: null, favs: [], pr: 'software-engineering', globalPrompt: { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] }, qualities: DEFAULT_QUALITIES.map((q) => ({ ...q, ...(q.effect ? { effect: { ...q.effect } } : {}) })), features: { ...DEFAULT_FEATURES }, featureOrder: FEATURES.map(([id]) => id), libraryShow: { ...DEFAULT_LIBRARY_SHOW }, themeMode: 'system', themeDark: 'twilight', themeLight: 'twilight-light', customDarkColors: { ...DEFAULT_CUSTOM_COLORS }, customLightColors: { ...DEFAULT_CUSTOM_LIGHT_COLORS }, customDarkTheme: { ...DEFAULT_CUSTOM_DARK_THEME }, customLightTheme: { ...DEFAULT_CUSTOM_LIGHT_THEME }, savedThemes: [], setupDone: false, prefs: { ...DEFAULT_PREFS },
         stats: ZERO(), keys: Object.fromEntries(KEYS.map(([k, , d]) => [k, d])), gistToken: '',
         usage: initialLedger.rows, usageTitles: initialLedger.titles,
         projects: [], activeProject: '', price: { in: 0, out: 0 }, todos: [],
@@ -3776,7 +3879,7 @@ export const useS = create<S>()(
           const s = get()
           const label = name.trim().slice(0, 40)
           if (!label) return
-          const mode: ThemeMode = s.themeMode === 'light' ? 'light' : 'dark'
+          const mode: ResolvedMode = resolveThemeMode(s.themeMode, systemPrefersDark())
           const current = mode === 'light' ? s.customLightTheme : s.customDarkTheme
           const existing = s.savedThemes.find((t) => t.mode === mode && t.name.toLowerCase() === label.toLowerCase())
           const theme: CustomTheme = { ...current, overrides: { ...current.overrides } }
@@ -3934,11 +4037,11 @@ export const useS = create<S>()(
         if (v < 18) {
           const old = typeof p.theme === 'string' ? p.theme : undefined
           const oldCustom = p.customColors
-          if (typeof p.themeMode !== 'string') p.themeMode = 'dark'
+          if (typeof p.themeMode !== 'string') p.themeMode = 'system'
           const normDark = normThemeKeyOf(p.themeDark, true)
           const normLight = normThemeKeyOf(p.themeLight, false)
-          p.themeDark = (normDark ?? 'plum') as any
-          p.themeLight = (normLight ?? 'paper') as any
+          p.themeDark = (normDark ?? 'twilight') as any
+          p.themeLight = (normLight ?? 'twilight-light') as any
           const oldKey = normThemeKeyOf(old, (p.themeMode ?? 'dark') !== 'light')
           if (oldKey && oldKey !== 'custom') { p.themeMode = 'dark' as any; p.themeDark = oldKey as any }
           else if (oldKey === 'custom' || old === 'custom') p.themeDark = 'custom'
@@ -4135,10 +4238,11 @@ export const useS = create<S>()(
         // The project overview is session state: never restore it across a
         // reload (the persisted copy strips it, but synced payloads may carry it).
         p.activeProject = ''
+        p.themeMode = normThemeMode(p.themeMode)
         const dk = normThemeKeyOf(p.themeDark, true)
         const lk = normThemeKeyOf(p.themeLight, false)
-        if (dk) p.themeDark = dk as any
-        if (lk) p.themeLight = lk as any
+        p.themeDark = (dk ?? 'twilight') as any
+        p.themeLight = (lk ?? 'twilight-light') as any
         p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
         p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
         p.savedThemes = normSavedThemes(p.savedThemes)

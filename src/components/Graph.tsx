@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Download, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { useS } from '../store'
+import { useResolvedMode } from '../hooks'
 import { clamp } from '../clamp'
 import { cx, DialogPanel, Modal, type Ic } from './ui'
 import {
@@ -81,7 +82,7 @@ function themedSvg(clone: SVGSVGElement): string {
     if (name === '--bor') return root.getPropertyValue('--mu').trim() || fallback
     return root.getPropertyValue(name).trim() || fallback
   }
-  const resolve = (value: string) => value.replace(/var\((--[a-z0-9-]+)\)/gi, (_, name: string) => read(name, '#888888'))
+  const resolve = (value: string) => value.replace(/var\((--[a-z0-9-]+)\)/gi, (_, name: string) => read(name, 'currentColor'))
   for (const el of [clone, ...Array.from(clone.querySelectorAll('*'))]) {
     for (const attr of ['fill', 'stroke', 'stop-color', 'color', 'style']) {
       const value = el.getAttribute(attr)
@@ -94,7 +95,7 @@ function themedSvg(clone: SVGSVGElement): string {
   bg.setAttribute('y', '0')
   bg.setAttribute('width', '100%')
   bg.setAttribute('height', '100%')
-  bg.setAttribute('fill', read('--bg', '#ffffff'))
+  bg.setAttribute('fill', read('--bg', 'currentColor'))
   clone.insertBefore(bg, clone.firstChild)
   clone.setAttribute('xmlns', ns)
   clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
@@ -878,7 +879,8 @@ function GraphCard({ call, dark, compact }: { call: CallLike; dark: boolean; com
  *  so the plotted picture survives a reload without storing pixels. The reply
  *  lays the card out where the model used it; this only draws it. */
 export function GraphEmbedCard({ call }: { call: CallLike }) {
-  const dark = useS((s) => s.themeMode !== 'light')
+  const resolvedMode = useResolvedMode(useS((s) => s.themeMode))
+  const dark = resolvedMode === 'dark'
   return <GraphCard call={call} dark={dark} compact />
 }
 

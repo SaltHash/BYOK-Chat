@@ -474,7 +474,7 @@ export function Modal({ children, close, blur = true, opacity = 55, keyboard = t
   /* The scrim is the theme's own canvas pushed into shadow instead of a fixed
    * black: a light theme dims in its own grey rather than under a slab of ink,
    * and a custom theme keeps its hue. */
-  return <div ref={root} role="dialog" aria-modal="true" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label} tabIndex={-1} onKeyDown={onKeyDown} style={{ backgroundColor: `color-mix(in srgb, var(--scrim, #000) ${Math.max(0, Math.min(100, opacity))}%, transparent)`, backdropFilter: blur ? 'blur(var(--modal-blur, 12px))' : undefined }} className="fixed inset-0 z-50 grid place-items-center overflow-y-auto overscroll-contain p-4 outline-none" onMouseDown={(e) => e.target === e.currentTarget && close()}>{children}</div>
+  return <div ref={root} role="dialog" aria-modal="true" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label} tabIndex={-1} onKeyDown={onKeyDown} style={{ backgroundColor: `color-mix(in srgb, var(--scrim) ${Math.max(0, Math.min(100, opacity))}%, transparent)`, backdropFilter: blur ? 'blur(var(--modal-blur, 12px))' : undefined }} className="fixed inset-0 z-50 grid place-items-center overflow-y-auto overscroll-contain p-4 outline-none" onMouseDown={(e) => e.target === e.currentTarget && close()}>{children}</div>
 }
 
 /** Full-screen image viewer. Clicking the backdrop, the close button, or

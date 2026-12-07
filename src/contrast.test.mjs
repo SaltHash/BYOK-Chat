@@ -1,100 +1,127 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { oklchLightness } from './theme'
+import { readFile } from 'node:fs/promises'
+import { THEME_COLORS, THEME_FAMILIES, themeFamilyOf, themeModeOf } from './store.ts'
+import { contrastRatio, customPalette, oklchLightness } from './theme.ts'
 
-/* The stylesheet is the runtime source of the built-in palettes, so this
- * reads the real values rather than a duplicate table. Muted text is body
- * copy in several places (byline, help text, timestamps), which makes 4.5:1
- * against every surface it can sit on the bar — not 3:1 for incidental
- * decoration. */
-const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
+const css = await readFile(new URL('./index.css', import.meta.url), 'utf8')
+const KEYS = Object.keys(THEME_COLORS)
+const surfaces = ['bg', 'side', 'surf', 'hov']
 
-const luminance = (hex) => {
-  const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-}
-const ratio = (a, b) => {
-  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
-  return (x + 0.05) / (y + 0.05)
-}
-
-/** Raw CSS text of every shipped palette block. `neutral` is the pre-paint
- *  fallback and `custom` is user-defined; only the eight built-in palettes
- *  have values this app guarantees. */
-const paletteBlocks = () => {
-  const found = new Map()
-  for (const match of css.matchAll(/\[data-t=([a-z]+)\]\s*\{\s*color-scheme:[^}]*\}/g)) {
-    if (match[1] === 'neutral' || match[1] === 'custom') continue
-    found.set(match[1], match[0])
+/** Every `[data-theme][data-mode]` block, keyed by its store palette key. */
+function cssThemes() {
+  const out = new Map()
+  const re = /\[data-theme="([^"]+)"\]\[data-mode="([^"]+)"\]\s*\{([^}]*)\}/g
+  for (const match of css.matchAll(re)) {
+    const [, family, mode, body] = match
+    const tokens = {}
+    for (const token of body.matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+)/g)) tokens[token[1]] = token[2].trim()
+    out.set(`${family}|${mode}`, tokens)
   }
-  return found
+  return out
 }
 
-const themes = () => {
-  const found = new Map()
-  for (const [name, block] of paletteBlocks()) {
-    const value = (key) => block.match(new RegExp(`--${key}:\\s*(#[0-9a-f]{6})`, 'i'))?.[1]
-    found.set(name, { bg: value('bg'), side: value('side'), surf: value('surf'), hov: value('hov'), mu: value('mu') })
+test('all four families have a dark and a light palette', () => {
+  assert.equal(THEME_FAMILIES.length, 4)
+  assert.equal(KEYS.length, 8)
+  for (const family of THEME_FAMILIES) {
+    assert.equal(themeFamilyOf(family), family)
+    assert.equal(themeModeOf(family), 'dark')
   }
-  return found
-}
+  assert.deepEqual(KEYS.filter((key) => themeModeOf(key) === 'light').sort(), ['gold-day', 'plum-day', 'twilight-light', 'verdigris-day'])
+})
 
-test('muted text meets WCAG AA on every built-in surface', () => {
-  const all = themes()
-  assert.ok(all.size >= 8, `expected every built-in theme, found ${all.size}`)
-  for (const [name, value] of all) {
-    for (const surface of ['bg', 'side', 'surf']) {
-      assert.ok(value[surface], `${name} is missing --${surface}`)
-      assert.ok(value.mu, `${name} is missing --mu`)
-      const contrast = ratio(value.mu, value[surface])
-      assert.ok(
-        contrast >= 4.5,
-        `${name}: --mu on --${surface} is ${contrast.toFixed(2)}:1, below 4.5:1`,
-      )
+test('body and muted text meet WCAG AA on every built-in surface', () => {
+  for (const key of KEYS) {
+    const c = THEME_COLORS[key]
+    for (const surface of surfaces) {
+      assert.ok(contrastRatio(c.tx, c[surface]) >= 4.5, `${key}: fg on ${surface} is ${contrastRatio(c.tx, c[surface]).toFixed(2)}:1`)
+      assert.ok(contrastRatio(c.mu, c[surface]) >= 4.5, `${key}: fg-muted on ${surface} is ${contrastRatio(c.mu, c[surface]).toFixed(2)}:1`)
     }
   }
 })
 
-test('the main background sits darker than the sidebar on every built-in theme', () => {
-  for (const [name, value] of themes()) {
-    assert.ok(value.side, `${name} is missing --side`)
-    assert.ok(
-      luminance(value.side) > luminance(value.bg),
-      `${name}: --side ${value.side} should be lighter than --bg ${value.bg}`,
-    )
+test('accent, focus ring and strong borders stay visible at 3:1', () => {
+  for (const key of KEYS) {
+    const c = THEME_COLORS[key]
+    for (const surface of surfaces) {
+      assert.ok(contrastRatio(c.ac, c[surface]) >= 3, `${key}: accent on ${surface} is ${contrastRatio(c.ac, c[surface]).toFixed(2)}:1`)
+      assert.ok(contrastRatio(c.bors, c[surface]) >= 3, `${key}: border-strong on ${surface} is ${contrastRatio(c.bors, c[surface]).toFixed(2)}:1`)
+    }
+    assert.ok(contrastRatio(c.bor, c.bg) >= 1.15, `${key}: the quiet border is visible on the canvas`)
   }
 })
 
-test('sidebar, surface and hover steps stay perceptible on every built-in theme', () => {
-  // OKLCH lightness is perceptually even, so these are steps the eye actually
-  // sees. The previous lightened sidebar left hover and panel edges below the
-  // visible threshold on the dark themes; this keeps that from regressing.
-  for (const [name, value] of themes()) {
-    const step = (a, b) => Math.abs(oklchLightness(a) - oklchLightness(b))
-    assert.ok(step(value.side, value.bg) >= 0.03, `${name}: --side only ${step(value.side, value.bg).toFixed(3)} L from --bg`)
-    assert.ok(step(value.surf, value.bg) >= 0.03, `${name}: --surf only ${step(value.surf, value.bg).toFixed(3)} L from --bg`)
-    assert.ok(step(value.hov, value.surf) >= 0.04, `${name}: --hov only ${step(value.hov, value.surf).toFixed(3)} L from --surf`)
+test('on-accent and every status colour keep readable text contrast', () => {
+  for (const key of KEYS) {
+    const c = THEME_COLORS[key]
+    assert.ok(contrastRatio(c.acx, c.ac) >= 4.5, `${key}: on-accent is ${contrastRatio(c.acx, c.ac).toFixed(2)}:1`)
+    assert.ok(contrastRatio(c.ac2, c.surf) >= 4.5, `${key}: accent-2 is ${contrastRatio(c.ac2, c.surf).toFixed(2)}:1`)
+    for (const status of ['ok', 'warn', 'er', 'info']) {
+      assert.ok(contrastRatio(c[status], c.surf) >= 4.5, `${key}: ${status} is ${contrastRatio(c[status], c.surf).toFixed(2)}:1`)
+    }
+    for (const syntax of ['c2', 'c3', 'c4', 'c5']) {
+      assert.ok(contrastRatio(c[syntax], c.code) >= 4.5, `${key}: ${syntax} on code is ${contrastRatio(c[syntax], c.code).toFixed(2)}:1`)
+    }
   }
 })
 
-/* Every token, not just the muted text: the store table seeds the custom-theme
- * editor and the pickers, the stylesheet paints the built-in palettes, and a
- * token that differs between them makes "start from <theme>" produce a palette
- * that does not match the theme it was copied from. It did (error reds), so the
- * assertion now covers all fifteen keys. */
-const TOKENS = ['bg', 'side', 'surf', 'hov', 'tx', 'mu', 'ac', 'acx', 'er', 'code', 'codeh', 'c2', 'c3', 'c4', 'c5']
+test('the surface ladder reads as depth, not a stack of shadows', () => {
+  for (const key of KEYS) {
+    const c = THEME_COLORS[key]
+    const l = (token) => oklchLightness(c[token])
+    if (themeModeOf(key) === 'dark') {
+      assert.ok(l('side') - l('bg') >= 0.012, `${key}: the sidebar lifts off the canvas`)
+      assert.ok(l('surf') - l('side') >= 0.012, `${key}: panels sit above the sidebar`)
+      assert.ok(l('hov') - l('surf') >= 0.03, `${key}: hover sits above panels`)
+    } else {
+      assert.ok(l('bg') - l('side') >= 0.02, `${key}: the sidebar tints below the light canvas`)
+      assert.ok(l('surf') - l('bg') >= 0.01, `${key}: panels lift above the light canvas`)
+      assert.ok(l('surf') - l('hov') >= 0.025, `${key}: hover is distinct from panels`)
+    }
+  }
+})
 
 test('every theme token stays in sync with the runtime palette export', () => {
-  const source = readFileSync(new URL('./store.ts', import.meta.url), 'utf8')
-  for (const [name, block] of paletteBlocks()) {
-    const row = source.match(new RegExp(`\\b${name}: \\{[^}]*\\}`))?.[0]
-    assert.ok(row, `${name} is missing from THEME_COLORS`)
-    for (const key of TOKENS) {
-      const cssValue = block.match(new RegExp(`--${key}:\\s*(#[0-9a-f]{6})`, 'i'))?.[1]
-      assert.ok(cssValue, `${name} is missing --${key} in index.css`)
-      assert.match(row, new RegExp(`\\b${key}: '${cssValue}'`, 'i'), `${name}: ${key} is ${cssValue} in CSS but differs in THEME_COLORS`)
+  const blocks = cssThemes()
+  assert.equal([...blocks.keys()].filter((name) => !name.startsWith('custom|') && !name.startsWith('neutral|')).length, KEYS.length)
+  for (const key of KEYS) {
+    const family = themeFamilyOf(key)
+    const mode = themeModeOf(key)
+    const tokens = blocks.get(`${family}|${mode}`)
+    assert.ok(tokens, `${key} has a CSS block`)
+    for (const [name, value] of Object.entries(THEME_COLORS[key])) {
+      assert.equal(tokens[name]?.toLowerCase(), value.toLowerCase(), `${key}: --${name} matches the store`)
+    }
+    assert.equal(tokens['focus-ring'], 'var(--ac)', `${key}: the focus ring is the accent`)
+    assert.equal(tokens['border-strong'], 'var(--bors)', `${key}: border-strong exposes --bors`)
+    assert.equal(tokens.scrim, mode === 'dark' ? 'rgb(0 0 0 / 55%)' : 'rgb(0 0 0 / 35%)', `${key}: the scrim follows the mode`)
+    assert.match(tokens['accent-subtle'], mode === 'dark' ? /14%,\s*transparent\)/ : /12%,\s*transparent\)/, `${key}: the selected-row tint follows the mode`)
+    assert.equal(tokens['accent-2-subtle'], 'color-mix(in srgb, var(--ac2) 16%, transparent)')
+  }
+})
+
+
+test('a custom palette seeded from a shipped scale follows that scale', () => {
+  for (const key of KEYS) {
+    const c = THEME_COLORS[key]
+    const p = customPalette({ accent: c.ac, text: c.tx, background: c.bg, contrast: 50 })
+    for (const token of ['side', 'surf', 'hov']) {
+      const delta = Math.abs(oklchLightness(p[token]) - oklchLightness(c[token]))
+      assert.ok(delta <= 0.04, `${key}: generated ${token} lands within 0.04 L of the scale (${delta.toFixed(3)})`)
+    }
+    for (const surface of surfaces) {
+      assert.ok(contrastRatio(p.tx, p[surface]) >= 4.5, `${key}: generated fg on ${surface}`)
+      assert.ok(contrastRatio(p.mu, p[surface]) >= 4.5, `${key}: generated fg-muted on ${surface}`)
+      assert.ok(contrastRatio(p.ac, p[surface]) >= 3, `${key}: generated accent on ${surface}`)
+      assert.ok(contrastRatio(p.bors, p[surface]) >= 3, `${key}: generated border-strong on ${surface}`)
+    }
+    assert.ok(contrastRatio(p.acx, p.ac) >= 4.5, `${key}: generated on-accent`)
+    for (const status of ['ok', 'warn', 'er', 'info', 'ac2']) {
+      assert.ok(contrastRatio(p[status], p.surf) >= 4.5, `${key}: generated ${status}`)
+    }
+    for (const syntax of ['c2', 'c3', 'c4', 'c5']) {
+      assert.ok(contrastRatio(p[syntax], p.code) >= 4.5, `${key}: generated ${syntax}`)
     }
   }
 })

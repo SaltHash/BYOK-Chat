@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { THEME_COLORS, THEME_COLOR_KEYS, themeKeyOf, themeCustomOf } from './store'
+import { THEME_COLORS, THEME_COLOR_KEYS, themeKeyOf, themeCustomOf, themeFamilyOf, themeModeOf, resolveThemeMode, systemPrefersDark, type ThemeMode, type ResolvedMode } from './store'
 import { clampSidebarWidth, clampWidgetWidth, roundFrac } from './layout'
 import { normDensity, normStylePreset, spacingVars, type SpacingOverrides } from './style'
 import { createFrameThrottle } from './throttle'
@@ -44,42 +44,62 @@ export function useShiftHeld(): boolean {
   return held
 }
 
-/** Applies `data-t`, custom colors, luminance color-scheme and modal blur. */
+/** The mode a System setting resolves to right now. Re-renders when the OS
+ *  flips light/dark, so a system user sees the app follow without a reload. */
+export function useResolvedMode(themeMode: ThemeMode): ResolvedMode {
+  const [prefersDark, setPrefersDark] = useState(() => systemPrefersDark())
+  useEffect(() => {
+    if (!canUseDOM() || themeMode !== 'system') return
+    const query = window.matchMedia('(prefers-color-scheme: dark)')
+    const update = () => setPrefersDark(query.matches)
+    update()
+    query.addEventListener?.('change', update)
+    return () => query.removeEventListener?.('change', update)
+  }, [themeMode])
+  return resolveThemeMode(themeMode, prefersDark)
+}
+
+/** Applies the family/mode attributes, custom colors, the OS color-scheme,
+ *  scrollbar paint and the mobile browser chrome. Components never read the
+ *  active theme: they only consume CSS variables. */
 export function useThemeCss(opts: {
-  themeMode: Parameters<typeof themeKeyOf>[0]['themeMode']
+  themeMode: ThemeMode
   themeDark: Parameters<typeof themeKeyOf>[0]['themeDark']
   themeLight: Parameters<typeof themeKeyOf>[0]['themeLight']
   customDarkColors: Parameters<typeof themeCustomOf>[0]['customDarkColors']
   customLightColors: Parameters<typeof themeCustomOf>[0]['customLightColors']
+  resolvedMode: ResolvedMode
   modalBlur: number
 }) {
-  const theme = themeKeyOf(opts)
-  const customColors = themeCustomOf(opts)
+  const theme = themeKeyOf(opts, opts.resolvedMode)
+  const customColors = themeCustomOf(opts, opts.resolvedMode)
   useEffect(() => {
     if (!canUseDOM()) return
     const root = document.documentElement
+    const family = themeFamilyOf(theme)
+    const mode = theme === 'custom' ? opts.resolvedMode : themeModeOf(theme)
+    root.dataset.theme = family
+    root.dataset.mode = mode
+    // Legacy attribute kept for anything that still reads it, and for the
+    // command palette's theme list.
     root.dataset.t = theme
+    root.style.colorScheme = mode
     root.style.setProperty('--modal-blur', `${opts.modalBlur ?? 12}px`)
-    const colors = customColors
-    for (const key of THEME_COLOR_KEYS) {
-      if (colors) root.style.setProperty(`--${key}`, colors[key])
-      else root.style.removeProperty(`--${key}`)
+    if (customColors) {
+      for (const key of THEME_COLOR_KEYS) root.style.setProperty(`--${key}`, customColors[key])
+      if (customColors.bor) root.style.setProperty('--bor', customColors.bor)
+      if (customColors.bors) root.style.setProperty('--bors', customColors.bors)
+    } else {
+      for (const key of THEME_COLOR_KEYS) root.style.removeProperty(`--${key}`)
+      root.style.removeProperty('--bor')
+      root.style.removeProperty('--bors')
     }
-    if (colors?.bor) root.style.setProperty('--bor', colors.bor)
-    else root.style.removeProperty('--bor')
-    if (colors) {
-      const hex = colors.bg.slice(1)
-      const luminance = hex.length === 6 ? (parseInt(hex.slice(0, 2), 16) * 0.299 + parseInt(hex.slice(2, 4), 16) * 0.587 + parseInt(hex.slice(4, 6), 16) * 0.114) : 40
-      root.style.colorScheme = luminance > 145 ? 'light' : 'dark'
-    } else root.style.removeProperty('color-scheme')
-    // Keep the page canvas and mobile browser chrome in step after a live theme
-    // change; the pre-paint script sets the same values before React mounts.
-    const background = colors?.bg ?? THEME_COLORS[theme]?.bg
+    const background = customColors?.bg ?? THEME_COLORS[theme]?.bg
     if (background) {
       root.style.backgroundColor = background
       document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background)
     }
-  }, [theme, customColors, opts.modalBlur])
+  }, [theme, customColors, opts.modalBlur, opts.resolvedMode])
 }
 
 /** Applies the style preset (`data-style`), the density (`data-density`) and

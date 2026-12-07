@@ -254,8 +254,53 @@ export function luminance(hex: string): number {
 }
 
 /** The complete palette generated for a custom theme. */
-export const CUSTOM_PALETTE_KEYS = ['bg', 'side', 'surf', 'hov', 'tx', 'mu', 'ac', 'acx', 'er', 'code', 'codeh', 'c2', 'c3', 'c4', 'c5'] as const
+export const CUSTOM_PALETTE_KEYS = ['bg', 'side', 'surf', 'hov', 'tx', 'mu', 'ac', 'ach', 'acp', 'acx', 'ac2', 'ok', 'warn', 'er', 'info', 'code', 'codeh', 'c2', 'c3', 'c4', 'c5'] as const
 export type CustomPaletteKey = typeof CUSTOM_PALETTE_KEYS[number]
+
+/** The three type roles every theme owns. Families fix them; a custom theme
+ *  carries its own set so a saved look restores its type with its colours. */
+export type ThemeFonts = { display: string; body: string; mono: string }
+export const FONT_FALLBACKS = {
+  sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  serif: 'ui-serif, Georgia, Cambria, "Times New Roman", serif',
+  mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+} as const
+/** Families and their fonts. Fonts belong to the family, never the mode: the
+ *  same files paint Twilight and Twilight Light. */
+export const FAMILY_FONTS: Record<'twilight' | 'gold' | 'verdigris' | 'plum', ThemeFonts> = {
+  twilight: { display: 'Gabarito', body: 'Onest', mono: 'DM Mono' },
+  gold: { display: 'Fraunces', body: 'Instrument Sans', mono: 'Martian Mono' },
+  verdigris: { display: 'Bricolage Grotesque', body: 'Hanken Grotesk', mono: 'Spline Sans Mono' },
+  plum: { display: 'Young Serif', body: 'Figtree', mono: 'IBM Plex Mono' },
+}
+export const SERIF_FONTS = ['Fraunces', 'Young Serif']
+export const FONT_CHOICES = {
+  display: ['Gabarito', 'Fraunces', 'Bricolage Grotesque', 'Young Serif'],
+  body: ['Onest', 'Instrument Sans', 'Hanken Grotesk', 'Figtree'],
+  mono: ['DM Mono', 'Martian Mono', 'Spline Sans Mono', 'IBM Plex Mono'],
+} as const
+/** A ready-to-use CSS font stack for a family name. */
+export function fontStack(name: string | undefined, role: keyof ThemeFonts): string {
+  const family = String(name ?? '').replace(/["']/g, '')
+  const fallback = role === 'mono' ? FONT_FALLBACKS.mono : role === 'display' && SERIF_FONTS.includes(family) ? FONT_FALLBACKS.serif : FONT_FALLBACKS.sans
+  return family ? `"${family}", ${fallback}` : fallback
+}
+
+/** The darkest ink that still clears `target` on a fill. `inkOn` picks the
+ *  better of black and white; this keeps stepping when an unusual custom
+ *  accent leaves neither at 4.5:1. */
+export function readableInk(hex: string, target = 4.5): string {
+  const first = inkOn(hex)
+  const second = first === '#ffffff' ? '#101010' : '#ffffff'
+  const best = contrastRatio(first, hex) >= contrastRatio(second, hex) ? first : second
+  if (contrastRatio(best, hex) >= target) return best
+  return ensureContrast(best, hex, target, relativeLuminance(hex) > 0.18 ? -1 : 1)
+}
+
+/** Move a semantic colour along lightness until it reads on its surface. */
+const readableOn = (hex: string, against: string, target = 4.5): string =>
+  ensureContrast(hex, against, target, relativeLuminance(against) > 0.4 ? -1 : 1)
+
 
 export type CustomPaletteOptions = {
   accent: string
@@ -283,7 +328,7 @@ export type CustomPaletteOptions = {
  *  amounts scale with diminishing returns toward a per-surface ceiling rather
  *  than overshooting it, which keeps the hierarchy intact at every position
  *  and stops surfaces from saturating at white or black. */
-export function customPalette(opts: CustomPaletteOptions): Record<CustomPaletteKey, string> & { bor: string } {
+export function customPalette(opts: CustomPaletteOptions): Record<CustomPaletteKey, string> & { bor: string; bors: string } {
   const accent = normalizeHex(opts.accent, '#d68cf0')
   const text = normalizeHex(opts.text, '#f4ecf8')
   const background = normalizeHex(opts.background, '#181220')
@@ -333,9 +378,13 @@ export function customPalette(opts: CustomPaletteOptions): Record<CustomPaletteK
   // the smallest: the sidebar should read as the same room as the conversation,
   // not a separate darker slab, and cards, hover and soft buttons need room to
   // stand apart from each other. Both ramps scale together with the slider.
-  const side = light ? tint(background, 0.025, 0.055) : lift(background, 0.04, 0.09)
-  const surf = light ? tint(background, 0.055, 0.12) : lift(background, 0.09, 0.2)
-  const hov = light ? tint(surf, 0.035, 0.06) : lift(background, 0.145, 0.3)
+  // Light palettes mirror the shipped scales: a tinted sidebar just below the
+  // canvas, panels that lift toward white, and a raised state a step back down
+  // from the panel. Dark palettes climb instead, because there is no room below
+  // near-black. At 0% every surface collapses onto the canvas.
+  const side = light ? tint(background, 0.025, 0.055) : lift(background, 0.02, 0.05)
+  const surf = light ? lift(background, 0.02, 0.03) : lift(background, 0.05, 0.11)
+  const hov = light ? tint(surf, 0.028, 0.055) : lift(background, 0.09, 0.18)
   /* Lifting a surface toward white, or deepening it toward the text, bleeds
    * chroma out of it: as the contrast slider rose the sidebar, panels, hover
    * and code blocks drifted toward grey. Give a share of that chroma back in
@@ -356,47 +405,64 @@ export function customPalette(opts: CustomPaletteOptions): Record<CustomPaletteK
     }
     return color
   }
-  // Code blocks sink below the canvas (dark themes) or shade away from it
-  // (light themes); the header is the midpoint between the block and the
-  // canvas, so it stays a readable band even when panels sit near white.
-  const code = light
-    ? mixOklch(background, text, spread(0.035, 0.12))
-    : mixOklch(background, '#000000', spread(0.26, 0.5))
-  const codeh = mixOklch(code, background, 0.55)
   // Muted text keeps a deliberate perceptual distance from the canvas and then
   // closes on the text colour as contrast rises, so raising the slider helps
   // secondary copy instead of pushing it back into the background.
-  const mu = mixOklch(background, text, clamp((light ? 0.63 : 0.66) + 0.09 * Math.max(0, reach - 1), 0, 0.85))
-  const er = hslToHex({ h: 2, s: light ? 0.62 : 0.68, l: light ? 0.40 : 0.64 })
+  const surfaceSteps = { side: tinted(side), surf: tinted(surf), hov: tinted(hov) }
+  // Muted copy is body text in its own right, so it clears 4.5:1 against the
+  // busiest surface it can sit on (a hovered row), not just the canvas.
+  const mu = ensureContrast(
+    mixOklch(background, text, clamp((light ? 0.63 : 0.66) + 0.09 * Math.max(0, reach - 1), 0, 0.85)),
+    surfaceSteps.hov,
+    4.5,
+    relativeLuminance(surfaceSteps.hov) > 0.4 ? -1 : 1,
+  )
+  const er = readableOn(hslToHex({ h: 2, s: light ? 0.62 : 0.68, l: light ? 0.40 : 0.64 }), surfaceSteps.surf)
   const accentHueValue = hexToHsl(accent).h
-  // Syntax keeps recognisable semantic families (strings green, numbers warm,
-  // titles blue, types violet) while leaning slightly toward the accent hue.
-  // The ramp is clamped at the default, which is smooth because the curve has
-  // zero slope there; syntax only strengthens above 50%.
-  const syntaxSpread = Math.max(0, reach - 1)
-  const semanticHues = [146, 32, 212, 282]
-  const syntax = semanticHues.map((hue) => hslToHex({
-    h: hue * 0.82 + accentHueValue * 0.18,
-    s: light ? 0.52 + syntaxSpread * 0.22 : 0.55 + syntaxSpread * 0.25,
-    l: light ? 0.40 - syntaxSpread * 0.10 : 0.66 + syntaxSpread * 0.10,
-  }))
-
+  /* The scale tokens keep the shape of the shipped palettes: a hover and a
+   * pressed step in the accent's own hue, one complementary second accent,
+   * and four recognisable status hues tuned until each reads on the panel. */
+  const accentOklch = hexToOklch(accent)
+  const accentStep = (delta: number) => {
+    const next = oklchToHex({ ...accentOklch, l: clamp(accentOklch.l + delta, 0.02, 0.98) })
+    return readableOn(next, surfaceSteps.hov, 3)
+  }
+  const ac2Hue = (accentHueValue + 148) % 360
+  const accent2 = readableOn(
+    hslToHex({ h: ac2Hue, s: light ? 0.62 : 0.72, l: light ? 0.42 : 0.72 }),
+    surfaceSteps.surf,
+  )
+  const status = (hue: number, darkL: number, lightL: number) => readableOn(
+    hslToHex({ h: hue, s: light ? 0.62 : 0.66, l: light ? lightL : darkL }),
+    surfaceSteps.surf,
+  )
+  const ok = status(150, 0.58, 0.38)
+  const warn = status(42, 0.66, 0.40)
+  const info = status(218, 0.70, 0.42)
   const out: Record<CustomPaletteKey, string> = {
     bg: background,
-    side: tinted(side),
-    surf: tinted(surf),
-    hov: tinted(hov),
+    side: surfaceSteps.side,
+    surf: surfaceSteps.surf,
+    hov: surfaceSteps.hov,
     tx: text,
     mu,
     ac: accent,
-    acx: inkOn(accent),
+    ach: accentStep(light ? 0.09 : 0.075),
+    acp: accentStep(light ? -0.12 : -0.1),
+    // Like the shipped scales: dark accents put the canvas colour on the accent,
+    // light accents use white. readableInk only steps in if that pair fails AA.
+    acx: readableOn(light ? '#ffffff' : background, accent, 4.5),
+    ac2: accent2,
+    ok,
+    warn,
     er,
-    code: tinted(code),
-    codeh: tinted(codeh),
-    c2: syntax[0],
-    c3: syntax[1],
-    c4: syntax[2],
-    c5: syntax[3],
+    info,
+    code: surfaceSteps.surf,
+    codeh: surfaceSteps.hov,
+    c2: ok,
+    c3: accent2,
+    c4: info,
+    c5: readableOn(mixOklch(info, accent, 0.35), surfaceSteps.surf),
   }
 
   for (const [key, value] of Object.entries(opts.overrides ?? {})) {
@@ -407,7 +473,18 @@ export function customPalette(opts: CustomPaletteOptions): Record<CustomPaletteK
   // fades into the canvas at low contrast instead of popping out only at the
   // end of the slider.
   const bor = mixOklch(out.surf, out.hov, 0.35)
-  return { ...out, bor }
+  // A quiet divider is deliberate, but the edge of an interactive control has
+  // to be identifiable without relying on colour alone: this stronger step
+  // clears 3:1 against the surface it frames. Both keep the palette's hue.
+  const hardestLight = [out.bg, surfaceSteps.side, surfaceSteps.hov]
+    .reduce((darkest, colour) => relativeLuminance(colour) < relativeLuminance(darkest) ? colour : darkest)
+  const bors = ensureContrast(
+    mixOklch(out.surf, out.tx, 0.32),
+    light ? hardestLight : surfaceSteps.hov,
+    3,
+    light ? -1 : 1,
+  )
+  return { ...out, bor, bors }
 }
 
 /** Build a complete palette from one picked accent colour and a base theme.
