@@ -994,7 +994,7 @@ type S = {
   pinMsg: (id: string) => void
   /** Toggle a reply bookmark; bookmarks are stored on the chat so they persist, sync and die with it. */
   bookmarkMsg: (id: string) => void
-  send: (v: string, att: Att[], intent?: 'search' | 'research', opts?: { bare?: boolean }) => Promise<boolean>
+  send: (v: string, att: Att[], intent?: 'search' | 'research', opts?: { bare?: boolean; chatId?: string }) => Promise<boolean>
   stop: () => void
   /** Abort every chat currently streaming a reply. */
   stopAll: () => void
@@ -1381,7 +1381,10 @@ export const useS = create<S>()(
         if (!q.length) return
         const [next, ...rest] = q
         set((s) => ({ queued: { ...(s.queued ?? {}), [chatId]: rest } }))
-        setTimeout(() => { void get().send(next.v, next.att, next.intent, next.bare ? { bare: true } : undefined) }, 0)
+        /* The dispatch must name its chat: `send` otherwise targets whichever
+         * chat is active when the timer fires, so a message queued in a
+         * background chat would land in the chat the reader has since opened. */
+        setTimeout(() => { void get().send(next.v, next.att, next.intent, { ...(next.bare ? { bare: true } : {}), chatId }) }, 0)
       }
       /* Only the run that still owns the chat may end it: a stopped run that is
          still unwinding must not clear the busy state of the run that replaced
@@ -1677,8 +1680,8 @@ export const useS = create<S>()(
       /** The assistant message currently showing a deep-research plan (status
        * 'plan') in this chat, if any. Used to route a user reply as plan
        * feedback instead of a normal chat message. */
-      const activePlanMsg = (): { c: Chat; m: Msg; i: number } | null => {
-        const c = get().chats.find((x) => x.id === get().chat)
+      const activePlanMsg = (forChatId?: string): { c: Chat; m: Msg; i: number } | null => {
+        const c = get().chats.find((x) => x.id === (forChatId ?? get().chat))
         if (!c) return null
         const i = c.msgs.findIndex((m) => m.r === 'assistant' && m.research && m.research.status === 'plan')
         if (i < 0) return null
@@ -2559,9 +2562,9 @@ export const useS = create<S>()(
         endRun(chatId, r)
       }
 
-      async function answer(um: Msg, prev?: Snap[], resume?: { chatId: string; mid: string; text: string; rounds: { text: string; calls: ToolResult[] }[]; log?: Try[]; attempt: number; note?: string }) {
+      async function answer(um: Msg, prev?: Snap[], resume?: { chatId: string; mid: string; text: string; rounds: { text: string; calls: ToolResult[] }[]; log?: Try[]; attempt: number; note?: string }, chatId?: string) {
         syncMcpTools()
-        const s = get(), id = resume?.chatId ?? s.chat, p = plan(s, um)
+        const s = get(), id = resume?.chatId ?? chatId ?? s.chat, p = plan(s, um)
         if (p.err) { set({ notice: p.err }); return }
         // Bare bones: the request is the user's message and nothing else.
         const bare = p.bare === true
@@ -2921,10 +2924,14 @@ export const useS = create<S>()(
                   const citeId = citeIds.idFor(page.url || url)
                   return formatPage(summary ? { ...page, text: summary } : page, { citeId, ...(summary ? { summarized: true } : {}), inlineCites: prefs.citeStyle !== 'off' })
                 },
-                memory: ({ action, id, text, category, query }: { action: 'list' | 'search' | 'add' | 'update' | 'delete'; id?: string; text?: string; category?: string; query?: string }) => {
+                memory: ({ action, id: memoryId, text, category, query }: { action: 'list' | 'search' | 'add' | 'update' | 'delete'; id?: string; text?: string; category?: string; query?: string }) => {
                 const state = get(), prefs = state.memoryPrefs
                 if (!prefs.enabled) throw Error('Memory is disabled')
-                const currentChat = state.chats.find((c) => c.id === state.chat)
+                // The reply's own chat, not whichever chat is active: a reply
+                // streaming in a background chat must obey that chat's
+                // temporary flag (the memory id arrives as `memoryId` so it
+                // does not shadow the chat id).
+                const currentChat = state.chats.find((c) => c.id === id)
                 if (!memoryEnabledFor(prefs, true, currentChat?.temporary === true)) throw Error('Memory is off for temporary chats. Turn it on in Settings → Memory.')
                 const q = typeof query === 'string' ? query.trim() : ''
                 if (action === 'list' || action === 'search') {
@@ -2946,18 +2953,18 @@ export const useS = create<S>()(
                     ? `Merged into existing memory ${outcome.id} (near-duplicate): ${outcome.memories.find((m) => m.id === outcome.id)?.text}`
                     : `Stored memory ${outcome.id}: ${entry.text}`
                 }
-                if (!id) throw Error(`Provide the exact memory id to ${action}`)
-                const current = state.memories.find((m) => m.id === id)
-                if (!current) throw Error(`No memory found with id ${id}`)
+                if (!memoryId) throw Error(`Provide the exact memory id to ${action}`)
+                const current = state.memories.find((m) => m.id === memoryId)
+                if (!current) throw Error(`No memory found with id ${memoryId}`)
                 if (action === 'delete') {
-                  set((s) => ({ memories: s.memories.filter((m) => m.id !== id) }))
-                  return `Deleted memory ${id}: ${current.text}`
+                  set((s) => ({ memories: s.memories.filter((m) => m.id !== memoryId) }))
+                  return `Deleted memory ${memoryId}: ${current.text}`
                 }
                 if (action === 'update') {
                   if (typeof text !== 'string' || !text.trim()) throw Error('Provide the revised memory summary')
                   const updated = { ...current, text: text.trim().slice(0, 500), category: category == null ? current.category : String(category).trim().slice(0, 60) || 'General', updatedAt: Date.now() }
-                  set((s) => ({ memories: s.memories.map((m) => m.id === id ? updated : m) }))
-                  return `Updated memory ${id}: ${updated.text} [${updated.category}]`
+                  set((s) => ({ memories: s.memories.map((m) => m.id === memoryId ? updated : m) }))
+                  return `Updated memory ${memoryId}: ${updated.text} [${updated.category}]`
                 }
                 throw Error('Choose list, search, add, update, or delete')
               },
@@ -3407,12 +3414,17 @@ export const useS = create<S>()(
             return { ...chat, msgs: chat.msgs.slice(0, at), ...(anchor >= at ? { compact: undefined } : {}) }
           }
           // Busy is per chat: another chat streaming never blocks this one.
-          if (sendPause.has(s.chat)) return false
-          if (chatBusy(s, s.chat)) {
+          /* The chat this message belongs to. Defaults to the active chat;
+           * a queued dispatch names its own chat so a reply finishing in the
+           * background never delivers the message to whichever chat is open. */
+          const targetChatId = opts?.chatId ?? s.chat
+          if (targetChatId && !s.chats.some((c) => c.id === targetChatId)) return false
+          if (sendPause.has(targetChatId)) return false
+          if (chatBusy(s, targetChatId)) {
             if ((s.prefs.sendWhileBusy ?? 'queue') !== 'queue') return false
             if (!v.trim() && !att.length) return false
             set((st) => ({
-              queued: { ...(st.queued ?? {}), [s.chat]: [...(st.queued?.[s.chat] ?? []), { v, att, intent, ...(bare ? { bare: true } : {}) }] },
+              queued: { ...(st.queued ?? {}), [targetChatId]: [...(st.queued?.[targetChatId] ?? []), { v, att, intent, ...(bare ? { bare: true } : {}) }] },
               notice: { t: 'Queued — this message will send when the current reply finishes.' },
             }))
             return true
@@ -3423,7 +3435,7 @@ export const useS = create<S>()(
           // it. Names are numbered across the whole conversation, not just this
           // message: a second message that reused `file-1.pdf` made the model
           // unable to tell which upload a later reference meant.
-          const existingChat = s.chats.find((c) => c.id === s.chat)
+          const existingChat = s.chats.find((c) => c.id === targetChatId)
           const existingProj = existingChat?.project ? s.projects.find((p) => p.id === existingChat.project) : undefined
           const takenNames = new Set<string>([
             ...(existingChat?.msgs ?? []).flatMap((m) => (m.att ?? []).flatMap((a) => [promptNameOf(a), a.name])),
@@ -3449,7 +3461,7 @@ export const useS = create<S>()(
             const mid = uid()
             const rq: ResearchState = { id: uid(), query: researchQuery, tier: null, status: 'tier-pick', steps: [], startedAt: Date.now(), ...(namedAtt.length ? { files: namedAtt.map((a) => a.name) } : {}) }
             set((st) => {
-              const old = st.chats.find((c) => c.id === st.chat)
+              const old = st.chats.find((c) => c.id === targetChatId)
               // Materializes the pending new chat (or falls back to a plain
               // one when no side effect of `newChat` ever ran).
               const pending = !old && st.newChatPending
@@ -3462,7 +3474,7 @@ export const useS = create<S>()(
               // next time a new-chat screen (or a project home) is opened.
               const drafts = { ...st.drafts }
               if (!old) delete drafts['']
-              return { chat: base.id, newChatPending: old ? st.newChatPending : null, chats: old ? st.chats.map((c) => (c.id === base.id ? next : c)) : [next, ...st.chats], drafts, notice: null, revert: st.revert && st.revert.chat === base.id ? null : st.revert }
+              return { ...(targetChatId ? {} : { chat: base.id }), newChatPending: old ? st.newChatPending : null, chats: old ? st.chats.map((c) => (c.id === base.id ? next : c)) : [next, ...st.chats], drafts, notice: null, revert: st.revert && st.revert.chat === base.id ? null : st.revert }
             })
             return true
           }
@@ -3470,7 +3482,7 @@ export const useS = create<S>()(
           // as feedback to revise the plan, not as a new chat message. The
           // model re-drafts the plan (and may decide to start it via startNow).
           {
-            const pm = activePlanMsg()
+            const pm = activePlanMsg(targetChatId || undefined)
             if (pm && !att.length) {
               const um: Msg = { id: uid(), r: 'user', t: raw, at: Date.now(), att: namedAtt, full: raw }
               um.historyTokens = 0
@@ -3503,7 +3515,7 @@ export const useS = create<S>()(
           // The chat the user is sending from, captured before any await: the
           // OCR pass below can take seconds and the user may switch chats
           // while it runs.
-          const chatId = s.chat
+          const chatId = targetChatId
           // Vision OCR (Documents setting): when no usable endpoint can take
           // images natively (or OCR is set to always), transcribe images to
           // text first so plan() sees text-backed attachments.
@@ -3574,12 +3586,15 @@ export const useS = create<S>()(
             // pending draft; only the chat that now holds the message keeps it.
             const drafts = { ...st.drafts }
             if (!old) delete drafts['']
-            return { chat: base.id, newChatPending: old ? st.newChatPending : null, chats: old ? st.chats.map((c) => (c.id === base.id ? next : c)) : [next, ...st.chats], drafts, notice: null, revert: st.revert && st.revert.chat === base.id ? null : st.revert,               stats: featOn(st, 'stats') ? { ...st.stats, sent: st.stats.sent + 1, chats: st.stats.chats + (base.started ? 0 : 1) } : st.stats }
+            return { ...(chatId ? {} : { chat: base.id }), newChatPending: old ? st.newChatPending : null, chats: old ? st.chats.map((c) => (c.id === base.id ? next : c)) : [next, ...st.chats], drafts, notice: null, revert: st.revert && st.revert.chat === base.id ? null : st.revert,               stats: featOn(st, 'stats') ? { ...st.stats, sent: st.stats.sent + 1, chats: st.stats.chats + (base.started ? 0 : 1) } : st.stats }
           })
           // Title the chat from the message that was just sent, not from the
           // reply: only the first message of a chat is ever named.
-          if (!previous.length) void generateTitle(get().chat)
-          void answer(um)
+          if (!previous.length) {
+            const sentChat = get().chats.find((c) => c.msgs.some((m) => m.id === um.id))
+            if (sentChat) void generateTitle(sentChat.id)
+          }
+          void answer(um, undefined, undefined, chatId || undefined)
           return true
         },
         resumeRun: (chatId, note) => {
