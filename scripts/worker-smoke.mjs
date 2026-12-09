@@ -80,6 +80,16 @@ try {
     assert((await res.text()).includes('id="root"'), 'missing root element')
   })
 
+  await check('static assets carry the security headers in normal routing (F28)', async () => {
+    // With run_worker_first limited to /api/*, the asset layer serves these
+    // responses itself; only the _headers rules can secure them.
+    const res = await get('/')
+    assert(res.status === 200, `status ${res.status}`)
+    assert(res.headers.get('x-content-type-options') === 'nosniff', `x-content-type-options ${res.headers.get('x-content-type-options')}`)
+    assert(res.headers.get('referrer-policy') === 'strict-origin-when-cross-origin', `referrer-policy ${res.headers.get('referrer-policy')}`)
+    assert(/base-uri 'self'/.test(res.headers.get('content-security-policy') || ''), `content-security-policy ${res.headers.get('content-security-policy')}`)
+  })
+
   await check('extensionless client routes still serve the SPA shell (matches server.mjs)', async () => {
     // A non-navigation request that misses an asset invokes the Worker, whose
     // fallback serves the shell for extensionless paths, exactly like Node.
@@ -107,6 +117,15 @@ try {
     assert(css, 'no css asset found')
     const cssRes = await get(`/assets/${css}`)
     assert(cssRes.status === 200 && /css/.test(cssRes.headers.get('content-type') || ''), `css ${cssRes.status} ${cssRes.headers.get('content-type')}`)
+  })
+
+  await check('the built output carries _headers matching the Worker security headers', async () => {
+    const headersFile = readFileSync(join(root, 'dist', '_headers'), 'utf8')
+    for (const header of [
+      'X-Content-Type-Options: nosniff',
+      'Referrer-Policy: strict-origin-when-cross-origin',
+      "Content-Security-Policy: base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
+    ]) assert(headersFile.includes(header), `_headers missing ${header}`)
   })
 
   await check('GET /api/health is served by the Worker', async () => {
