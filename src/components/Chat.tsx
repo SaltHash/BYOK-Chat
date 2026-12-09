@@ -1,4 +1,4 @@
-import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye } from 'lucide-react'
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
@@ -2145,6 +2145,26 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
       : (() => { const step = Math.ceil(msgs.length / max); return msgs.filter((_, i) => i % step === 0 || i === msgs.length - 1) })()
     return { railDots, sentCount }
   }, [c?.msgs])
+  // The rail is one Tab stop, not one per reply: arrow keys (and Home/End)
+  // move between dots once it has focus, following the roving pattern Seg
+  // uses. Without this a long chat put up to 160 stops between the header
+  // and the composer.
+  const railRef = useRef<HTMLElement>(null)
+  const [railIdx, setRailIdx] = useState(0)
+  const railActive = railDots.length ? Math.min(railIdx, railDots.length - 1) : 0
+  const onRailKey = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+    const items = Array.from(railRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+    if (!items.length) return
+    e.preventDefault()
+    const at = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next = e.key === 'Home' ? 0
+      : e.key === 'End' ? items.length - 1
+        : at < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1)
+          : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+    setRailIdx(next)
+    items[next]?.focus()
+  }
 
   return (
     <main id="conversation" aria-label="Conversation" tabIndex={-1} className="chat-surface flex min-h-0 min-w-0 flex-1 flex-col bg-bg outline-none">
@@ -2186,10 +2206,12 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
             </div>
           )}
           {c && sentCount >= 2 && (
-            <nav aria-label="Message rail" className="absolute inset-y-6 right-2 z-20 hidden w-4 md:block">
-              <div className="relative h-full w-full flex flex-col items-center justify-center gap-[6px] overflow-y-auto">
-                {railDots.map((m) => (
-                  <button key={m.id} type="button" aria-label={`Jump to ${m.r === 'user' ? 'your message' : 'reply'}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 60)}`} title={`${m.r === 'user' ? 'You' : (m.by || 'Assistant')}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 120)}`} onClick={() => reveal(m.id)} className={cx('shrink-0 size-[10px] rounded-full transition-[background-color,transform] hover:scale-[1.4] hover:bg-tx focus-visible:bg-tx focus-visible:outline-none', m.r === 'user' ? 'bg-mu/55' : 'bg-mu/35')} />
+            <nav ref={railRef} aria-label="Message rail" onKeyDown={onRailKey} className="absolute inset-y-6 right-2 z-20 hidden w-6 md:block">
+              <div className="relative h-full w-full flex flex-col items-center justify-center gap-[6px] overflow-y-auto py-1">
+                {railDots.map((m, i) => (
+                  <button key={m.id} type="button" tabIndex={i === railActive ? 0 : -1} onFocus={() => setRailIdx(i)} aria-label={`Jump to ${m.r === 'user' ? 'your message' : 'reply'}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 60)}`} title={`${m.r === 'user' ? 'You' : (m.by || 'Assistant')}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 120)}`} onClick={() => reveal(m.id)} className="group grid size-6 shrink-0 -my-[7px] place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/60">
+                    <span aria-hidden="true" className={cx('size-[10px] rounded-full transition-[background-color,transform] group-hover:scale-[1.4] group-hover:bg-tx', m.r === 'user' ? 'bg-mu/55' : 'bg-mu/35')} />
+                  </button>
                 ))}
               </div>
             </nav>
