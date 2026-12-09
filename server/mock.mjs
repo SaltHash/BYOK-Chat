@@ -14,7 +14,7 @@
  * by a built-in research flow instead, which keeps the whole flow testable
  * without a provider.
  */
-import { jsonResult, readBodyText, requestHost } from './http.mjs'
+import { jsonResult, readBodyText, requestIsLocal } from './http.mjs'
 import { MOCK_SCRIPT_HELP, assistantTurns, fillDeep, mockFill, mockScriptFromMessages, parseMockScript, stepForTurn, stripMockScript, toolResultIndex } from './mockScript.mjs'
 
 const BODY_LIMIT = 256 * 1024
@@ -260,7 +260,7 @@ function researchChunks(phase, ctx) {
 
 /** POST /api/mock/chat/completions, GET /api/mock/models */
 export async function apiMock(req, env = process.env) {
-  if (!isLoopbackHost(requestHost(req))) return jsonResult(404, { error: 'Not found' })
+  if (!requestIsLocal(req)) return jsonResult(404, { error: 'Not found' })
   const pathname = (() => { try { return new URL(req.url ?? '', 'http://localhost').pathname } catch { return '' } })()
   if (req.method === 'GET' && /\/models\/?$/.test(pathname)) {
     return jsonResult(200, { object: 'list', data: LISTED_MODELS.map((id) => ({ id, object: 'model', owned_by: 'local-test-models' })) })

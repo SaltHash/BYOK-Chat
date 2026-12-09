@@ -157,6 +157,30 @@ test('allows an internal target when the app itself runs on localhost', async ()
   assert.equal(await res.text(), '{"data":[]}')
 })
 
+test('a claimed localhost Host does not grant private access from a remote socket (F1)', async () => {
+  let called = false
+  const req = {
+    method: 'GET',
+    url: 'http://localhost:8787/api/proxy?url=' + encodeURIComponent('http://169.254.169.254/latest/meta-data/'),
+    headers: { host: 'localhost:8787' },
+    socket: { remoteAddress: '203.0.113.9' },
+  }
+  const res = await proxyRoute(req, {}, { fetchFn: async () => { called = true; return new Response('secret') } })
+  assert.equal(res.status, 403)
+  assert.equal(called, false)
+})
+
+test('a loopback socket may reach a private target even with a public Host (F1)', async () => {
+  const req = {
+    method: 'GET',
+    url: 'https://app.example.com/api/proxy?url=' + encodeURIComponent('http://127.0.0.1:4000/v1/models'),
+    headers: { host: 'app.example.com' },
+    socket: { remoteAddress: '127.0.0.1' },
+  }
+  const res = await proxyRoute(req, {}, { fetchFn: async () => new Response('ok', { status: 200 }) })
+  assert.equal(res.status, 200)
+})
+
 test('does not follow a redirect to a disallowed host', async () => {
   const res = await proxyRoute(relayReq(CHAT, { method: 'POST', body: '{}' }), {}, {
     fetchFn: async () => new Response(null, { status: 307, headers: { location: 'http://169.254.169.254/latest/meta-data' } }),

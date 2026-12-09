@@ -28,7 +28,7 @@
  *  - hop-by-hop, cookie and CORS headers are stripped in both directions.
  */
 
-import { clientIp, headerValue, readBodyBytes, requestHeaders, requestHost, sameOrigin } from './http.mjs'
+import { clientIp, headerValue, readBodyBytes, requestHeaders, requestHost, requestIsLocal, sameOrigin } from './http.mjs'
 import { isPublicIpAddress } from './extract.mjs'
 import { overRateLimit, bumpRateLimit } from './ratelimit.mjs'
 
@@ -95,6 +95,7 @@ function isInternalName(host) {
 
 /** Whether `target` (a URL object) may be fetched by this proxy. */
 export function proxyTargetAllowed(target, env = {}, appHost = '') {
+  const localApp = typeof appHost === 'boolean' ? appHost : isLocalAppHost(appHost)
   if (!(target instanceof URL)) return false
   if (target.protocol !== 'https:' && target.protocol !== 'http:') return false
   if (target.username || target.password) return false
@@ -103,7 +104,7 @@ export function proxyTargetAllowed(target, env = {}, appHost = '') {
   if (!host) return false
   const allow = proxyAllowlist(env)
   if (allow.length) return allow.some((entry) => allowlistMatches(host, entry))
-  const privateAllowed = String(env?.PROXY_ALLOW_PRIVATE ?? '') === '1' || isLocalAppHost(appHost)
+  const privateAllowed = String(env?.PROXY_ALLOW_PRIVATE ?? '') === '1' || localApp
   const ipLike = /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')
   if (ipLike) {
     const publicIp = isPublicIpAddress(host)
@@ -227,7 +228,7 @@ export async function proxyRoute(req, env = {}, opts = {}) {
 
   const target = proxyTargetOf(url)
   if (!target) return jsonResponse(400, { error: 'The "url" query parameter must be an absolute http(s) URL.', code: 'bad_target' })
-  const appHost = requestHost(req)
+  const appHost = requestIsLocal(req)
   if (!proxyTargetAllowed(target, env, appHost)) {
     return jsonResponse(403, { error: `The proxy may not reach ${target.hostname}. Add it to PROXY_ALLOWED_HOSTS to allow it.`, code: 'target_not_allowed' })
   }
@@ -243,7 +244,7 @@ export async function proxyRoute(req, env = {}, opts = {}) {
   // app or explicit allowlist), so it should pin whatever resolves instead of
   // demanding a public address.
   const allowPrivate = String(env?.PROXY_ALLOW_PRIVATE ?? '') === '1'
-    || isLocalAppHost(appHost)
+    || appHost === true
     || proxyAllowlist(env).length > 0
   const init = { method, headers: forwardRequestHeaders(req, body), allowPrivate, ...(body != null ? { body } : {}) }
   let upstream

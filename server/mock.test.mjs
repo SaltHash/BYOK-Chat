@@ -9,10 +9,11 @@ const {
 const { RESEARCH_REPORT_ASK, parseResearchPlan } = await import('../src/research.ts')
 
 /* A request shape `readBodyText` and `requestHost` both understand. */
-const req = (body, { host = 'localhost', method = 'POST', path = '/api/mock/chat/completions' } = {}) => ({
+const req = (body, { host = 'localhost', method = 'POST', path = '/api/mock/chat/completions', peer } = {}) => ({
   method,
   url: `http://${host}${path}`,
   headers: { host, 'content-type': 'application/json' },
+  ...(peer ? { socket: { remoteAddress: peer } } : {}),
   text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
 })
 
@@ -226,6 +227,13 @@ test('the route stays local and lists the scripted model', async () => {
   const listed = await apiMock(req(null, { method: 'GET', path: '/api/mock/models' }))
   assert.equal(listed.status, 200)
   assert.ok(listed.body.data.some((m) => m.id === 'mock-script'))
+})
+
+test('a remote socket cannot claim the mock route with a localhost Host (F1)', async () => {
+  const spoofed = await apiMock(req({ messages: [] }, { host: 'localhost', peer: '203.0.113.9' }))
+  assert.equal(spoofed.status, 404)
+  const local = await apiMock(req({ messages: [] }, { host: 'app.example.com', peer: '::1' }))
+  assert.equal(local.status, 200)
 })
 
 test('the demo model streams text, calls two local tools, then reports their results', async () => {
