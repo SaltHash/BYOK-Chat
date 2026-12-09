@@ -77,6 +77,38 @@ export type TokenBreakdown = {
   total: number
 }
 
+export type UsageKind = 'chat' | 'helper'
+
+/** Background jobs log under suffixed or standalone endpoint names. This is the
+ *  one place that decides what counts as a helper: the ledger keeps the raw
+ *  name, so classification never needs a stored flag or a migration. */
+const HELPER_SUFFIX: Record<string, string> = {
+  classifier: 'Classifier',
+  effort: 'Effort',
+  subagent: 'Research subagent',
+  'follow-up': 'Research follow-up',
+}
+
+const HELPER_ENDPOINTS: Record<string, string> = {
+  Classifier: 'Classifier',
+  'Page summary': 'Page summary',
+  'Context compaction': 'Context handoff',
+  'Context handoff': 'Context handoff',
+  'Model routing': 'Model routing',
+  'Memory recall': 'Memory recall',
+  'Page read': 'Page read',
+}
+
+/** `chat` is a reply the reader asked for; `helper` is a background model call
+ *  (routing, effort, page summary, handoff, research subagent). */
+export function usageKindOf(endpoint: string): { kind: UsageKind; helperLabel?: string } {
+  const name = String(endpoint ?? '')
+  const suffix = / \((classifier|effort|subagent|follow-up)\)$/.exec(name)
+  if (suffix) return { kind: 'helper', helperLabel: HELPER_SUFFIX[suffix[1]] }
+  const label = HELPER_ENDPOINTS[name]
+  return label ? { kind: 'helper', helperLabel: label } : { kind: 'chat' }
+}
+
 export type UsageRecord = {
   at: number
   chatId: string
@@ -89,6 +121,10 @@ export type UsageRecord = {
   endpointName: string
   modelId: string
   modelLabel: string
+  /** A reply the reader asked for, or a background helper call. */
+  kind: UsageKind
+  /** Readable helper task; absent for chat replies. */
+  helperLabel?: string
   failed: boolean
   tokens: TokenBreakdown
   cost: number | null
@@ -130,6 +166,18 @@ export function attemptContexts(chats: Chat[]): string[] {
   return out
 }
 
+/** Page summaries are logged with the endpoint and model joined in one
+ *  string (`n: 'Page summary'`, `m: '<endpoint> · <model>'`) because the note
+ *  is written by the reader, not the chat. Attribute the call back to the
+ *  endpoint and model it really used, so pricing and the model table work. */
+const attributed = (endpoint: string, model: string): { endpoint: string; model: string } => {
+  if (endpoint === 'Page summary' && model.includes(' · ')) {
+    const [name, ...rest] = model.split(' · ')
+    if (name && rest.length) return { endpoint: name, model: rest.join(' · ') }
+  }
+  return { endpoint, model }
+}
+
 const decodeContext = (raw: string | undefined): [string, string, string, number] =>
   (() => {
     try {
@@ -153,14 +201,16 @@ export function buildUsageRecordsFrom(logs: Attempt[][], ats: number[], contexts
     const fallback = ats[i] ?? messageAt
     for (const t of logs[i]) {
       const at = Number.isFinite(t.at) ? (t.at as number) : (Number.isFinite(fallback) ? fallback : 0)
-      const ep = eps.find((e) => e.name === endpointNameOf(t.n))
-      const modelId = typeof t.m === 'string' ? t.m : ''
-      const priced = attemptCost(eps, t)
+      const raw = attributed(t.n, typeof t.m === 'string' ? t.m : '')
+      const ep = eps.find((e) => e.name === endpointNameOf(raw.endpoint))
+      const modelId = raw.model
+      const priced = attemptCost(eps, { ...t, n: raw.endpoint, m: modelId }, Number.isFinite(t.cost))
       out.push({
         at,
         chatId,
         chatTitle,
         messageId,
+        ...usageKindOf(t.n),
         endpointId: ep?.id ?? '',
         endpointName: ep?.name ?? 'Unknown endpoint',
         modelId,
@@ -203,6 +253,9 @@ export type UsageRow = {
   cacheWrite: number
   /** Provider-reported spend; 0 when the provider reported none. */
   cost: number
+  /** The provider reported a cost, including a genuine zero (free models).
+   *  Absent on rows saved before this flag existed. */
+  costKnown?: true
   /** Failed attempts count as attempts but never as usage. */
   failed?: true
 }
@@ -234,6 +287,7 @@ export function usageRowOf(chatId: string, messageId: string, t: Attempt, fallba
     cacheRead: count(t.cacheRead),
     cacheWrite: count(t.cacheWrite),
     cost: count(t.cost),
+    ...(Number.isFinite(t.cost) ? { costKnown: true as const } : {}),
     ...(t.err ? { failed: true as const } : {}),
   }
 }
@@ -298,6 +352,7 @@ export function normUsageRows(v: unknown): UsageRow[] {
       cacheRead: count(r.cacheRead),
       cacheWrite: count(r.cacheWrite),
       cost: count(r.cost),
+      ...(r.costKnown === true ? { costKnown: true as const } : {}),
       ...(r.failed === true ? { failed: true as const } : {}),
     })
   }
@@ -364,18 +419,20 @@ export function groupUsageRows(rows: UsageRow[], group: string | undefined, rang
  *  so Activity only offers a jump that can work. */
 export function buildRecordsFromRows(rows: UsageRow[], eps: Ep[], titles: Record<string, string> = {}, live?: Set<string>): UsageRecord[] {
   return rows.map((r) => {
-    const ep = eps.find((e) => e.name === endpointNameOf(r.endpoint))
-    const priced = attemptCost(eps, { n: r.endpoint, m: r.model, tin: r.tin, tout: r.tout, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, cost: r.cost })
+    const raw = attributed(r.endpoint, r.model)
+    const ep = eps.find((e) => e.name === endpointNameOf(raw.endpoint))
+    const priced = attemptCost(eps, { n: raw.endpoint, m: raw.model, tin: r.tin, tout: r.tout, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, cost: r.cost }, r.costKnown === true)
     return {
       at: r.at,
       chatId: r.chatId,
       chatTitle: titles[r.chatId] ?? '',
       messageId: r.messageId,
       ...(live ? { available: live.has(r.chatId) } : {}),
+      ...usageKindOf(r.endpoint),
       endpointId: ep?.id ?? '',
       endpointName: ep?.name ?? 'Unknown endpoint',
-      modelId: r.model,
-      modelLabel: ep && r.model ? modelNameOf(ep, r.model) : prettyModelId(r.model) || 'Unknown model',
+      modelId: raw.model,
+      modelLabel: ep && raw.model ? modelNameOf(ep, raw.model) : prettyModelId(raw.model) || 'Unknown model',
       failed: r.failed === true,
       tokens: tokensOf({ n: r.endpoint, m: r.model, tin: r.tin, tout: r.tout, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite }),
       cost: priced.cost,
@@ -569,6 +626,87 @@ export function summarize(records: UsageRecord[]): UsageSummary {
     firstUsed: billable.length ? Math.min(...billable.map((r) => r.at)) : null,
     lastUsed: billable.length ? Math.max(...billable.map((r) => r.at)) : null,
   }
+}
+
+/* ---- purpose: chat replies vs background helpers ----
+ *
+ * A reader wants to know how much of a bill came from talking to a model and
+ * how much from the helpers around it (routing, effort picks, page summaries,
+ * handoffs, research agents). Every row already carries `kind`, so the split
+ * is a pure roll-up and can never disagree with the period totals. */
+
+export type PurposeBucket = {
+  tokens: TokenBreakdown
+  /** Known cost only; a null price contributes nothing, never a zero. */
+  cost: number
+  requests: number
+  failed: number
+  pricedRequests: number
+  estimated: boolean
+}
+
+export type PurposeTotals = {
+  chat: PurposeBucket
+  helper: PurposeBucket
+  total: PurposeBucket
+  /** Helper share of the period's known cost; null when nothing is priced. */
+  helperCostShare: number | null
+  /** Helper share of the period's billable tokens; null when there are none. */
+  helperTokenShare: number | null
+  /** Helper task with the most attempts, when any helper used a model. */
+  topHelper?: { label: string; requests: number }
+}
+
+const emptyPurpose = (): PurposeBucket => ({
+  tokens: ZERO_TOKENS(), cost: 0, requests: 0, failed: 0, pricedRequests: 0, estimated: false,
+})
+
+const addPurpose = (a: PurposeBucket, b: PurposeBucket): PurposeBucket => ({
+  tokens: addTokens(a.tokens, b.tokens),
+  cost: a.cost + b.cost,
+  requests: a.requests + b.requests,
+  failed: a.failed + b.failed,
+  pricedRequests: a.pricedRequests + b.pricedRequests,
+  estimated: a.estimated || b.estimated,
+})
+
+export function purposeTotals(records: UsageRecord[]): PurposeTotals {
+  const chat = emptyPurpose()
+  const helper = emptyPurpose()
+  const helperCounts = new Map<string, number>()
+  for (const r of records) {
+    const bucket = r.kind === 'helper' ? helper : chat
+    // Same billable rule as summarize: a failed attempt is counted, never
+    // measured, so the split cannot include tokens the provider never sent.
+    if (r.failed) { bucket.failed++; continue }
+    bucket.requests++
+    bucket.tokens = addTokens(bucket.tokens, r.tokens)
+    if (r.cost != null) {
+      bucket.cost += r.cost
+      bucket.pricedRequests++
+      if (r.estimated) bucket.estimated = true
+    }
+    if (r.kind === 'helper') {
+      const label = r.helperLabel ?? 'Helper'
+      helperCounts.set(label, (helperCounts.get(label) ?? 0) + 1)
+    }
+  }
+  const total = addPurpose(chat, helper)
+  const top = [...helperCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]
+  return {
+    chat,
+    helper,
+    total,
+    helperCostShare: total.cost > 0 ? helper.cost / total.cost : null,
+    helperTokenShare: total.tokens.total > 0 ? helper.tokens.total / total.tokens.total : null,
+    ...(top ? { topHelper: { label: top[0], requests: top[1] } } : {}),
+  }
+}
+
+/** Page-wide purpose filter. An unknown value keeps every row, matching the
+ *  other period controls' defensive parsing. */
+export function filterByPurpose(records: UsageRecord[], purpose: string | undefined): UsageRecord[] {
+  return purpose === 'chat' || purpose === 'helper' ? records.filter((r) => r.kind === purpose) : records
 }
 
 export const findModel = (rows: ModelUsage[], key: string): ModelUsage | undefined => rows.find((m) => m.key === key)
