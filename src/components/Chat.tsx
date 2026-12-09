@@ -2123,7 +2123,10 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   }, [s.chat])
   useEffect(() => {
     if (!quote && !findOpen) return
-    const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { setQuote(null); setFindOpen(false) } }
+    // Closing find returns focus to the composer it covered (Escape in the
+    // input and the close button do the same); closing only the quote popup
+    // must not steal focus, so the restore is gated on findOpen.
+    const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { setQuote(null); if (findOpen) { setFindOpen(false); focusComposer() } } }
     window.addEventListener('keydown', f)
     return () => window.removeEventListener('keydown', f)
   }, [quote, findOpen])
@@ -2194,12 +2197,12 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               <Search size={20} className="ml-1 shrink-0 text-mu" aria-hidden="true" />
               <Input id="chat-find" value={findQ} set={setFindQ} placeholder="Find in conversation" aria-label="Find in conversation" size="lg" tone="none" onKeyDown={(e) => {
                 if (e.key === 'Enter') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1) }
-                if (e.key === 'Escape') { e.preventDefault(); setFindOpen(false) }
+                if (e.key === 'Escape') { e.preventDefault(); setFindOpen(false); focusComposer() }
               }} className="flex-1 placeholder:text-base" />
               <span aria-live="polite" className="shrink-0 text-sm text-mu">{findQ.trim() ? (findHits.length ? `${Math.min(findIdx + 1, findHits.length)}/${findHits.length}` : 'No matches') : ''}</span>
               <Btn icon={ArrowUp} title="Previous match" disabled={!findHits.length} onClick={() => stepFind(-1)} />
               <Btn icon={ArrowDown} title="Next match" disabled={!findHits.length} onClick={() => stepFind(1)} />
-              <Btn icon={X} title="Close find" onClick={() => { setFindOpen(false); setFindQ('') }} />
+              <Btn icon={X} title="Close find" onClick={() => { setFindOpen(false); setFindQ(''); focusComposer() }} />
             </div>
           )}
           {quote && (

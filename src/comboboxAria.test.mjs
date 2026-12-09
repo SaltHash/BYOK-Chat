@@ -50,6 +50,17 @@ test('message rows get bookmark state from one parent computation', () => {
   assert.equal((chat.match(/bookmarked=\{bookmarkedIds\.has\(m\.id\)\}/g) ?? []).length, 2, 'both row render paths pass the boolean')
 })
 
+test('closing conversation find returns focus to the composer', () => {
+  // F31: every find close path unmounted the focused input and dropped focus
+  // to the body, so the next keystrokes were lost. All three paths now call
+  // focusComposer(); the window Escape handler only does so for find, so
+  // dismissing the quote popup never steals focus.
+  const chat = readFileSync(new URL('./components/Chat.tsx', import.meta.url), 'utf8')
+  assert.match(chat, /if \(findOpen\) \{ setFindOpen\(false\); focusComposer\(\) \}/)
+  assert.match(chat, /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); setFindOpen\(false\); focusComposer\(\) \}/)
+  assert.match(chat, /title="Close find" onClick=\{\(\) => \{ setFindOpen\(false\); setFindQ\(''\); focusComposer\(\) \}\}/)
+})
+
 test('the heaviest Settings tabs load lazily and warm on intent', () => {
   // F26: Endpoints and Tools used to sit whole inside the Settings chunk.
   // They now load like the stats/arena tabs, and hovering or focusing their
