@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, ChevronLeft, ChevronRight, Eye, EyeOff, Play, ShieldCheck, Shield, Download, Upload, Check, CircleCheck, CircleX, Cpu, Route, GripVertical, Server, ListMusic, ScrollText, Terminal, Wrench, TrendingUp, Search, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, FlaskConical, Library, Database, Lock, LockOpen, LayoutTemplate, Share2, Plug, Image as ImageIcon, Code2, Star, TriangleAlert } from 'lucide-react'
 import { discoveredModelPatch, modelListEdit, priceText, tierAllowed } from '../models'
 import { useS, useSConfig, PRE, BLANK, SEARCH_PROVIDERS, READER_PROVIDERS, FEATURES, LIBRARY_ITEMS, FEATURE_TABS, FEATURE_WIDGETS, DEFAULT_LIBRARY_SHOW, DEFAULT_ADVANCED, featOn, normSearch, normLogDetail, normDocs, usable, modelsOf, modelNameOf, helperRef, helperPlRef, helperFlowModelsOf, isPlaylistRef, splitHelperRef, favRef, toggleFavRef, pageSummaryEffortOf, readerSummaryModelsOf, MODEL_TIERS, TOOL_ROUNDS_DEFAULT, TOOL_ROUNDS_MIN, TOOL_ROUNDS_BASE_MAX, TOOL_ROUNDS_MAX, toolRoundLimitOf, isToolRoundsUnlimited, GENERAL_PROMPT_TEXT, STARTUP_MODES, normStartup, PROMPT_RECALL_MODES, normPromptRecall, uid, REPLY_METRICS, DEFAULT_REPLY_STATS, HELPER_TASKS, HELPER_REQUIRED, helperAutoEffort, type HelperTask, type ReplyMetric, type ReplyModelLabel, type Kind, type FeatureId, type DocPrefs, type ModelPrice } from '../store'
-import { normSkills, resolveSkill, validateCustomSkill, enabledSkills, slugifySkillId, BUILTIN_SKILLS, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState } from '../skills'
+import { normSkills, resolveSkill, validateCustomSkill, enabledSkills, slugifySkillId, BUILTIN_SKILLS, SKILL_TOOL_NAME, type SkillState } from '../skills'
 import { SKILL_SOURCES, installListing, loadSkillCatalog, searchListings, type SkillListing } from '../skillCatalog'
 import { findDuplicatePairs, mergeMemory } from '../recall'
 import { TOOL_REGISTRY, can, stream } from '../engine'
@@ -2084,16 +2084,12 @@ function Tools() {
               const spec = TOOL_REGISTRY[name]
               const live = name === SKILL_TOOL_NAME
                 ? featOn(s, 'skills') && enabledSkills(normSkills(s.skills).skills).length > 0
-                : name === SKILL_CREATE_TOOL_NAME
-                  ? featOn(s, 'skills')
-                  : name === 'memory'
+                : name === 'memory'
                     ? featOn(s, 'memory') && s.memoryPrefs.enabled
                     : !!s.tools[name]
               const why = name === SKILL_TOOL_NAME
                 ? (featOn(s, 'skills') ? (enabledSkills(normSkills(s.skills).skills).length ? 'Offered while enabled skills exist' : 'Idle: no enabled skills') : 'Idle: the Skills feature is off')
-                : name === SKILL_CREATE_TOOL_NAME
-                  ? (featOn(s, 'skills') ? 'Offered while the Skills feature is on: the model saves skills the user asks for' : 'Idle: the Skills feature is off')
-                  : name === 'memory'
+                : name === 'memory'
                   ? (featOn(s, 'memory') ? (s.memoryPrefs.enabled ? 'Offered while the memory tool is enabled' : 'Idle: the memory tool is disabled in Memory settings') : 'Idle: the Memory feature is off')
                   : ''
               return (

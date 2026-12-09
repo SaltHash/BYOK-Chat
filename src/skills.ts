@@ -729,13 +729,16 @@ export function getSkillInstructions(id: string, states: SkillState[]): SkillDef
   return resolveSkill(state)
 }
 
-/** Append the skill catalog to the base system prompt. Full instructions are loaded via use_skill. */
-export function composeSystemPrompt(base: string, skills: ResolvedSkill[]): string {
+/** Append the skill catalog to the base system prompt. Full instructions are loaded via use_skill.
+ * `createSkill` is the user's Save skills switch: the pointer to the saving
+ * tool only rides along while that tool is actually offered. */
+export function composeSystemPrompt(base: string, skills: ResolvedSkill[], opts: { createSkill?: boolean } = {}): string {
   const trimmed = String(base || '').trim()
   if (!skills.length) return trimmed
   const list = skills.map((s) => `- ${s.id}: ${s.description || s.name}`).join('\n')
+  const save = opts.createSkill ? ` To save a workflow as a skill, call \`${SKILL_CREATE_TOOL_NAME}\` instead of writing it in the reply.` : ''
   const section = `# Available skills
-You decide which skills to use. When one applies, call \`${SKILL_TOOL_NAME}\` with its id and follow it; skip the rest. Skill guidance specializes general behavior but never overrides user instructions. To save a workflow as a skill, call \`${SKILL_CREATE_TOOL_NAME}\` instead of writing it in the reply.
+You decide which skills to use. When one applies, call \`${SKILL_TOOL_NAME}\` with its id and follow it; skip the rest. Skill guidance specializes general behavior but never overrides user instructions.${save}
 
 ${list}`
   return `${trimmed}${trimmed ? '\n\n' : ''}${section}`

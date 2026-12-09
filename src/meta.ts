@@ -1,4 +1,4 @@
-import { Type, Image, ImagePlus, FileText, Files, Clock, Clipboard, Calculator, Activity, Layers, StickyNote, Bookmark, Fingerprint, Dices, Hash, MapPin, Coins, Timer, ScrollText, Keyboard, ListChecks, Search, Link, CornerDownLeft, LineChart, MessageSquare } from 'lucide-react'
+import { Type, Image, ImagePlus, FileText, Files, Clock, Clipboard, Calculator, Activity, Layers, StickyNote, Bookmark, Fingerprint, Dices, Hash, MapPin, Coins, Timer, ScrollText, Keyboard, ListChecks, Search, Link, CornerDownLeft, LineChart, MessageSquare, Sparkles } from 'lucide-react'
 
 export const CI = { text: Type, image: Image, 'image+text': ImagePlus, doc: FileText }
 
@@ -28,6 +28,7 @@ export const TOOLS: [string, string, typeof Clock, string, string, string][] = [
   ['uuid', 'UUID', Fingerprint, '@uuid', 'Inserts a fresh random UUID.', 'Uses the browser random generator. Needs a secure context (https or localhost).'],
   ['random', 'Random number', Dices, '@random(1,100)', 'Inserts a random whole number in a range.', 'Uses the browser random generator.'],
   ['hash', 'SHA-256 hash', Hash, '@hash(text)', 'Inserts the SHA-256 hash of the text you give it.', 'Hashes locally. Needs a secure context (https or localhost).'],
+  ['create_skill', 'Save skills', Sparkles, 'create_skill(name, description, instructions)', 'Lets the model save a reusable workflow as a skill when you ask it to, so later chats can load it from the skills catalog. Off by default: its schema rides on every request.', 'Saves a skill under Settings → Skills in this browser. Only offered while the Skills feature is on.'],
 ]
 
 /** Tools in display order: enabled tools first, each group still sorted by
@@ -52,7 +53,7 @@ export const WIDGETS: [string, string, typeof Clock, string][] = [
   ['todo', 'Checklist', ListChecks, 'A small persistent task list.'],
 ]
 
-export const DEFAULT_TOOLS: Record<string, boolean> = { ask: true, search: false, fetch_page: true, calc: true, count: true, date: true, time: true, random: true, navigate: true, prompt_chip: true, inline_poll: true, graph: true, show_artifact: true, workspace_upsert: true }
+export const DEFAULT_TOOLS: Record<string, boolean> = { ask: true, search: false, fetch_page: true, calc: true, count: true, date: true, time: true, random: true, navigate: true, prompt_chip: true, inline_poll: true, graph: true, show_artifact: true, workspace_upsert: true, create_skill: false }
 export const fmtDuration = (ms: number, unit: 'ms' | 's' | 'auto' = 'auto') => {
   if (unit === 'ms' || (unit === 'auto' && ms < 1000)) return `${Math.round(ms)} ms`
   return `${(ms / 1000).toFixed(unit === 's' ? 2 : 1)} s`

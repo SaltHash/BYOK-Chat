@@ -49,8 +49,10 @@ test('model decides: catalog lists skills, instructions load by id', () => {
   assert.match(sys, new RegExp(SKILL_TOOL_NAME))
   // Only the catalog (ids + descriptions) is in the prompt, not full instructions.
   assert.ok(!sys.includes('## Definition of done'), 'full instructions must not be inlined')
-  // The model is told it can save one of its own, and how.
-  assert.match(sys, new RegExp(SKILL_CREATE_TOOL_NAME))
+  // Saving is opt-in: without the Save skills switch the catalog must not
+  // mention the saving tool; with it, the model is told how.
+  assert.doesNotMatch(composeSystemPrompt('Base prompt.', enabled), new RegExp(SKILL_CREATE_TOOL_NAME))
+  assert.match(composeSystemPrompt('Base prompt.', enabled, { createSkill: true }), new RegExp(SKILL_CREATE_TOOL_NAME))
   const writing = getSkillInstructions('writing', states)
   assert.ok(writing?.instructions.includes('## Choose images over abstractions'))
   assert.equal(getSkillInstructions('nope', states), null)

@@ -68,10 +68,13 @@ test('deep research keeps its prompt in bare bones mode', () => {
   assert.match(p.sys, /Current date/)
 })
 
-test('skill tools are still offered when the Tools feature is off', () => {
-  const o = requestOverhead({ tools: {}, skills: { skills: [{ id: 'writing', enabled: true }] } }, { toolsOn: false, skillsOn: true })
-  assert.ok(o.toolCount >= 2)
+test('loading a skill is still offered when the Tools feature is off; saving needs its switch', () => {
+  const skills = { skills: [{ id: 'writing', enabled: true }] }
+  const o = requestOverhead({ tools: {}, skills }, { toolsOn: false, skillsOn: true })
+  assert.ok(o.toolCount >= 1, 'use_skill rides even with the Tools feature off')
   assert.ok(o.skillTokens > 0)
+  const saving = requestOverhead({ tools: { create_skill: true }, skills }, { toolsOn: false, skillsOn: true })
+  assert.ok(saving.toolCount > o.toolCount, 'the Save skills switch adds its tool')
 })
 
 test('a text-backed PDF sends on a non-Anthropic endpoint', () => {

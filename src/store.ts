@@ -1707,7 +1707,7 @@ export const useS = create<S>()(
         const prefs = normSearch(g.search)
         const base: Record<string, boolean> = { search: true, fetch_page: prefs.reader !== false }
         if (featOn(g, 'skills')) {
-          base[SKILL_CREATE_TOOL_NAME] = true
+          if (g.tools?.[SKILL_CREATE_TOOL_NAME] === true) base[SKILL_CREATE_TOOL_NAME] = true
           if ((p.skills ?? []).length) base[SKILL_TOOL_NAME] = true
         }
         return base
@@ -2860,9 +2860,10 @@ export const useS = create<S>()(
                 // → Tools), and it does not depend on the Tools feature: skills
                 // still load in a chat with every tool switched off.
                 if (!p.effects.skillsOff && featOn(get(), 'skills')) {
-                  base[SKILL_CREATE_TOOL_NAME] = true
+                  if (get().tools?.[SKILL_CREATE_TOOL_NAME] === true) base[SKILL_CREATE_TOOL_NAME] = true
+                  else delete base[SKILL_CREATE_TOOL_NAME]
                   if ((p.skills ?? []).length) base[SKILL_TOOL_NAME] = true
-                }
+                } else delete base[SKILL_CREATE_TOOL_NAME]
                 return base
               })()
               // The tool schemas ride with every request but are not part of the

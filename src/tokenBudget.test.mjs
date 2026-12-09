@@ -29,6 +29,9 @@ import { citationRule } from './citations.ts'
  *     the rule was 775 chars (194 tok) and uncounted, putting the real
  *     default turn at 4,744; trimmed to about 275 chars and counted, the
  *     measured default turn fits the same 4,700 budget honestly.
+ *   after gating create_skill behind its own off-by-default switch: the
+ *     saving tool's schema (~307 tok) and the catalog sentence pointing at
+ *     it no longer ride on every turn; measured default turn 4,171.
  */
 const BUDGET = 4_700
 const CPT = 4
@@ -50,7 +53,9 @@ const state = {
 }
 
 const { sys } = planRequest(state, { id: 'u', r: 'user', t: 'hi' }, DEFAULT_FEATURES)
-const enabled = { ...DEFAULT_TOOLS, use_skill: true, create_skill: true }
+// use_skill rides whenever skills are on. create_skill is opt-in and off by
+// default, so the default-turn measurement must not include it.
+const enabled = { ...DEFAULT_TOOLS, use_skill: true }
 const tools = toolsFor(enabled, 'openai')
 // The store appends the inline citation rule whenever web tools are on
 // (fetch_page is on by default), so the guard must count it or it passes
@@ -64,9 +69,12 @@ test('the fixed cost of a default turn stays within its budget', () => {
   )
 })
 
-test('the guard measures the hidden skill tools the request sends', () => {
+test('the guard measures use_skill and leaves create_skill off by default', () => {
   const names = tools.map((t) => (t.function ?? t).name)
-  assert.ok(names.includes('use_skill') && names.includes('create_skill'), 'the guard must count both hidden skill tools')
+  assert.ok(names.includes('use_skill'), 'the guard must count the hidden use_skill tool')
+  assert.ok(!names.includes('create_skill'), 'create_skill is opt-in, so the default request must not pay for it')
+  const on = toolsFor({ ...DEFAULT_TOOLS, create_skill: true }, 'openai').map((t) => (t.function ?? t).name)
+  assert.ok(on.includes('create_skill'), 'switching Save skills on offers the tool')
 })
 
 test('a tool whose manual is a skill sends a pointer, not the manual', () => {

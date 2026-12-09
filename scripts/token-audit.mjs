@@ -38,9 +38,11 @@ const state = {
 const ask = { id: 'u', r: 'user', t: 'Summarise this document.' }
 const { sys } = planRequest(state, ask, DEFAULT_FEATURES)
 
-// The store adds these two hidden capabilities whenever skills are on; the
-// guard must measure them too, or it passes while the real request is over.
-const enabled = { ...DEFAULT_TOOLS, use_skill: true, create_skill: true }
+// The store adds use_skill whenever skills are on; the guard must measure
+// it too, or it passes while the real request is over. create_skill is
+// opt-in and off by default (about 307 tokens when on), so the default
+// request measured here does not include it.
+const enabled = { ...DEFAULT_TOOLS, use_skill: true }
 const tools = toolsFor(enabled, 'openai')
 const toolJson = JSON.stringify(tools)
 const perTool = tools
