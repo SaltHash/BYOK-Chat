@@ -35,15 +35,26 @@ function adaptResponse(res, signal) {
   let ended = false
   let failure = null
   let parked = null
+  // Backpressure: pause the upstream when the consumer falls behind, so a
+  // slow or absent reader cannot grow memory with the whole body (F35).
+  const HIGH_WATER = 16
   const settle = () => {
     if (!parked) return
     const p = parked
     parked = null
     if (failure) p.reject(failure)
-    else if (queue.length) p.resolve({ done: false, value: queue.shift() })
+    else if (queue.length) {
+      const value = queue.shift()
+      if (queue.length < HIGH_WATER / 2) res.resume()
+      p.resolve({ done: false, value })
+    }
     else if (ended) p.resolve({ done: true, value: undefined })
   }
-  res.on('data', (chunk) => { queue.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.length)); settle() })
+  res.on('data', (chunk) => {
+    queue.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.length))
+    if (queue.length >= HIGH_WATER) res.pause()
+    settle()
+  })
   res.on('end', () => { ended = true; settle() })
   res.on('close', () => { ended = true; settle() })
   res.on('error', (error) => { failure = normalizeError(error, signal); ended = true; settle() })
@@ -62,15 +73,15 @@ function adaptResponse(res, signal) {
       forEach: (fn) => { for (const [name, value] of headerPairs()) fn(value, name) },
     },
     body: {
-      cancel: async () => { res.destroy() },
+      cancel: async () => { res.resume(); res.destroy() },
       getReader: () => ({
         read: () => {
-          if (queue.length) return Promise.resolve({ done: false, value: queue.shift() })
+          if (queue.length) { const value = queue.shift(); if (queue.length < HIGH_WATER / 2) res.resume(); return Promise.resolve({ done: false, value }) }
           if (failure) return Promise.reject(failure)
           if (ended) return Promise.resolve({ done: true, value: undefined })
           return new Promise((resolve, reject) => { parked = { resolve, reject } })
         },
-        cancel: async () => { res.destroy() },
+        cancel: async () => { res.resume(); res.destroy() },
       }),
     },
     text: () => new Promise((resolve, reject) => {
