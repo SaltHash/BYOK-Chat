@@ -833,16 +833,18 @@ function ActionIndicator({ calls, block, startedAt }: { calls: TrailCall[]; bloc
   // One clock for the whole response, not the current step: it counts from when
   // the reply began and keeps running across tool rounds and streamed prose.
   const elapsed = useElapsedSince(startedAt)
+  // The live region announces the step label only when it changes (audit
+  // F8). The elapsed clock ticks every second and stays out of any live
+  // region: the label span carries role="status", the time is hidden from
+  // assistive tech.
   return (
     <span
       className={cx('activity', block && 'mt-2 block')}
-      role="status"
-      aria-label={`${activity.present}, ${elapsed}`}
       data-live=""
     >
       <MorphIcon kind={activity.kind} />
-      <span className="activity-label text-sm">{activity.present}</span>
-      <span className="activity-time" title="Time on this response">{elapsed}</span>
+      <span className="activity-label text-sm" role="status">{activity.present}</span>
+      <span className="activity-time" title="Time on this response" aria-hidden="true">{elapsed}</span>
     </span>
   )
 }
@@ -1127,10 +1129,16 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
   const arrivalTimer = useRef(0)
   useEffect(() => () => { if (arrivalTimer.current) window.clearTimeout(arrivalTimer.current) }, [])
   const wasBusy = useRef(busy)
+  // Completion announcement for screen readers (audit F8): set once when a
+  // busy last reply finishes, cleared on the next run. Rendered in a polite
+  // live region below; the ticking clock is never announced.
+  const [announceDone, setAnnounceDone] = useState(false)
+  useEffect(() => { if (busy) setAnnounceDone(false) }, [busy])
   useLayoutEffect(() => {
     const finished = wasBusy.current && !busy
     wasBusy.current = busy
     if (!finished || !last) return
+    setAnnounceDone(true)
     const ms = arrivalFadeMs({
       finished,
       live: !!liveChunks?.length,
@@ -1391,6 +1399,7 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
                   )}
                 </div>
               )}
+              <span className="sr-only" role="status">{announceDone ? 'Reply finished' : ''}</span>
               {active && <ActionIndicator calls={runningCalls} block={!!m.t} startedAt={m.at ?? Date.now()} />}
             </>
           )
