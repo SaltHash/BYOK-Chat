@@ -198,7 +198,7 @@ Return the prompt as a clean, copyable block — not wrapped in commentary. Afte
   {
     id: 'artifacts',
     name: 'Artifacts',
-    description: 'Builds app-styled HTML artifacts for visual answers: comparisons, dashboards, diagrams, timelines, calculators and mockups. Use whenever a visual aid would clarify the answer, even if the user did not ask. Not for full websites or file-based projects, which belong in a workspace.',
+    description: 'App-styled HTML visual aids whenever one clarifies the answer, even if the user did not ask. Not for full websites or file projects; those use a workspace.',
     instructions: `# Artifacts
 
 An artifact is a small, self-contained HTML view rendered inside the reply by show_artifact. The app owns the styling, so you write semantic HTML and it appears in the user's own theme. The artifact is the app's visual channel, and a good one is the difference between an answer the user reads and one they understand at a glance.
@@ -290,7 +290,7 @@ Before calling the tool, ask: **would the user understand this faster by looking
   {
     id: 'charts',
     name: 'Charts',
-    description: 'Use whenever a reply plots with the graph tool: it documents every field for functions, data series, marks and geometry, plus placement and colour rules.',
+    description: 'Graph fields and placement rules for functions, data, marks and geometry.',
     instructions: `# Charts
 
 The graph tool draws one figure inside the reply, and the reader can pan, zoom and hover it. Call it as you write, beside the sentence it belongs to, then explain the trend, relationship or result in the words next to the figure. Never repeat the coordinates or equations in your prose: the reader can snap to them on the plot.
@@ -329,7 +329,7 @@ An inline placement drops the card chrome and fills its whole box, so write comp
   {
     id: 'polls',
     name: 'Polls',
-    description: 'Use whenever a reply asks with the inline_poll tool: it documents the choice, slider, text and number question fields, and when a card beats asking in prose.',
+    description: 'Question-card fields, and when a card beats asking in prose.',
     instructions: `# Polls
 
 inline_poll places a short question card under the reply: one to four questions the reader answers by tapping, dragging or typing, and the answers arrive as their next message. Use it when a missing detail materially changes the answer and the likely replies can be listed. Ask in prose instead when the answer needs a paragraph, when the question is not worth interrupting for, or when what is missing is a fact a tool can find.
@@ -574,7 +574,7 @@ Before replying: confirm the page count or the extracted result you were asked f
   {
     id: 'workspaces',
     name: 'Workspaces',
-    description: 'Use for file-based projects like websites, apps, scripts and document sets, written to a Workspace the user can preview, version and download. Not for quick visual answers, which belong in an artifact.',
+    description: 'Websites, apps and document sets in a Workspace, previewed and versioned. Not quick visual answers — those are artifacts.',
     instructions: `# Workspaces
 
 A workspace is a set of real files that sit beside the reply: a file tree, previews, diffs between versions and a download button. It is the app's project channel, where anything the user will keep, run, host or edit as files belongs — and the only place a website should be built.
@@ -738,7 +738,7 @@ export function composeSystemPrompt(base: string, skills: ResolvedSkill[], opts:
   const list = skills.map((s) => `- ${s.id}: ${s.description || s.name}`).join('\n')
   const save = opts.createSkill ? ` To save a workflow as a skill, call \`${SKILL_CREATE_TOOL_NAME}\` instead of writing it in the reply.` : ''
   const section = `# Available skills
-You decide which skills to use. When one applies, call \`${SKILL_TOOL_NAME}\` with its id and follow it; skip the rest. Skill guidance specializes general behavior but never overrides user instructions.${save}
+You decide which skills to use. When one applies, call \`${SKILL_TOOL_NAME}\` with its id and follow it; skip the rest. They specialize, but never override, your instructions.${save}
 
 ${list}`
   return `${trimmed}${trimmed ? '\n\n' : ''}${section}`
