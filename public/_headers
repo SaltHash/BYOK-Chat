@@ -1,0 +1,9 @@
+# Security headers for static assets served by Cloudflare (audit F28).
+# The Worker only runs first for /api/*, so the asset layer serves these
+# files itself; this file carries the same headers the Node host sets on
+# every static response (server.mjs) and the Worker sets on direct hits
+# (worker/index.mjs's SECURITY_HEADERS). Keep all three in step.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'
