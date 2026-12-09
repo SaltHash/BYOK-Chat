@@ -17,21 +17,19 @@ import { exactCost, formatCost, messageCostOf, outputTokensOf } from '../replyMe
 import { Btn, Chip, Input, Pill, cx, ImageLightbox, PdfLightbox, TextLightbox, ZoomableImage, type Ic } from './ui'
 
 import { Composer } from './Composer'
-import { ProjectOverview } from './ProjectOverview'
 import { Header } from './Header'
 import { MessageActions } from './ReplyActions'
 import { loadChunk } from '../chunkLoad'
 import { ArtifactList } from './Artifact'
 import { replyBlocks, type ReplyBlock, type ReplyEmbed } from '../replyLayout'
 import { PathSwitch } from './PathSwitch'
-import { Tutorial } from './Extra'
 import { Md, UserText } from './Md'
 import type { CiteMap } from './Rich'
 import { flairLine, thinkingLine, TEMPORARY_NOTE } from '../flair'
 import { activityOf, formatElapsed, type ActivityKind } from '../activity'
 import { useSmoothedStream } from '../useSmoothedStream'
 import { blockEnds, splitBlocks } from '../streamSplit'
-import { WorkspaceCard, WorkspacePanel } from './Workspace'
+import { WorkspaceCard } from './Workspace'
 /* A reply's figure and its research cards exist only when that reply has one.
  * They used to be part of the entry chunk, so every fresh chat downloaded and
  * parsed them before the composer could take a keystroke: 94 kB minified
@@ -46,6 +44,12 @@ const ResearchPlanCard = lazy(() => loadChunk(() => import('./Research')).then((
 const ResearchProgressCard = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchProgressCard })))
 const ResearchTile = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchTile })))
 const ResearchPanel = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchPanel })))
+/* Conditional surfaces (audit F6): the project overview, the no-endpoint
+ * tutorial, and the workspace side panel only render in specific states, so
+ * they load on first need instead of weighing the entry chunk for every chat. */
+const ProjectOverview = lazy(() => loadChunk(() => import('./ProjectOverview')).then((m) => ({ default: m.ProjectOverview })))
+const Tutorial = lazy(() => loadChunk(() => import('./Extra')).then((m) => ({ default: m.Tutorial })))
+const WorkspacePanel = lazy(() => loadChunk(() => import('./Workspace')).then((m) => ({ default: m.WorkspacePanel })))
 import { SourcesPanel, scrollToSource } from './Sources'
 import { claimForCitation, collectMessageSources, linkifyCitations, messageForCopy, parsePageExcerpt, parseSearchEvidence, stripCitations, type CiteSource } from '../citations'
 import { findWritingPath, extractWorkspaceIds, type WorkspaceCallLike } from '../workspace'
@@ -2148,7 +2152,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
       )}
       <div ref={rowRef} className="flex min-h-0 flex-1 flex-col sm:flex-row">
         {project ? (
-          <ProjectOverview project={project} cfg={cfg} />
+          <Suspense fallback={null}><ProjectOverview project={project} cfg={cfg} /></Suspense>
         ) : (
         <>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -2221,7 +2225,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
             ) : (
               <div className="absolute inset-x-0 top-0 flex overflow-y-auto" style={{ bottom: `calc(50% + ${composerH / 2 + 24}px)` }}>
                 {!s.eps.some(usable) ? (
-                  <div className="m-auto w-full"><Tutorial cfg={cfg} /></div>
+                  <div className="m-auto w-full"><Suspense fallback={null}><Tutorial cfg={cfg} /></Suspense></div>
                 ) : (
                   <div className="m-auto mx-auto flex w-full max-w-xl flex-col items-center gap-6 px-4 py-4 text-center">
                     <div className="grid w-full gap-2 sm:grid-cols-2">
@@ -2295,7 +2299,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           <>
             <div role="separator" aria-orientation="vertical" aria-label="Resize workspace panel" onPointerDown={startResize} className="hidden w-4 shrink-0 cursor-col-resize sm:block" />
             <aside aria-label="Workspace side panel" style={wide ? { flex: `0 0 ${workspaceFrac * 100}%`, maxWidth: '70%', minWidth: '15%' } : { height: '45dvh', width: '100%' }} className="panel-shell flex min-h-0 shrink-0 flex-col border-t border-bor bg-surf/40 sm:border-l sm:border-t-0">
-              <WorkspacePanel key={`${workspaceMsg.id}:${workspaceMsg.ai ?? 0}:${workspaceId}`} msg={workspaceMsg} live={liveTools[workspaceMsg.id]} workspace={workspace} selectedRevisionId={selectedRevId ?? workspace.revisions[workspace.revisions.length - 1]?.id ?? null} setSelectedRevisionId={(id) => s.patch({ selectedRevision: { ...s.selectedRevision, [workspaceId]: id } })} onClose={() => { panelClosed.current = true; setWorkspacePanel(null) }} initialFilePath={workspacePanel.initialFilePath} initialView={workspacePanel.initialView} focus={workspacePanel.focus ?? 0} sharedOf={sharedWorkspaceOf} />
+              <Suspense fallback={null}><WorkspacePanel key={`${workspaceMsg.id}:${workspaceMsg.ai ?? 0}:${workspaceId}`} msg={workspaceMsg} live={liveTools[workspaceMsg.id]} workspace={workspace} selectedRevisionId={selectedRevId ?? workspace.revisions[workspace.revisions.length - 1]?.id ?? null} setSelectedRevisionId={(id) => s.patch({ selectedRevision: { ...s.selectedRevision, [workspaceId]: id } })} onClose={() => { panelClosed.current = true; setWorkspacePanel(null) }} initialFilePath={workspacePanel.initialFilePath} initialView={workspacePanel.initialView} focus={workspacePanel.focus ?? 0} sharedOf={sharedWorkspaceOf} /></Suspense>
             </aside>
           </>
         )}
