@@ -39,6 +39,17 @@ test('attachment controls meet the 24 px touch-target floor', () => {
   assert.match(css, /\.line-copy \{[^}]*min-height: 1\.75rem;/, 'the per-line copy button is at least 28 px tall')
 })
 
+test('message rows get bookmark state from one parent computation', () => {
+  // F24: every memoised row used to run its own chats.find selector on each
+  // store change (every streamed chunk). The parent computes the bookmark set
+  // once and passes a boolean; a row re-renders only when its own state flips.
+  const chat = readFileSync(new URL('./components/Chat.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(chat, /chats\.find\(\(c\) => c\.id === s\.chat\)\?\.bookmarks/)
+  assert.match(chat, /const bookmarkedIds = useMemo\(\(\) => new Set\(c\?\.bookmarks \?\? \[\]\), \[c\?\.bookmarks\]\)/)
+  assert.match(chat, /memo\(function M\(\{[^}]*bookmarked/)
+  assert.equal((chat.match(/bookmarked=\{bookmarkedIds\.has\(m\.id\)\}/g) ?? []).length, 2, 'both row render paths pass the boolean')
+})
+
 test('SearchSelect announces its active option', () => {
   assert.match(ui, /role="combobox" aria-expanded aria-controls=\{listId\} aria-activedescendant=/)
   assert.match(ui, /id=\{listId\} role="listbox"/)
