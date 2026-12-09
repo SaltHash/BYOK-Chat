@@ -32,7 +32,7 @@ export const visibleTabs = (features?: Record<FeatureId, boolean>) => {
 export const SETTINGS_TABS: [SettingsTabId, string, Ic][] = [
   ['features', 'Features', SlidersHorizontal],
   ['eps', 'Endpoints', Server],
-  ['prompts', 'Prompts & Qualities', ScrollText],
+  ['prompts', 'Qualities', ScrollText],
   ['skills', 'Skills', Sparkles],
   ['pls', 'Playlists', ListMusic],
   ['cmds', 'Commands', Terminal],
@@ -80,7 +80,7 @@ export const TAB_KEYWORDS: Record<SettingsTabId, string> = {
 export const SETTINGS_TAB_HINTS: Record<SettingsTabId, string> = {
   features: 'Turn whole features on or off.',
   eps: 'Model endpoints, keys and per-model behaviour.',
-  prompts: 'System prompt, qualities and reusable prompts.',
+  prompts: 'Main system prompt and qualities.',
   skills: 'Instruction packs the model loads when they apply.',
   pls: 'Ordered model routes with fallback.',
   cmds: 'Slash commands you type in the composer.',
@@ -160,7 +160,6 @@ export const SETTING_LINKS: SettingLink[] = [
   // Qualities
   { tab: 'prompts', anchor: 'global-prompt', title: 'Global system prompt', keywords: 'global system prompt every message qualities tone instant concise playful sophisticated thorough creative warm curious practical no skills cautious always ask lowest highest reasoning' },
   { tab: 'prompts', anchor: 'qualities', title: 'Qualities', keywords: 'qualities favorites favourite personality tone style reasoning effort skills safety' },
-  { tab: 'prompts', anchor: 'add-prompt', title: 'Add prompt', keywords: 'add prompt new reusable' },
 
   // Skills
   { tab: 'skills', anchor: 'skill-catalogue', title: 'Skill catalogue', keywords: 'skill catalogue marketplace browse install download online public repository search find add anthropic superpowers openai source' },
@@ -247,7 +246,6 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'widgets', anchor: 'scratch-rows', title: 'Scratchpad note height', keywords: 'scratchpad rows visible note height' },
   { tab: 'widgets', anchor: 'snippet-limit', title: 'Snippets maximum shown', keywords: 'snippets limit maximum saved' },
   { tab: 'widgets', anchor: 'cost-decimals', title: 'Cost estimate decimals', keywords: 'cost decimals places estimate' },
-  { tab: 'widgets', anchor: 'active-prompts-only', title: 'Prompt picker: selected only', keywords: 'active prompts only selected' },
   { tab: 'widgets', anchor: 'chars-per-token', title: 'Draft counter: chars per token', keywords: 'chars per token estimate draft counter' },
   { tab: 'widgets', anchor: 'hide-done', title: 'Checklist: hide completed', keywords: 'hide done completed todos checklist' },
 

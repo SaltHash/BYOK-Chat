@@ -43,7 +43,6 @@ function ContextBar({ limit, cpt, busy }: { limit: number; cpt: number; busy: bo
   const auto = useS((s) => s.prefs.compactAuto !== false)
   const at = useS((s) => normCompactAt(s.prefs.compactAt))
   const global = useS((s) => s.globalPrompt)
-  const prompt = useS((s) => s.prompts.find((p) => p.id === s.pr)?.text ?? '')
   // The request also carries the skill catalog and the tool definitions; the
   // old estimate counted neither, so a 8k request could read as 2k here.
   const toolStates = useS((s) => s.tools)
@@ -57,7 +56,7 @@ function ContextBar({ limit, cpt, busy }: { limit: number; cpt: number; busy: bo
   )
   const [working, setWorking] = useState(false)
   const qPrompt = (global?.qualities?.length ?? 0) ? qualityPrompt(global.qualities) : ''
-  const sysLen = [dateContext(), (global?.on ? global.text : ''), qPrompt, prompt].filter(Boolean).join('\n\n')
+  const sysLen = [dateContext(), (global?.on ? global.text : ''), qPrompt].filter(Boolean).join('\n\n')
   const used = estimateHistoryTokens(withCompaction(msgs ?? [], compact), sysLen, cpt) + overhead.skillTokens + overhead.toolDefTokens
   const max = Math.max(1, limit)
   const pct = Math.max(0, Math.min(100, used / max * 100))

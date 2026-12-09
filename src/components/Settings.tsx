@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, Eye, EyeOff, Play, Download, Upload, Check, CircleX, Cpu, Route, GripVertical, ListMusic, ScrollText, TrendingUp, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, Library, LayoutTemplate, Share2, Plug, Star } from 'lucide-react'
+import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, Eye, EyeOff, Play, Download, Upload, Check, CircleX, Cpu, Route, GripVertical, ListMusic, TrendingUp, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, Library, LayoutTemplate, Share2, Plug, Star } from 'lucide-react'
 
 import { useS, useSConfig, FEATURES, LIBRARY_ITEMS, FEATURE_TABS, FEATURE_WIDGETS, DEFAULT_LIBRARY_SHOW, DEFAULT_ADVANCED, featOn, normDocs, usable, normLogDetail, modelsOf, modelNameOf, helperRef, GENERAL_PROMPT_TEXT, STARTUP_MODES, normStartup, PROMPT_RECALL_MODES, normPromptRecall, uid, REPLY_METRICS, DEFAULT_REPLY_STATS, type ReplyMetric, type ReplyModelLabel, type FeatureId, type DocPrefs } from '../store'
 import { can } from '../engine'
@@ -194,7 +194,7 @@ function QualityEditor({ initial, existingIds, close, save }: { initial?: Qualit
 }
 
 function QualitiesTab() {
-  const { prompts, upd, patch, globalPrompt } = useSConfig()
+  const { patch, globalPrompt } = useSConfig()
   const prefs = useS((s) => s.prefs)
   const qualityList = useS((s) => s.qualities)
   const [editQ, setEditQ] = useState<Quality | 'new' | null>(null)
@@ -238,14 +238,8 @@ function QualitiesTab() {
             <Field label="Prompt text">
               <Area rows={8} value={g.text} set={(v) => setG({ text: v })} className="border border-bor bg-bg" />
             </Field>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="shrink-0 text-sm">Copy from</span>
-              <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-                <div className="w-64 max-w-full">
-                  <Sel value="" set={(v) => { const p = prompts.find((x) => x.id === v); if (p) setG({ text: p.text }) }} opts={[['', 'Choose a chat prompt…'], ...prompts.map((p) => [p.id, p.name] as [string, string])]} inline />
-                </div>
-                <Btn v="soft" icon={CornerDownRight} onClick={() => setG({ on: true, text: GENERAL_PROMPT_TEXT, qualities: [] })}>Revert to default</Btn>
-              </div>
+            <div className="flex justify-end">
+              <Btn v="soft" icon={CornerDownRight} onClick={() => setG({ on: true, text: GENERAL_PROMPT_TEXT, qualities: [] })}>Revert to default</Btn>
             </div>
           </div>
         </Anchor>
@@ -298,30 +292,6 @@ function QualitiesTab() {
 
       {editQ && <QualityEditor key={editQ === 'new' ? 'new' : editQ.id} {...(editQ === 'new' ? {} : { initial: editQ })} existingIds={qualityList.map((q) => q.id)} close={() => setEditQ(null)} save={saveQuality} />}
 
-      <Section>
-        <Anchor id="add-prompt">
-        <div className="flex items-center gap-3 py-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Reusable prompts</p>
-
-          </div>
-          <Btn v="soft" icon={Plus} onClick={() => useS.getState().add('prompts')}>Add prompt</Btn>
-        </div>
-        </Anchor>
-        <SortableCards k="prompts" ids={prompts.map((x) => x.id)} label="Prompt" renderCard={(pid, handle) => {
-          const p = prompts.find((x) => x.id === pid)
-          if (!p) return null
-          return (
-            <Anchor key={pid} id={`prompt-${p.id}`}>
-              <Card handle={handle} icon={ScrollText} title={p.name} sub={p.text.slice(0, 70)}>
-                <Field label="Name"><Input value={p.name} set={(v) => upd('prompts', p.id, { name: v })} /></Field>
-                <Field label="System prompt"><Area rows={6} value={p.text} set={(v) => upd('prompts', p.id, { text: v })} /></Field>
-                <Acts k="prompts" id={p.id} />
-              </Card>
-            </Anchor>
-          )
-        }} />
-      </Section>
     </Panel>
   )
 }
@@ -959,7 +929,6 @@ function WidgetsTab() {
           {k === 'pad' && <Anchor id="scratch-rows"><Field label="Visible note height" row><div className="w-24"><Input type="number" min="2" max="20" value={wp.scratchRows} set={(v) => setWp({ scratchRows: Math.min(20, Math.max(2, Number(v) || 6)) })} /></div></Field></Anchor>}
           {k === 'snips' && <Anchor id="snippet-limit"><Field label="Maximum snippets shown" row><div className="w-24"><Input type="number" min="1" max="100" value={wp.snippetLimit} set={(v) => setWp({ snippetLimit: Math.min(100, Math.max(1, Number(v) || 20)) })} /></div></Field></Anchor>}
           {k === 'cost' && <Anchor id="cost-decimals"><Field label="Decimal places" row><div className="w-24"><Input type="number" min="0" max="8" value={wp.costDecimals} set={(v) => setWp({ costDecimals: Math.min(8, Math.max(0, Number(v) || 0)) })} /></div></Field></Anchor>}
-          {k === 'prompts' && <Anchor id="active-prompts-only"><Checkbox checked={wp.activePromptsOnly} set={(activePromptsOnly) => setWp({ activePromptsOnly })} label="Show only the selected prompt" /></Anchor>}
           {k === 'draft' && <Anchor id="chars-per-token"><Field label="Characters per estimated token" row><div className="w-24"><Input type="number" min="1" max="10" value={wp.charsPerToken} set={(v) => setWp({ charsPerToken: Math.min(10, Math.max(1, Number(v) || 4)) })} /></div></Field></Anchor>}
           {k === 'todo' && <Anchor id="hide-done"><Checkbox checked={wp.hideDoneTodos} set={(hideDoneTodos) => setWp({ hideDoneTodos })} label="Hide completed tasks" /></Anchor>}
           </div>

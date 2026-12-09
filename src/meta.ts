@@ -47,7 +47,6 @@ export const WIDGETS: [string, string, typeof Clock, string][] = [
   ['snips', 'Snippets', Bookmark, 'Saved text you can insert into the composer.'],
   ['cost', 'Cost estimate', Coins, 'Estimated spend from your all-time token totals and the prices you enter.'],
   ['last', 'Last reply', Timer, 'Process and latency of the latest reply.'],
-  ['prompts', 'Prompt picker', ScrollText, 'One-click system prompt override from the side panel.'],
   ['keys', 'Shortcut cheat sheet', Keyboard, 'Your current key bindings.'],
   ['draft', 'Draft counter', Type, 'Characters, words and estimated tokens in the message you are typing.'],
   ['todo', 'Checklist', ListChecks, 'A small persistent task list.'],
@@ -73,6 +72,5 @@ export const KEYS: [string, string, string][] = [
   ['export', 'Export chat as Markdown', 'Mod+Shift+E'],
   ['nextModel', 'Next model', 'Mod+Alt+ArrowDown'],
   ['prevModel', 'Previous model', 'Mod+Alt+ArrowUp'],
-  ['nextPrompt', 'Next prompt', 'Mod+Alt+P'],
   ['tempChat', 'New temporary chat', 'Mod+Shift+T'],
 ]

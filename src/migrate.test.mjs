@@ -24,12 +24,11 @@ test('v<2 drops the demo seeds but keeps a seeded endpoint that has a key', () =
   assert.equal(p.chat, '')
 })
 
-test('v<11 derives setupDone (true whenever data prompts survive the v<26 swap)', () => {
-  // The v<26 preset replacement runs first and its new preset ids are not in
-  // the v<11 "old defaults" list, so the prompts clause alone makes this
-  // true today even for an empty install. Pinned as-is.
+test('v<11 derives setupDone from real saved data (eps, chats, playlists)', () => {
+  // Per-chat prompt presets no longer exist, so their old clause in this
+  // check is gone: an empty install now correctly reports setup as not done.
   const empty = migratePersisted({ eps: [], chats: [], pls: [], prompts: [] }, 10)
-  assert.equal(empty.setupDone, true)
+  assert.equal(empty.setupDone, false)
   const withUser = migratePersisted({ eps: [ep('e9')], chats: [{ id: 'c9', msgs: [] }], pls: [], prompts: [] }, 10)
   assert.equal(withUser.setupDone, true)
   const untouched = migratePersisted({ eps: [], chats: [], pls: [], prompts: [] }, 11)
@@ -71,24 +70,18 @@ test('v<21 renames folders to projects and rewires chats', () => {
   assert.equal(at21.folders.length, 1)
 })
 
-test('v<26 replaces old presets, keeps matches by name, resets a stale active preset', () => {
+test('saved chat prompt presets are dropped at every version', () => {
+  // The preset layer was removed outright: migration strips any saved copy
+  // instead of rewriting it, so the main prompt and qualities carry on alone.
   const p = migratePersisted({
-    prompts: [
-      { id: 'custom9', name: 'Researcher', text: 'keep-researcher' },
-      { id: 'architect', name: 'Prompt architect', text: 'old-custom-architect' },
-      { id: 'junk', name: 'Junk', text: 'x' },
-    ],
-    pr: 'junk',
+    prompts: [{ id: 'custom9', name: 'Mine', text: 'drop-me' }],
+    pr: 'custom9',
   }, 25)
-  assert.deepEqual(p.prompts.map((x) => x.id), ['software-engineering', 'architect', 'researcher'])
-  const researcher = p.prompts.find((x) => x.id === 'researcher')
-  assert.equal(researcher.text, 'keep-researcher', 'a renamed copy keeps its text')
-  const architect = p.prompts.find((x) => x.id === 'architect')
-  assert.notEqual(architect.text, 'old-custom-architect', 'the architect preset always gets the current contract text')
-  assert.equal(p.pr, 'software-engineering')
-  const at26 = migratePersisted({ prompts: [{ id: 'junk', name: 'Junk', text: 'x' }], pr: 'junk' }, 26)
-  assert.equal(at26.prompts[0].id, 'junk', 'v26+ keeps whatever presets are stored')
-  assert.equal(at26.pr, 'junk')
+  assert.equal('prompts' in p, false)
+  assert.equal('pr' in p, false)
+  const atNew = migratePersisted({ prompts: [{ id: 'junk', name: 'Junk', text: 'x' }], pr: 'junk' }, 32)
+  assert.equal('prompts' in atNew, false)
+  assert.equal('pr' in atNew, false)
 })
 
 test('current-version state survives migration with defaults filled (v31)', () => {

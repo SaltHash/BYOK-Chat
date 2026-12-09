@@ -131,7 +131,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   const s = useS(useShallow((st) => ({
     chats: st.chats, chat: st.chat, busyChats: st.busyChats, doneChats: st.doneChats, projects: st.projects, activeProject: st.activeProject, prefs: st.prefs,
     themeMode: st.themeMode, themeLight: st.themeLight, themeDark: st.themeDark, customLightColors: st.customLightColors, customDarkColors: st.customDarkColors, libraryShow: st.libraryShow,
-    eps: st.eps, pls: st.pls, prompts: st.prompts, cmds: st.cmds, tools: st.tools, memories: st.memories, widgets: st.widgets, features: st.features,
+    eps: st.eps, pls: st.pls, qualities: st.qualities, cmds: st.cmds, tools: st.tools, memories: st.memories, widgets: st.widgets, features: st.features,
     patch: st.patch, newChat: st.newChat, renameProject: st.renameProject, delProject: st.delProject, openProject: st.openProject, moveChat: st.moveChat, promoteChat: st.promoteChat,
   })))
   const questions = useQuestions((q) => q.queue)
@@ -253,7 +253,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   const lib: [string, string, typeof Server, number][] = [
     ['eps', 'Endpoints', Server, s.eps.length],
     ['pls', 'Playlists', ListMusic, s.pls.length],
-    ['prompts', 'Qualities', ScrollText, s.prompts.length],
+    ['prompts', 'Qualities', ScrollText, s.qualities.length],
     ['cmds', 'Commands', Terminal, s.cmds.filter((c) => c.on).length],
     ['tools', 'Tools', Wrench, Object.values(s.tools).filter(Boolean).length],
     ['memory', 'Memory', Bookmark, s.memories.length],

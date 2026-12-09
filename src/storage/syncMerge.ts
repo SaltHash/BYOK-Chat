@@ -11,7 +11,7 @@
  *   - projects with the same name (case-insensitive) become a single project
  *     and every chat that pointed at either id is repointed at the survivor;
  *   - workspaces union by id, their revision lists union by revision id;
- *   - id-keyed collections (endpoints, playlists, prompts, commands, skills,
+ *   - id-keyed collections (endpoints, playlists, commands, skills,
  *     memories, todos) union by id;
  *   - string lists (snips, favorites) and record maps (keys, widgets, prefs, params, …)
  *     merge so neither device loses a value.
@@ -333,7 +333,7 @@ function unionById(local: unknown[], remote: unknown[], pick?: (a: Obj, b: Obj) 
 }
 
 /** Collections that carry a stable id and should union rather than be replaced. */
-const ID_COLLECTIONS = ['eps', 'pls', 'prompts', 'cmds', 'skills', 'todos', 'memories', 'mcps', 'shares'] as const
+const ID_COLLECTIONS = ['eps', 'pls', 'cmds', 'skills', 'todos', 'memories', 'mcps', 'shares'] as const
 /** Flat record maps whose keys should union so neither device loses an entry. */
 const MAP_FIELDS = ['keys', 'widgets', 'features', 'libraryShow', 'effort', 'routeStats'] as const
 

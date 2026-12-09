@@ -7,8 +7,7 @@ const ep = { id: 'e1', name: 'Test', type: 'openai', url: 'https://x.test/v1', k
 
 const state = (over = {}) => ({
   eps: [ep], pls: [], cmds: [],
-  prompts: [{ id: 'p1', name: 'P', text: 'Prompt body' }],
-  pr: 'p1', sel: { k: 'ep', id: 'e1' },
+  sel: { k: 'ep', id: 'e1' },
   globalPrompt: { on: false, text: '', qualities: [] },
   features: { prompts: true, tools: true, commands: true, playlists: true, skills: false },
   tools: {},
@@ -33,10 +32,10 @@ test('prompt variables are resolved in the user-facing system prompt', () => {
   assert.ok(!p.sys.includes('{time}'))
 })
 
-test('a chat prompt variable is resolved too', () => {
+test('a command prompt variable is resolved too', () => {
   const p = planRequest(state({
-    prompts: [{ id: 'p1', name: 'P', text: 'Date: {date}' }],
-  }), um, {})
+    cmds: [{ id: 'c1', name: 'dated', sys: 'Date: {date}' }],
+  }), { ...um, cmd: 'c1' }, {})
   const today = new Date().toISOString().slice(0, 10)
   assert.match(p.sys, new RegExp(`Date: ${today}`))
 })

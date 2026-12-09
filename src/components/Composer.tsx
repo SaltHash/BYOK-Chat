@@ -395,7 +395,6 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
   }, [])
   const sel = s.sel ? (s.sel.k === 'pl' ? s.pls : s.eps).find((x) => x.id === s.sel!.id) : undefined
   const ep = s.sel?.k === 'ep' ? s.eps.find((e) => e.id === s.sel!.id) : undefined
-  const pr = s.prompts.find((p) => p.id === s.pr)
   // The model a send would use: the picked model when the endpoint is selected
   // with one, otherwise the endpoint's default. Capability is per model.
   const activeModel = ep ? (s.sel?.k === 'ep' && s.sel.model ? s.sel.model : ep.model) : ''
@@ -973,9 +972,12 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             </button>
             )
           }}>{(close) => <ModelMenu close={close} cfg={cfg} />}</Pop>
-          {featOn(s, 'prompts') && <Pop up trigger={(o) => (
-            <button className={chip} title={normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length ? `${normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length} qualities on` : undefined}><ScrollText size={16} /><span className="max-w-20 truncate sm:max-w-32">{pr ? pr.name : 'No prompt'}</span><ChevronRight size={14} className={cx('transition-transform', o && 'rotate-90')} /></button>
-          )}>
+          {featOn(s, 'prompts') && <Pop up trigger={(o) => {
+            const qualityCount = normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length
+            return (
+            <button className={chip} title={qualityCount ? `${qualityCount} qualities on` : undefined}><ScrollText size={16} /><span className="max-w-20 truncate sm:max-w-32">{qualityCount ? `${qualityCount} ${qualityCount === 1 ? 'quality' : 'qualities'} on` : s.globalPrompt?.on ? 'Main prompt' : 'No prompt'}</span><ChevronRight size={14} className={cx('transition-transform', o && 'rotate-90')} /></button>
+            )
+          }}>
             {(close) => {
               const g = s.globalPrompt ?? { on: false, text: '', qualities: [] }
               const activeQualities = normQualities(g.qualities, s.qualities.map((q) => q.id))
@@ -989,9 +991,8 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
               }
               return (
                 <>
-                  {/* The global prompt is part of the same stack as the named
-                      prompts, so it is one row in the list rather than a
-                      separate card: the row itself switches it on and off. */}
+                  {/* One row rather than a separate card: the row itself
+                      switches the global prompt on and off. */}
                   <Item
                     icon={Globe}
                     on={g.on}
@@ -1024,11 +1025,6 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
                       </div>
                     </>
                   )}
-                  {/* The global prompt stacks on top of the named prompts rather
-                      than being one of them, so a rule separates it. */}
-                  <div role="separator" aria-hidden="true" className="mx-1 my-1.5 border-t border-bor/60" />
-                  <Item icon={X} on={!s.pr} onClick={() => { s.patch({ pr: '' }); close() }}>No override</Item>
-                  {s.prompts.map((p) => <Item key={p.id} icon={ScrollText} on={s.pr === p.id} onClick={() => { s.patch({ pr: p.id }); close() }}>{p.name}</Item>)}
                   <Item icon={Settings} onClick={() => { close(); cfg('prompts#qualities') }}>Manage qualities…</Item>
                 </>
               )
