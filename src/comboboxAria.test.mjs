@@ -50,6 +50,18 @@ test('message rows get bookmark state from one parent computation', () => {
   assert.equal((chat.match(/bookmarked=\{bookmarkedIds\.has\(m\.id\)\}/g) ?? []).length, 2, 'both row render paths pass the boolean')
 })
 
+test('auto read-aloud only speaks replies seen streaming', () => {
+  // F32: opening a chat spoke its last finished reply aloud. The effect now
+  // records which message was streaming while busy and requires that id to
+  // still be the last message before speaking; `spoken` stays the once-only
+  // guard.
+  const chat = readFileSync(new URL('./components/Chat.tsx', import.meta.url), 'utf8')
+  assert.match(chat, /const streamingId = useRef\(''\)/)
+  assert.match(chat, /if \(busy\) \{ streamingId\.current = last\?\.id \?\? ''; return \}/)
+  assert.match(chat, /if \(streamingId\.current !== last\.id\) return/)
+  assert.match(chat, /streamingId\.current = ''\n    if \(featOn\(s, 'voice'\)/)
+})
+
 test('closing conversation find returns focus to the composer', () => {
   // F31: every find close path unmounted the focused input and dropped focus
   // to the body, so the next keystrokes were lost. All three paths now call
