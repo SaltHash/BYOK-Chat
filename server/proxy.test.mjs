@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { proxyRoute, proxyTargetOf, proxyTargetAllowed, proxyAllowlist } from './proxy.mjs'
+import { proxyRoute, proxyTargetOf, proxyTargetAllowed, proxyAllowlist, proxyOpenRelayWarning } from './proxy.mjs'
 
 // Unit coverage for the same-origin request relay. These drive proxyRoute with
 // real Request/Response objects and a fake upstream fetch, so no network is
@@ -20,6 +20,16 @@ const localRelayReq = (target, init = {}) => {
   headers.set('cf-connecting-ip', `proxy-test-local-${++ipCounter}`)
   return new Request(`http://localhost:8787/api/proxy?url=${encodeURIComponent(target)}`, { ...init, headers })
 }
+
+test('an open relay warns on a public bind without an allowlist (F11)', () => {
+  assert.equal(proxyOpenRelayWarning({}, '127.0.0.1'), null)
+  assert.equal(proxyOpenRelayWarning({}, '::1'), null)
+  assert.equal(proxyOpenRelayWarning({}, 'localhost'), null)
+  assert.match(proxyOpenRelayWarning({}, '0.0.0.0'), /PROXY_ALLOWED_HOSTS/)
+  assert.match(proxyOpenRelayWarning({}), /PROXY_ALLOWED_HOSTS/)
+  assert.match(proxyOpenRelayWarning({}, '192.168.1.5'), /open|relay/i)
+  assert.equal(proxyOpenRelayWarning({ PROXY_ALLOWED_HOSTS: 'api.example.com' }, '0.0.0.0'), null)
+})
 
 test('proxyRoute ignores every other route', async () => {
   assert.equal(await proxyRoute(new Request('https://app.example.com/api/health')), null)
