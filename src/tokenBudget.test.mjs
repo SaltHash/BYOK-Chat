@@ -32,6 +32,9 @@ import { citationRule } from './citations.ts'
  *   after gating create_skill behind its own off-by-default switch: the
  *     saving tool's schema (~307 tok) and the catalog sentence pointing at
  *     it no longer ride on every turn; measured default turn 4,171.
+ *   after trimming the inline_poll schema to a typed skeleton (the polls
+ *     skill carries the field prose): parameters 1,722 → 557 chars, and
+ *     the measured default turn 3,880.
  */
 const BUDGET = 4_700
 const CPT = 4
@@ -98,7 +101,12 @@ test('a tool whose manual is a skill sends a pointer, not the manual', () => {
   }
   // The poll card is the tool models get wrong: its field names ride in the
   // request, because a blank object let one send `questions` as a JSON string.
-  assert.ok(sent.get('inline_poll').parameters.properties?.questions, 'inline_poll must send its questions field')
+  // But the field prose lives in the polls skill now: the schema is a typed
+  // skeleton (557 chars), not the manual it used to resend (1,722 chars).
+  const poll = sent.get('inline_poll').parameters
+  assert.ok(poll.properties?.questions, 'inline_poll must send its questions field')
+  assert.ok(JSON.stringify(poll).length <= 600, 'inline_poll sends a skeleton, not the field guide')
+  assert.deepEqual(poll.properties.questions.items.required, ['label', 'type'])
 })
 
 test('every tool manual is a built-in skill that is on by default', () => {
