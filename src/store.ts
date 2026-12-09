@@ -1304,6 +1304,208 @@ export const __routeCache = routeCache
  * re-mapped per store write (see persistence.ts). */
 const mapPersistChats = createPersistMapper()
 
+/* Persisted-state migration, lifted out of the persist options so fixture
+ * tests can pin every version gate (F23). Behaviour unchanged: the persist
+ * middleware calls this on version bumps only, then rehydrate merges. */
+export function migratePersisted(p: any, v: number) {
+  delete p.settingsScope
+  p.qualities = normQualityList(p.qualities)
+  if (v < 26) {
+    // The old chat presets are replaced by exactly three supported ones.
+    // Match by id or name so an edited copy keeps its id, while the
+    // prompt-architect role always receives the current contract text.
+    const old = Array.isArray(p.prompts) ? p.prompts : []
+    const kept = DEFAULT_PROMPT_PRESETS.map((preset) => {
+      if (preset.id === 'architect') return { ...preset }
+      const match = old.find((x: Prompt) => x?.id === preset.id || String(x?.name ?? '').toLowerCase() === preset.name.toLowerCase())
+      return match ? { ...match, id: preset.id, name: preset.name } : { ...preset }
+    })
+    p.prompts = kept
+    if (!kept.some((x) => x.id === p.pr)) p.pr = 'software-engineering'
+  }
+  if (v < 11) {
+    const hasUserData = !!(p.eps?.length || p.chats?.length || p.pls?.length || p.prompts?.some((x: any) => !['general', 'creativity', 'concise', 'architect', 's1', 's2', 's3'].includes(x.id)))
+    p.setupDone = hasUserData
+  }
+  if (v < 18) {
+    const old = typeof p.theme === 'string' ? p.theme : undefined
+    const oldCustom = p.customColors
+    if (typeof p.themeMode !== 'string') p.themeMode = 'system'
+    const normDark = normThemeKeyOf(p.themeDark, true)
+    const normLight = normThemeKeyOf(p.themeLight, false)
+    p.themeDark = (normDark ?? 'twilight') as any
+    p.themeLight = (normLight ?? 'twilight-light') as any
+    const oldKey = normThemeKeyOf(old, (p.themeMode ?? 'dark') !== 'light')
+    if (oldKey && oldKey !== 'custom') { p.themeMode = 'dark' as any; p.themeDark = oldKey as any }
+    else if (oldKey === 'custom' || old === 'custom') p.themeDark = 'custom'
+    if (oldCustom && typeof oldCustom === 'object') p.customDarkColors = { ...DEFAULT_CUSTOM_COLORS, ...oldCustom }
+    delete p.theme
+    delete p.customColors
+  }
+  // Folders were renamed to projects (v21): the sidebar groups, chat
+  // association, and per-project context all move under the new names.
+  if (v < 21) {
+    const src = Array.isArray(p.projects) ? p.projects : Array.isArray(p.folders) ? p.folders : []
+    p.projects = src.map((f: any) => ({
+      id: String(f?.id ?? ''),
+      name: String(f?.name ?? 'New project').slice(0, 40),
+      open: f?.open !== false,
+      createdAt: Number(f?.createdAt) || 0,
+      context: Array.isArray(f?.context) ? f.context.filter((x: any) => x && typeof x.id === 'string' && typeof x.name === 'string' && typeof x.text === 'string') : undefined,
+      shareWorkspaces: f?.shareWorkspaces !== false,
+    })).filter((f: any) => f.id)
+    delete p.folders
+    if (Array.isArray(p.chats)) p.chats = p.chats.map((c: any) => (c && typeof c === 'object' && typeof c.folder === 'string' && c.project === undefined ? { ...c, project: c.folder } : c))
+  }
+  delete p.activeProject
+  p.customDarkColors = { ...DEFAULT_CUSTOM_COLORS, ...(p.customDarkColors ?? {}) }
+  p.customLightColors = { ...DEFAULT_CUSTOM_LIGHT_COLORS, ...(p.customLightColors ?? {}) }
+  p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
+  p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
+  p.researchRounds = normResearchAgentRounds(p.researchRounds)
+  p.eps = (p.eps ?? []).map((e: Ep) => {
+    const oldGoogle = e.preset === 'Gemini' || (/generativelanguage\.googleapis\.com/i.test(e.url) && e.name === 'Gemini')
+    const preset = oldGoogle ? 'Google' : e.preset
+    const endpointId = e.endpointId ?? (preset ? PRE[preset]?.[2] : '')
+    const directAuthor = !/openrouter\.ai/i.test(e.url) && (e.endpointFilter ?? (preset ? PRE[preset]?.[3] : 'author')) === 'author' ? endpointId : ''
+    const strip = (id: string) => directAuthor && id.toLowerCase().startsWith(`${directAuthor.toLowerCase()}/`) ? id.slice(directAuthor.length + 1) : id
+    const remap = (obj?: Record<string, any>) => obj ? Object.fromEntries(Object.entries(obj).map(([id, value]) => [strip(id), value])) : obj
+    return { ...e, ...(preset ? { preset } : {}), name: oldGoogle && e.name === 'Gemini' ? 'Google' : e.name, endpointId, endpointFilter: e.endpointFilter ?? (preset ? PRE[preset]?.[3] : undefined), model: strip(e.model), models: e.models?.map(strip), modelNames: remap(e.modelNames), modelContext: remap(e.modelContext), modelModalities: remap(e.modelModalities), modelProviders: remap(e.modelProviders), modelTiers: remap(e.modelTiers), modelEfforts: remap(e.modelEfforts), modelEffortSource: remap(e.modelEffortSource), modelParams: remap(e.modelParams), prices: remap(e.prices) }
+  })
+  // Effort is only ever a level the reader chose; the removed automatic
+  // mode ('auto') now means no level at all.
+  if (p.effort) p.effort = Object.fromEntries(Object.entries(p.effort).map(([id, value]: [string, any]) => [id, typeof value === 'number' ? (value <= 0 ? '' : value < 34 ? 'low' : value < 68 ? 'medium' : 'high') : value]).filter(([, value]) => value && String(value).toLowerCase() !== 'off' && String(value).toLowerCase() !== 'auto'))
+  delete p.allow
+  delete p.fetchMode
+  if (p.tools) delete p.tools.fetch
+  if (v < 2) {
+    p.eps = (p.eps ?? []).filter((e: any) => !(['e1', 'e2'].includes(e.id) && !e.key))
+    p.pls = (p.pls ?? []).filter((x: any) => x.id !== 'p1')
+    p.chats = (p.chats ?? []).filter((c: any) => !['c1', 'c2', 'c3'].includes(c.id))
+    p.sel = null; p.chat = ''
+  }
+  if (p.prefs && p.prefs.autoTitle === undefined) {
+    p.prefs.autoTitle = true
+    p.prefs.titleEp = ''
+  }
+  if (p.prefs && p.prefs.showTps === undefined) p.prefs.showTps = false
+  p.prefs = { ...p.prefs, hideFavoriteProvider: p.prefs?.hideFavoriteProvider === true, revertSend: p.prefs?.revertSend === true, logDetail: normLogDetail(p.prefs?.logDetail), logTiming: p.prefs?.logTiming !== false, logModels: p.prefs?.logModels !== false, codeLines: p.prefs?.codeLines === true, codeMaxHeight: typeof p.prefs?.codeMaxHeight === 'number' && Number.isFinite(p.prefs.codeMaxHeight) ? Math.max(0, Math.min(1200, Math.round(p.prefs.codeMaxHeight))) : 0, pinContext: p.prefs?.pinContext !== false, pinContextPercent: typeof p.prefs?.pinContextPercent === 'number' && Number.isFinite(p.prefs.pinContextPercent) ? Math.max(5, Math.min(50, Math.round(p.prefs.pinContextPercent))) : 50, tempHours: p.prefs?.tempHours ?? 3, archiveDays: normArchiveDays(p.prefs?.archiveDays), startup: normStartup(p.prefs?.startup), tempShow: Number.isInteger(p.prefs?.tempShow) ? Math.max(0, Math.min(6, p.prefs.tempShow)) : 2, tempShowStreaming: p.prefs?.tempShowStreaming !== false, tempShowDone: p.prefs?.tempShowDone !== false, draftSurvive: ['off', 'new', 'chats', 'both'].includes(p.prefs?.draftSurvive) ? p.prefs.draftSurvive : 'both', fontBody: p.prefs?.fontBody ?? 'system', fontMono: p.prefs?.fontMono ?? 'system', fontHeader: p.prefs?.fontHeader ?? 'system', modelPrimary: p.prefs?.modelPrimary ?? ({ none: 'id', name: 'name', provider: 'id', both: 'name' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'name', modelSecondary: p.prefs?.modelSecondary ?? ({ none: 'none', name: 'none', provider: 'provider', both: 'provider' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'none', paletteMax: p.prefs?.paletteMax ?? 320, chatWidth: p.prefs?.chatWidth ?? 'standard', settingsWidth: p.prefs?.settingsWidth ?? 1024, settingsHeight: p.prefs?.settingsHeight ?? 780, modelPickerHeight: p.prefs?.modelPickerHeight ?? 480, showModelPricing: p.prefs?.showModelPricing ?? false, showContextMeter: p.prefs?.showContextMeter ?? true, replyModelLabel: ['name', 'slug', 'name-endpoint', 'slug-endpoint'].includes(p.prefs?.replyModelLabel) ? p.prefs.replyModelLabel : 'name', replyStats: Array.isArray(p.prefs?.replyStats) ? [...new Set(p.prefs.replyStats.filter((x: unknown): x is ReplyMetric => x === 'tps' || x === 'tokens' || x === 'time' || x === 'cost'))] : [...DEFAULT_REPLY_STATS], titleEp: p.prefs?.titleEp ?? '', titleModel: p.prefs?.titleModel ?? '', compactEp: typeof p.prefs?.compactEp === 'string' ? p.prefs.compactEp : 'main', compactModel: p.prefs?.compactModel ?? '', recallEp: p.prefs?.recallEp ?? '', recallModel: p.prefs?.recallModel ?? '', helperEffort: normHelperEffort(p.prefs?.helperEffort), routingMode: ['ordered', 'fastest', 'cheapest'].includes(p.prefs?.routingMode) ? p.prefs.routingMode : 'ordered', sidebarWidth: p.prefs?.sidebarWidth ?? 288, widgetWidth: p.prefs?.widgetWidth ?? 320, workspaceWidth: typeof p.prefs?.workspaceWidth === 'number' && p.prefs.workspaceWidth <= 1 ? p.prefs.workspaceWidth : 0.4, workspaceSplit: typeof p.prefs?.workspaceSplit === 'number' ? p.prefs.workspaceSplit : 0.2, modalBlur: p.prefs?.modalBlur ?? 12, settingsOpacity: p.prefs?.settingsOpacity ?? 55, temporaryByDefault: p.prefs?.temporaryByDefault ?? false, streamFade: typeof p.prefs?.streamFade === 'number' && p.prefs.streamFade >= 0 && p.prefs.streamFade <= 1 ? p.prefs.streamFade : 0.3, streamMd: p.prefs?.streamMd ?? true, proxyMode: p.prefs?.proxyMode === 'always' || p.prefs?.proxyMode === 'off' ? p.prefs.proxyMode : 'auto', glassComposer: p.prefs?.glassComposer ?? true, glassBlur: typeof p.prefs?.glassBlur === 'number' && Number.isFinite(p.prefs.glassBlur) ? Math.max(0, Math.min(40, Math.round(p.prefs.glassBlur))) : 14, glassOpacity: typeof p.prefs?.glassOpacity === 'number' && Number.isFinite(p.prefs.glassOpacity) ? Math.max(0, Math.min(100, Math.round(p.prefs.glassOpacity))) : 80, showDisabledFeatures: p.prefs?.showDisabledFeatures === true, stylePreset: normStylePreset(p.prefs?.stylePreset), density: normDensity(p.prefs?.density), uiSpacing: normSpacing(p.prefs?.uiSpacing), showTimestamps: p.prefs?.showTimestamps === true, alwaysShowActions: p.prefs?.alwaysShowActions === true, textScale: typeof p.prefs?.textScale === 'number' && Number.isFinite(p.prefs.textScale) ? Math.round(Math.min(200, Math.max(50, p.prefs.textScale))) : 100, codeWrap: p.prefs?.codeWrap === true, reduceTransparency: p.prefs?.reduceTransparency === true, promptRecall: normPromptRecall(p.prefs?.promptRecall), highContrast: p.prefs?.highContrast === true }
+  p.favs = Array.isArray(p.favs) ? [...new Set(p.favs.filter((x: unknown) => typeof x === 'string' && x.includes('::')))] : []
+  p.prefs = { ...p.prefs, qualityFavs: normQualityFavs(p.prefs?.qualityFavs, (Array.isArray(p.qualities) ? p.qualities : DEFAULT_QUALITIES).map((q: Quality) => q.id)), favoritesSection: p.prefs?.favoritesSection !== false, hideFavoritesInProviders: p.prefs?.hideFavoritesInProviders !== false, collapsedProviders: Array.isArray(p.prefs?.collapsedProviders) ? p.prefs.collapsedProviders.filter((x: unknown) => typeof x === 'string') : [] }
+  // Image backgrounds were removed; drop their persisted settings.
+  if (p.prefs && typeof p.prefs === 'object') {
+    const legacy = p.prefs as Record<string, unknown>
+    delete legacy.bgImageOn
+    delete legacy.bgImage
+    delete legacy.bgImageBlur
+    delete legacy.bgImageDim
+    delete legacy.bgImageSaturation
+    delete legacy.bgImageTint
+  }
+  // The temporary-chat edge glow was removed; drop its old settings so
+  // imported and persisted configs do not keep dead controls alive.
+  delete (p.prefs as Record<string, unknown>).tempGlow
+  delete (p.prefs as Record<string, unknown>).tempGlowSent
+  p.tools = { ...DEFAULT_TOOLS, ...(p.tools ?? {}) }
+  p.toolMode = normToolMode(p.toolMode)
+  p.toolApproval = { ...DEFAULT_TOOL_APPROVAL, ...normToolApproval(p.toolApproval) }
+  // Only boolean flags for known tools survive a reload.
+  // Older builds remembered consent per tool; the prompt is shared now,
+  // so any saved "do not ask" answer carries over to the one flag.
+  p.toolConsent = p.toolConsent === true || (!!p.toolConsent && typeof p.toolConsent === 'object' && Object.values(p.toolConsent).some((v) => v === true))
+  p.runJournal = normRunJournal(p.runJournal)
+  p.mcps = normMcpServers(p.mcps)
+  p.imageGen = normImageGen(p.imageGen)
+  p.codeRun = normCodeRun(p.codeRun)
+  p.voicePrefs = normVoice(p.voicePrefs)
+  p.search = normSearch(p.search)
+  p.researchRounds = normResearchAgentRounds(p.researchRounds)
+  // The research depth is chosen per run, so no default is persisted.
+  delete p.research
+  p.researchPanel = null
+  p.skills = normSkills(p.skills).skills
+  if (typeof p.pr !== 'string') p.pr = ''
+  // New installs start with the three supported chat presets. Rehydration
+  // after a reload keeps any prompts the user adds later.
+  if (!Array.isArray(p.prompts) || !p.prompts.length) p.prompts = DEFAULT_PROMPT_PRESETS.map((x) => ({ ...x }))
+  if (!p.pr && p.prompts.some((x: Prompt) => x.id === 'software-engineering')) p.pr = 'software-engineering'
+  p.memories = Array.isArray(p.memories) ? p.memories : []
+  p.globalPrompt = normGlobalPrompt(p.globalPrompt)
+  // The shipped general prompt changed; installs that never edited the old
+  // one pick up the replacement, while edited prompts are left alone.
+  if (p.globalPrompt.text.startsWith('You are a helpful general-purpose assistant.')) p.globalPrompt.text = GENERAL_PROMPT_TEXT
+  p.globalPrompt.qualities = normQualities(p.globalPrompt.qualities, p.qualities.map((q: Quality) => q.id))
+  // A deleted or renamed preset must never leave the composer pointing at
+  // a prompt that is no longer in the list.
+  if (!p.prompts.some((x: Prompt) => x.id === p.pr)) p.pr = p.prompts[0]?.id ?? ''
+  // Turn the global prompt on by default (the general-purpose base). Existing
+  // installs that never configured it migrate over too, so the new default
+  // takes effect without wiping a user's own edits.
+  if (!p.globalPrompt.on && !p.globalPrompt.text && !p.globalPrompt.qualities.length) {
+    p.globalPrompt = { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] }
+  }
+  p.features = { ...DEFAULT_FEATURES, ...(typeof p.features === 'object' && p.features ? p.features : {}) }
+  for (const k of Object.keys(DEFAULT_FEATURES) as FeatureId[]) if (typeof (p.features as Record<string, unknown>)[k] !== 'boolean') (p.features as Record<string, unknown>)[k] = DEFAULT_FEATURES[k]
+  // Persisted feature order: drop unknown ids, append any missing features in default order.
+  p.featureOrder = normFeatureOrder(p.featureOrder)
+  p.libraryShow = { ...DEFAULT_LIBRARY_SHOW, ...(typeof p.libraryShow === 'object' && p.libraryShow ? p.libraryShow : {}) }
+  // Migrate legacy canvasPrefs to workspacePrefs
+  p.workspacePrefs = { defaultView: 'pinned', autoOpen: true, autoFollow: true, ...(p.workspacePrefs ?? {}) }
+  // Migrate legacy per-message canvas groups into first-class Workspace entities
+  if (!p.workspaces) {
+    const { workspaces, selectedRevision } = migrateLegacyCanvasGroups(p.chats ?? [])
+    p.workspaces = workspaces
+    p.selectedRevision = selectedRevision
+  } else {
+    p.workspaces = p.workspaces ?? {}
+    p.selectedRevision = p.selectedRevision ?? {}
+  }
+  p.advanced = normAdvanced(p.advanced)
+  p.shares = Array.isArray(p.shares) ? p.shares.filter((r: any) => r && typeof r.id === 'string' && typeof r.chatId === 'string').map((r: any) => ({
+    id: String(r.id),
+    chatId: String(r.chatId),
+    url: typeof r.url === 'string' ? r.url : '',
+    token: typeof r.token === 'string' ? r.token : '',
+    hash: typeof r.hash === 'string' ? r.hash : '',
+    at: Number(r.at) || 0,
+    auto: r.auto === true,
+    private: r.private === true,
+  })) : []
+  p.memoryPrefs = normMemoryPrefs(p.memoryPrefs)
+  if (!p.routeStats || typeof p.routeStats !== 'object') p.routeStats = {}
+  else {
+    for (const [k, v] of Object.entries(p.routeStats)) {
+      if (!v || typeof v !== 'object' || !Number.isFinite((v as RouteStat).calls)) delete (p.routeStats as Record<string, unknown>)[k]
+      else (p.routeStats as Record<string, RouteStat>)[k] = { calls: Math.max(0, Math.floor((v as RouteStat).calls)), fails: Math.max(0, Math.floor((v as RouteStat).fails ?? 0)), ms: Math.max(0, Number((v as RouteStat).ms) || 0) }
+    }
+    const keys = Object.keys(p.routeStats).slice(-300)
+    if (Object.keys(p.routeStats).length > 300) p.routeStats = Object.fromEntries(keys.map((k) => [k, p.routeStats[k]]))
+  }
+  p.arena = normArena(p.arena)
+  p.flashMsg = null
+  p.docPrefs = normDocs(p.docPrefs)
+  p.widgetPrefs = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, activePromptsOnly: false, charsPerToken: 4, hideDoneTodos: false, ...(p.widgetPrefs ?? {}) }
+  p.widgetPrefs.widgetOrder = [...new Set([...(p.widgetPrefs.widgetOrder ?? []), ...WIDGETS.map(([k]) => k)])].filter((k) => k !== 'ctx')
+  p.stats = { ...ZERO(), ...p.stats }
+  p.eps = (p.eps ?? []).map((e: Ep) => ({ ...e, modelsMode: e.modelsMode ?? 'separate', models: e.models?.length ? e.models : [e.model], modelNames: e.modelNames ?? {}, modelContext: e.modelContext ?? {}, modelModalities: e.modelModalities ?? {}, modelProviders: e.modelProviders ?? {}, modelTiers: e.modelTiers ?? {}, prices: e.prices ?? {} }))
+
+  p.pls = (p.pls ?? []).map((pl: Pl) => ({ ...pl, e: (pl.e ?? []).flatMap((ref) => {
+    if (ref.includes('::')) return [ref]
+    const ep = p.eps.find((item: Ep) => item.id === ref)
+    return ep ? modelsOf(ep).map((model) => `${ep.id}::${model}`) : [ref]
+  }) }))
+  if (Array.isArray(p.cmds)) {
+    const defaults: Cmd[] = [
+      { id: 'k4', name: 'explain', desc: 'Explain a concept clearly', in: 'text', sys: 'Explain the topic clearly, define unfamiliar terms, and use a concrete example.', tpl: '{{input}}', pl: '', on: true, args: '<topic>' },
+      { id: 'k5', name: 'rewrite', desc: 'Rewrite text for clarity', in: 'text', sys: 'Rewrite the provided text for clarity and flow while preserving its meaning. Return only the rewrite.', tpl: '{{input}}', pl: '', on: true, args: '<text>' },
+      { id: 'k6', name: 'translate', desc: 'Translate text', in: 'text', sys: 'Translate the provided text into the language requested. If no target language is specified, ask which language.', tpl: '{{input}}', pl: '', on: true, args: '<text> to <language>' },
+      { id: 'k7', name: 'brainstorm', desc: 'Generate useful ideas', in: 'text', sys: 'Generate varied, practical ideas. Keep each idea distinct and briefly explain why it may work.', tpl: '{{input}}', pl: '', on: true, args: '<topic>' },
+    ]
+    for (const c of defaults) if (!p.cmds.some((x: Cmd) => x.name === c.name || x.id === c.id)) p.cmds.push(c)
+  }
+  return p
+}
+
 export const useS = create<S>()(
   persist(
     (baseSet, get) => {
@@ -4067,204 +4269,7 @@ export const useS = create<S>()(
     },
     {
       name: 'byok.v1', version: STORE_VERSION, storage: persistStorage,
-      migrate: (p: any, v: number) => {
-        delete p.settingsScope
-        p.qualities = normQualityList(p.qualities)
-        if (v < 26) {
-          // The old chat presets are replaced by exactly three supported ones.
-          // Match by id or name so an edited copy keeps its id, while the
-          // prompt-architect role always receives the current contract text.
-          const old = Array.isArray(p.prompts) ? p.prompts : []
-          const kept = DEFAULT_PROMPT_PRESETS.map((preset) => {
-            if (preset.id === 'architect') return { ...preset }
-            const match = old.find((x: Prompt) => x?.id === preset.id || String(x?.name ?? '').toLowerCase() === preset.name.toLowerCase())
-            return match ? { ...match, id: preset.id, name: preset.name } : { ...preset }
-          })
-          p.prompts = kept
-          if (!kept.some((x) => x.id === p.pr)) p.pr = 'software-engineering'
-        }
-        if (v < 11) {
-          const hasUserData = !!(p.eps?.length || p.chats?.length || p.pls?.length || p.prompts?.some((x: any) => !['general', 'creativity', 'concise', 'architect', 's1', 's2', 's3'].includes(x.id)))
-          p.setupDone = hasUserData
-        }
-        if (v < 18) {
-          const old = typeof p.theme === 'string' ? p.theme : undefined
-          const oldCustom = p.customColors
-          if (typeof p.themeMode !== 'string') p.themeMode = 'system'
-          const normDark = normThemeKeyOf(p.themeDark, true)
-          const normLight = normThemeKeyOf(p.themeLight, false)
-          p.themeDark = (normDark ?? 'twilight') as any
-          p.themeLight = (normLight ?? 'twilight-light') as any
-          const oldKey = normThemeKeyOf(old, (p.themeMode ?? 'dark') !== 'light')
-          if (oldKey && oldKey !== 'custom') { p.themeMode = 'dark' as any; p.themeDark = oldKey as any }
-          else if (oldKey === 'custom' || old === 'custom') p.themeDark = 'custom'
-          if (oldCustom && typeof oldCustom === 'object') p.customDarkColors = { ...DEFAULT_CUSTOM_COLORS, ...oldCustom }
-          delete p.theme
-          delete p.customColors
-        }
-        // Folders were renamed to projects (v21): the sidebar groups, chat
-        // association, and per-project context all move under the new names.
-        if (v < 21) {
-          const src = Array.isArray(p.projects) ? p.projects : Array.isArray(p.folders) ? p.folders : []
-          p.projects = src.map((f: any) => ({
-            id: String(f?.id ?? ''),
-            name: String(f?.name ?? 'New project').slice(0, 40),
-            open: f?.open !== false,
-            createdAt: Number(f?.createdAt) || 0,
-            context: Array.isArray(f?.context) ? f.context.filter((x: any) => x && typeof x.id === 'string' && typeof x.name === 'string' && typeof x.text === 'string') : undefined,
-            shareWorkspaces: f?.shareWorkspaces !== false,
-          })).filter((f: any) => f.id)
-          delete p.folders
-          if (Array.isArray(p.chats)) p.chats = p.chats.map((c: any) => (c && typeof c === 'object' && typeof c.folder === 'string' && c.project === undefined ? { ...c, project: c.folder } : c))
-        }
-        delete p.activeProject
-        p.customDarkColors = { ...DEFAULT_CUSTOM_COLORS, ...(p.customDarkColors ?? {}) }
-        p.customLightColors = { ...DEFAULT_CUSTOM_LIGHT_COLORS, ...(p.customLightColors ?? {}) }
-        p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
-        p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
-        p.researchRounds = normResearchAgentRounds(p.researchRounds)
-        p.eps = (p.eps ?? []).map((e: Ep) => {
-          const oldGoogle = e.preset === 'Gemini' || (/generativelanguage\.googleapis\.com/i.test(e.url) && e.name === 'Gemini')
-          const preset = oldGoogle ? 'Google' : e.preset
-          const endpointId = e.endpointId ?? (preset ? PRE[preset]?.[2] : '')
-          const directAuthor = !/openrouter\.ai/i.test(e.url) && (e.endpointFilter ?? (preset ? PRE[preset]?.[3] : 'author')) === 'author' ? endpointId : ''
-          const strip = (id: string) => directAuthor && id.toLowerCase().startsWith(`${directAuthor.toLowerCase()}/`) ? id.slice(directAuthor.length + 1) : id
-          const remap = (obj?: Record<string, any>) => obj ? Object.fromEntries(Object.entries(obj).map(([id, value]) => [strip(id), value])) : obj
-          return { ...e, ...(preset ? { preset } : {}), name: oldGoogle && e.name === 'Gemini' ? 'Google' : e.name, endpointId, endpointFilter: e.endpointFilter ?? (preset ? PRE[preset]?.[3] : undefined), model: strip(e.model), models: e.models?.map(strip), modelNames: remap(e.modelNames), modelContext: remap(e.modelContext), modelModalities: remap(e.modelModalities), modelProviders: remap(e.modelProviders), modelTiers: remap(e.modelTiers), modelEfforts: remap(e.modelEfforts), modelEffortSource: remap(e.modelEffortSource), modelParams: remap(e.modelParams), prices: remap(e.prices) }
-        })
-        // Effort is only ever a level the reader chose; the removed automatic
-        // mode ('auto') now means no level at all.
-        if (p.effort) p.effort = Object.fromEntries(Object.entries(p.effort).map(([id, value]: [string, any]) => [id, typeof value === 'number' ? (value <= 0 ? '' : value < 34 ? 'low' : value < 68 ? 'medium' : 'high') : value]).filter(([, value]) => value && String(value).toLowerCase() !== 'off' && String(value).toLowerCase() !== 'auto'))
-        delete p.allow
-        delete p.fetchMode
-        if (p.tools) delete p.tools.fetch
-        if (v < 2) {
-          p.eps = (p.eps ?? []).filter((e: any) => !(['e1', 'e2'].includes(e.id) && !e.key))
-          p.pls = (p.pls ?? []).filter((x: any) => x.id !== 'p1')
-          p.chats = (p.chats ?? []).filter((c: any) => !['c1', 'c2', 'c3'].includes(c.id))
-          p.sel = null; p.chat = ''
-        }
-        if (p.prefs && p.prefs.autoTitle === undefined) {
-          p.prefs.autoTitle = true
-          p.prefs.titleEp = ''
-        }
-        if (p.prefs && p.prefs.showTps === undefined) p.prefs.showTps = false
-        p.prefs = { ...p.prefs, hideFavoriteProvider: p.prefs?.hideFavoriteProvider === true, revertSend: p.prefs?.revertSend === true, logDetail: normLogDetail(p.prefs?.logDetail), logTiming: p.prefs?.logTiming !== false, logModels: p.prefs?.logModels !== false, codeLines: p.prefs?.codeLines === true, codeMaxHeight: typeof p.prefs?.codeMaxHeight === 'number' && Number.isFinite(p.prefs.codeMaxHeight) ? Math.max(0, Math.min(1200, Math.round(p.prefs.codeMaxHeight))) : 0, pinContext: p.prefs?.pinContext !== false, pinContextPercent: typeof p.prefs?.pinContextPercent === 'number' && Number.isFinite(p.prefs.pinContextPercent) ? Math.max(5, Math.min(50, Math.round(p.prefs.pinContextPercent))) : 50, tempHours: p.prefs?.tempHours ?? 3, archiveDays: normArchiveDays(p.prefs?.archiveDays), startup: normStartup(p.prefs?.startup), tempShow: Number.isInteger(p.prefs?.tempShow) ? Math.max(0, Math.min(6, p.prefs.tempShow)) : 2, tempShowStreaming: p.prefs?.tempShowStreaming !== false, tempShowDone: p.prefs?.tempShowDone !== false, draftSurvive: ['off', 'new', 'chats', 'both'].includes(p.prefs?.draftSurvive) ? p.prefs.draftSurvive : 'both', fontBody: p.prefs?.fontBody ?? 'system', fontMono: p.prefs?.fontMono ?? 'system', fontHeader: p.prefs?.fontHeader ?? 'system', modelPrimary: p.prefs?.modelPrimary ?? ({ none: 'id', name: 'name', provider: 'id', both: 'name' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'name', modelSecondary: p.prefs?.modelSecondary ?? ({ none: 'none', name: 'none', provider: 'provider', both: 'provider' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'none', paletteMax: p.prefs?.paletteMax ?? 320, chatWidth: p.prefs?.chatWidth ?? 'standard', settingsWidth: p.prefs?.settingsWidth ?? 1024, settingsHeight: p.prefs?.settingsHeight ?? 780, modelPickerHeight: p.prefs?.modelPickerHeight ?? 480, showModelPricing: p.prefs?.showModelPricing ?? false, showContextMeter: p.prefs?.showContextMeter ?? true, replyModelLabel: ['name', 'slug', 'name-endpoint', 'slug-endpoint'].includes(p.prefs?.replyModelLabel) ? p.prefs.replyModelLabel : 'name', replyStats: Array.isArray(p.prefs?.replyStats) ? [...new Set(p.prefs.replyStats.filter((x: unknown): x is ReplyMetric => x === 'tps' || x === 'tokens' || x === 'time' || x === 'cost'))] : [...DEFAULT_REPLY_STATS], titleEp: p.prefs?.titleEp ?? '', titleModel: p.prefs?.titleModel ?? '', compactEp: typeof p.prefs?.compactEp === 'string' ? p.prefs.compactEp : 'main', compactModel: p.prefs?.compactModel ?? '', recallEp: p.prefs?.recallEp ?? '', recallModel: p.prefs?.recallModel ?? '', helperEffort: normHelperEffort(p.prefs?.helperEffort), routingMode: ['ordered', 'fastest', 'cheapest'].includes(p.prefs?.routingMode) ? p.prefs.routingMode : 'ordered', sidebarWidth: p.prefs?.sidebarWidth ?? 288, widgetWidth: p.prefs?.widgetWidth ?? 320, workspaceWidth: typeof p.prefs?.workspaceWidth === 'number' && p.prefs.workspaceWidth <= 1 ? p.prefs.workspaceWidth : 0.4, workspaceSplit: typeof p.prefs?.workspaceSplit === 'number' ? p.prefs.workspaceSplit : 0.2, modalBlur: p.prefs?.modalBlur ?? 12, settingsOpacity: p.prefs?.settingsOpacity ?? 55, temporaryByDefault: p.prefs?.temporaryByDefault ?? false, streamFade: typeof p.prefs?.streamFade === 'number' && p.prefs.streamFade >= 0 && p.prefs.streamFade <= 1 ? p.prefs.streamFade : 0.3, streamMd: p.prefs?.streamMd ?? true, proxyMode: p.prefs?.proxyMode === 'always' || p.prefs?.proxyMode === 'off' ? p.prefs.proxyMode : 'auto', glassComposer: p.prefs?.glassComposer ?? true, glassBlur: typeof p.prefs?.glassBlur === 'number' && Number.isFinite(p.prefs.glassBlur) ? Math.max(0, Math.min(40, Math.round(p.prefs.glassBlur))) : 14, glassOpacity: typeof p.prefs?.glassOpacity === 'number' && Number.isFinite(p.prefs.glassOpacity) ? Math.max(0, Math.min(100, Math.round(p.prefs.glassOpacity))) : 80, showDisabledFeatures: p.prefs?.showDisabledFeatures === true, stylePreset: normStylePreset(p.prefs?.stylePreset), density: normDensity(p.prefs?.density), uiSpacing: normSpacing(p.prefs?.uiSpacing), showTimestamps: p.prefs?.showTimestamps === true, alwaysShowActions: p.prefs?.alwaysShowActions === true, textScale: typeof p.prefs?.textScale === 'number' && Number.isFinite(p.prefs.textScale) ? Math.round(Math.min(200, Math.max(50, p.prefs.textScale))) : 100, codeWrap: p.prefs?.codeWrap === true, reduceTransparency: p.prefs?.reduceTransparency === true, promptRecall: normPromptRecall(p.prefs?.promptRecall), highContrast: p.prefs?.highContrast === true }
-        p.favs = Array.isArray(p.favs) ? [...new Set(p.favs.filter((x: unknown) => typeof x === 'string' && x.includes('::')))] : []
-        p.prefs = { ...p.prefs, qualityFavs: normQualityFavs(p.prefs?.qualityFavs, (Array.isArray(p.qualities) ? p.qualities : DEFAULT_QUALITIES).map((q: Quality) => q.id)), favoritesSection: p.prefs?.favoritesSection !== false, hideFavoritesInProviders: p.prefs?.hideFavoritesInProviders !== false, collapsedProviders: Array.isArray(p.prefs?.collapsedProviders) ? p.prefs.collapsedProviders.filter((x: unknown) => typeof x === 'string') : [] }
-        // Image backgrounds were removed; drop their persisted settings.
-        if (p.prefs && typeof p.prefs === 'object') {
-          const legacy = p.prefs as Record<string, unknown>
-          delete legacy.bgImageOn
-          delete legacy.bgImage
-          delete legacy.bgImageBlur
-          delete legacy.bgImageDim
-          delete legacy.bgImageSaturation
-          delete legacy.bgImageTint
-        }
-        // The temporary-chat edge glow was removed; drop its old settings so
-        // imported and persisted configs do not keep dead controls alive.
-        delete (p.prefs as Record<string, unknown>).tempGlow
-        delete (p.prefs as Record<string, unknown>).tempGlowSent
-        p.tools = { ...DEFAULT_TOOLS, ...(p.tools ?? {}) }
-        p.toolMode = normToolMode(p.toolMode)
-        p.toolApproval = { ...DEFAULT_TOOL_APPROVAL, ...normToolApproval(p.toolApproval) }
-        // Only boolean flags for known tools survive a reload.
-        // Older builds remembered consent per tool; the prompt is shared now,
-        // so any saved "do not ask" answer carries over to the one flag.
-        p.toolConsent = p.toolConsent === true || (!!p.toolConsent && typeof p.toolConsent === 'object' && Object.values(p.toolConsent).some((v) => v === true))
-        p.runJournal = normRunJournal(p.runJournal)
-        p.mcps = normMcpServers(p.mcps)
-        p.imageGen = normImageGen(p.imageGen)
-        p.codeRun = normCodeRun(p.codeRun)
-        p.voicePrefs = normVoice(p.voicePrefs)
-        p.search = normSearch(p.search)
-        p.researchRounds = normResearchAgentRounds(p.researchRounds)
-        // The research depth is chosen per run, so no default is persisted.
-        delete p.research
-        p.researchPanel = null
-        p.skills = normSkills(p.skills).skills
-        if (typeof p.pr !== 'string') p.pr = ''
-        // New installs start with the three supported chat presets. Rehydration
-        // after a reload keeps any prompts the user adds later.
-        if (!Array.isArray(p.prompts) || !p.prompts.length) p.prompts = DEFAULT_PROMPT_PRESETS.map((x) => ({ ...x }))
-        if (!p.pr && p.prompts.some((x: Prompt) => x.id === 'software-engineering')) p.pr = 'software-engineering'
-        p.memories = Array.isArray(p.memories) ? p.memories : []
-        p.globalPrompt = normGlobalPrompt(p.globalPrompt)
-        // The shipped general prompt changed; installs that never edited the old
-        // one pick up the replacement, while edited prompts are left alone.
-        if (p.globalPrompt.text.startsWith('You are a helpful general-purpose assistant.')) p.globalPrompt.text = GENERAL_PROMPT_TEXT
-        p.globalPrompt.qualities = normQualities(p.globalPrompt.qualities, p.qualities.map((q: Quality) => q.id))
-        // A deleted or renamed preset must never leave the composer pointing at
-        // a prompt that is no longer in the list.
-        if (!p.prompts.some((x: Prompt) => x.id === p.pr)) p.pr = p.prompts[0]?.id ?? ''
-        // Turn the global prompt on by default (the general-purpose base). Existing
-        // installs that never configured it migrate over too, so the new default
-        // takes effect without wiping a user's own edits.
-        if (!p.globalPrompt.on && !p.globalPrompt.text && !p.globalPrompt.qualities.length) {
-          p.globalPrompt = { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] }
-        }
-        p.features = { ...DEFAULT_FEATURES, ...(typeof p.features === 'object' && p.features ? p.features : {}) }
-        for (const k of Object.keys(DEFAULT_FEATURES) as FeatureId[]) if (typeof (p.features as Record<string, unknown>)[k] !== 'boolean') (p.features as Record<string, unknown>)[k] = DEFAULT_FEATURES[k]
-        // Persisted feature order: drop unknown ids, append any missing features in default order.
-        p.featureOrder = normFeatureOrder(p.featureOrder)
-        p.libraryShow = { ...DEFAULT_LIBRARY_SHOW, ...(typeof p.libraryShow === 'object' && p.libraryShow ? p.libraryShow : {}) }
-        // Migrate legacy canvasPrefs to workspacePrefs
-        p.workspacePrefs = { defaultView: 'pinned', autoOpen: true, autoFollow: true, ...(p.workspacePrefs ?? {}) }
-        // Migrate legacy per-message canvas groups into first-class Workspace entities
-        if (!p.workspaces) {
-          const { workspaces, selectedRevision } = migrateLegacyCanvasGroups(p.chats ?? [])
-          p.workspaces = workspaces
-          p.selectedRevision = selectedRevision
-        } else {
-          p.workspaces = p.workspaces ?? {}
-          p.selectedRevision = p.selectedRevision ?? {}
-        }
-        p.advanced = normAdvanced(p.advanced)
-        p.shares = Array.isArray(p.shares) ? p.shares.filter((r: any) => r && typeof r.id === 'string' && typeof r.chatId === 'string').map((r: any) => ({
-          id: String(r.id),
-          chatId: String(r.chatId),
-          url: typeof r.url === 'string' ? r.url : '',
-          token: typeof r.token === 'string' ? r.token : '',
-          hash: typeof r.hash === 'string' ? r.hash : '',
-          at: Number(r.at) || 0,
-          auto: r.auto === true,
-          private: r.private === true,
-        })) : []
-        p.memoryPrefs = normMemoryPrefs(p.memoryPrefs)
-        if (!p.routeStats || typeof p.routeStats !== 'object') p.routeStats = {}
-        else {
-          for (const [k, v] of Object.entries(p.routeStats)) {
-            if (!v || typeof v !== 'object' || !Number.isFinite((v as RouteStat).calls)) delete (p.routeStats as Record<string, unknown>)[k]
-            else (p.routeStats as Record<string, RouteStat>)[k] = { calls: Math.max(0, Math.floor((v as RouteStat).calls)), fails: Math.max(0, Math.floor((v as RouteStat).fails ?? 0)), ms: Math.max(0, Number((v as RouteStat).ms) || 0) }
-          }
-          const keys = Object.keys(p.routeStats).slice(-300)
-          if (Object.keys(p.routeStats).length > 300) p.routeStats = Object.fromEntries(keys.map((k) => [k, p.routeStats[k]]))
-        }
-        p.arena = normArena(p.arena)
-        p.flashMsg = null
-        p.docPrefs = normDocs(p.docPrefs)
-        p.widgetPrefs = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, activePromptsOnly: false, charsPerToken: 4, hideDoneTodos: false, ...(p.widgetPrefs ?? {}) }
-        p.widgetPrefs.widgetOrder = [...new Set([...(p.widgetPrefs.widgetOrder ?? []), ...WIDGETS.map(([k]) => k)])].filter((k) => k !== 'ctx')
-        p.stats = { ...ZERO(), ...p.stats }
-        p.eps = (p.eps ?? []).map((e: Ep) => ({ ...e, modelsMode: e.modelsMode ?? 'separate', models: e.models?.length ? e.models : [e.model], modelNames: e.modelNames ?? {}, modelContext: e.modelContext ?? {}, modelModalities: e.modelModalities ?? {}, modelProviders: e.modelProviders ?? {}, modelTiers: e.modelTiers ?? {}, prices: e.prices ?? {} }))
-
-        p.pls = (p.pls ?? []).map((pl: Pl) => ({ ...pl, e: (pl.e ?? []).flatMap((ref) => {
-          if (ref.includes('::')) return [ref]
-          const ep = p.eps.find((item: Ep) => item.id === ref)
-          return ep ? modelsOf(ep).map((model) => `${ep.id}::${model}`) : [ref]
-        }) }))
-        if (Array.isArray(p.cmds)) {
-          const defaults: Cmd[] = [
-            { id: 'k4', name: 'explain', desc: 'Explain a concept clearly', in: 'text', sys: 'Explain the topic clearly, define unfamiliar terms, and use a concrete example.', tpl: '{{input}}', pl: '', on: true, args: '<topic>' },
-            { id: 'k5', name: 'rewrite', desc: 'Rewrite text for clarity', in: 'text', sys: 'Rewrite the provided text for clarity and flow while preserving its meaning. Return only the rewrite.', tpl: '{{input}}', pl: '', on: true, args: '<text>' },
-            { id: 'k6', name: 'translate', desc: 'Translate text', in: 'text', sys: 'Translate the provided text into the language requested. If no target language is specified, ask which language.', tpl: '{{input}}', pl: '', on: true, args: '<text> to <language>' },
-            { id: 'k7', name: 'brainstorm', desc: 'Generate useful ideas', in: 'text', sys: 'Generate varied, practical ideas. Keep each idea distinct and briefly explain why it may work.', tpl: '{{input}}', pl: '', on: true, args: '<topic>' },
-          ]
-          for (const c of defaults) if (!p.cmds.some((x: Cmd) => x.name === c.name || x.id === c.id)) p.cmds.push(c)
-        }
-        return p
-      },
+      migrate: migratePersisted,
       // Runs on every rehydrate (migrate only runs on version bumps): remap
       // removed theme keys and drop anything unknown so `data-t` is always valid.
       merge: (persisted, current) => {
