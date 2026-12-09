@@ -176,4 +176,7 @@ const server = createServer(async (req, res) => {
   }
 })
 
-server.listen(port, '0.0.0.0', () => console.log(`BYOK Chat listening on :${port}`))
+// Loopback by default: a public bind turns the proxy into a relay for the
+// whole network. Set HOST=0.0.0.0 (or a specific interface) to expose it.
+const host = process.env.HOST?.trim() || '127.0.0.1'
+server.listen(port, host, () => console.log(`BYOK Chat listening on ${host}:${port}`))

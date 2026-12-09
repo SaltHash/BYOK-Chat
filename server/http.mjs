@@ -17,6 +17,27 @@ export function requestHost(req) {
   try { return new URL(req.url).host } catch { return '' }
 }
 
+/* Whether a socket peer address is on this machine. Mirrors the check in
+ * mcpStdio.mjs. Localness is a property of the connection, never of a client
+ * header: a remote caller can claim any Host, so Host alone must never grant
+ * private-address access (audit F1). */
+export function isLoopbackAddress(address) {
+  const value = String(address || '').toLowerCase()
+  return value === '::1' || value === '::ffff:127.0.0.1' || value.startsWith('127.')
+}
+
+/* True when the request provably came from this machine. When a socket peer
+ * exists (the Node host) the peer decides and the Host header is ignored.
+ * When no socket exists (the Worker, where the host comes from the routed
+ * URL and cannot be claimed, and unit tests with Fetch Request objects) fall
+ * back to the request host. */
+export function requestIsLocal(req) {
+  const peer = req?.socket?.remoteAddress
+  if (peer) return isLoopbackAddress(peer)
+  const name = requestHost(req).replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase()
+  return name === 'localhost' || name === '127.0.0.1' || name === '::1' || name.endsWith('.localhost')
+}
+
 export function bearerToken(req) {
   const m = /^Bearer (.+)$/.exec(headerValue(req, 'authorization').trim())
   return m ? m[1] : ''
