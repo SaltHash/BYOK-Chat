@@ -11,7 +11,7 @@ import { shareBackend } from './shareStore.mjs'
 import { handleShareCreate, handleShareGet, handleShareUpdate, shareIdOf } from './share.mjs'
 import { clientIp, headerValue, jsonResult, readBodyText, requestHost, sameOrigin } from './http.mjs'
 import { apiMock } from './mock.mjs'
-import { overRateLimit, bumpRateLimit } from './ratelimit.mjs'
+import { overRateLimit, bumpRateLimit, overByteBudget, bumpByteBudget } from './ratelimit.mjs'
 
 // Hard server-side caps. Per-request tuning arrives from the user's search
 // settings in Settings → Tools → Web search and is bounded below.
@@ -27,9 +27,22 @@ const searchLimit = new Map()
 const extractLimit = new Map()
 const syncLimit = new Map()
 const shareLimit = new Map()
+const syncBytes = new Map()
+const shareBytes = new Map()
+/* Per-IP byte budgets per minute (audit F10). Request counts alone allowed
+ * ~240 MB/min/IP of sync storage through 30 max-size bodies. A first sync
+ * legitimately moves many megabytes, so the sync budget is generous; share
+ * bodies are capped at 1.2 MB each, so their budget allows about ten a
+ * minute. Declared Content-Length is charged before the body is read. */
+export const SYNC_BYTE_BUDGET = 32_000_000
+export const SHARE_BYTE_BUDGET = 12_000_000
+const declaredBytes = (req) => {
+  const n = Number(headerValue(req, 'content-length'))
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
 const searchCache = new Map()
 
-export { overRateLimit, bumpRateLimit }
+export { overRateLimit, bumpRateLimit, overByteBudget, bumpByteBudget }
 
 export function searchStatus(env = {}) {
   const apiKeys = Object.fromEntries(Object.keys(SEARCH_API_PROVIDERS).map((id) => [id, Boolean(apiKeyFor(id, env))]))
@@ -256,6 +269,11 @@ export async function apiSync(req, env = process.env) {
   const now = Date.now()
   if (overRateLimit(syncLimit, ip, now)) return jsonResult(429, { error: 'Sync limit reached. Try again in a minute.' }, { 'retry-after': '60' })
   bumpRateLimit(syncLimit, ip, now)
+  if (url.pathname === '/api/sync/push' && req.method === 'POST') {
+    const bytes = declaredBytes(req)
+    if (overByteBudget(syncBytes, ip, now, bytes, SYNC_BYTE_BUDGET)) return jsonResult(429, { error: 'Sync budget reached. Try again in a minute.', code: 'byte_budget' }, { 'retry-after': '60' })
+    bumpByteBudget(syncBytes, ip, now, bytes)
+  }
   // State-changing sync calls are same-origin only. Pulls authenticate with a
   // bearer token, which cross-origin pages cannot attach without a CORS
   // preflight, so GET /api/sync/pull stays available to browsers as-is.
@@ -312,6 +330,11 @@ export async function apiShare(req, env = process.env) {
   const now = Date.now()
   if (overRateLimit(shareLimit, ip, now)) return jsonResult(429, { error: 'Share limit reached. Try again in a minute.' }, { 'retry-after': '60' })
   bumpRateLimit(shareLimit, ip, now)
+  if ((isCreate && req.method === 'POST') || (id && req.method === 'POST')) {
+    const bytes = declaredBytes(req)
+    if (overByteBudget(shareBytes, ip, now, bytes, SHARE_BYTE_BUDGET)) return jsonResult(429, { error: 'Share budget reached. Try again in a minute.', code: 'byte_budget' }, { 'retry-after': '60' })
+    bumpByteBudget(shareBytes, ip, now, bytes)
+  }
   const isUpdate = !isCreate && req.method === 'POST'
   if (isCreate && req.method !== 'POST') return jsonResult(405, { error: 'Method not allowed' }, { allow: 'POST' })
   if (!isCreate && !isUpdate && req.method !== 'GET' && req.method !== 'HEAD') return jsonResult(405, { error: 'Method not allowed' }, { allow: 'GET, HEAD, POST' })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apiRoute, overRateLimit, bumpRateLimit, searchFailureBody, searchFailureStatus, syncFailureResult } from './api.mjs'
+import { apiRoute, overRateLimit, bumpRateLimit, overByteBudget, bumpByteBudget, SYNC_BYTE_BUDGET, SHARE_BYTE_BUDGET, searchFailureBody, searchFailureStatus, syncFailureResult } from './api.mjs'
 
 test('apiRoute hands non-API paths back to the host and answers API 404s as JSON', async () => {
   const req = (url, method = 'GET') => ({ method, url, headers: {} })
@@ -31,6 +31,24 @@ test('rate limiting slides instead of resetting on a fixed window', () => {
   assert.equal(overRateLimit(bucket, 'b', start + 30), false)
   // The earliest hits fall out of the window hit by hit.
   assert.equal(overRateLimit(bucket, 'a', start + 60_001), false)
+})
+
+test('per-IP byte budgets cap total stored bytes per minute (F10)', () => {
+  const bucket = new Map()
+  const start = 2_000_000
+  const ip = '203.0.113.7'
+  // Sync: four 8 MB pushes fit the 32 MB budget; a fifth is over.
+  for (let i = 0; i < 4; i++) {
+    assert.equal(overByteBudget(bucket, ip, start + i, 8_000_000, SYNC_BYTE_BUDGET), false)
+    bumpByteBudget(bucket, ip, start + i, 8_000_000)
+  }
+  assert.equal(overByteBudget(bucket, ip, start + 5, 8_000_000, SYNC_BYTE_BUDGET), true)
+  // Another IP has its own budget, and the window slides it away.
+  assert.equal(overByteBudget(bucket, '203.0.113.8', start + 5, 8_000_000, SYNC_BYTE_BUDGET), false)
+  assert.equal(overByteBudget(bucket, ip, start + 60_001, 8_000_000, SYNC_BYTE_BUDGET), false)
+  // Share budget is smaller, matching the 1.2 MB body cap.
+  assert.ok(SHARE_BYTE_BUDGET < SYNC_BYTE_BUDGET)
+  assert.ok(SHARE_BYTE_BUDGET >= 10 * 1_200_000)
 })
 
 test('an unreadable page answers 422 instead of 502', async () => {
