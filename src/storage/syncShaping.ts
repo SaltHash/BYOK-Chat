@@ -11,7 +11,7 @@
  *   - project names and file names, without the extracted file text;
  *   - settings, without credentials unless the user explicitly opted in.
  *
- * Uploaded file bytes, workspace file bodies, system prompts, raw
+ * Uploaded file bodies, workspace file bodies, removed preset prompts, raw
  * request/response bodies, retry alternatives and older workspace revisions
  * stay local. Shapes are plain data, so the module is pure and unit-testable.
  */

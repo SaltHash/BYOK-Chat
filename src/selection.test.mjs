@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { allOrderedModels, stepModelSelection, stepPromptSelection, nextThemeKey, nextThemePatch } from './selection'
+import { allOrderedModels, stepModelSelection, nextThemeKey, nextThemePatch } from './selection'
 
 const eps = [
   { id: 'a', model: 'a1', models: ['a1', 'a2'] },
@@ -42,14 +42,6 @@ test('a single model stays put in both directions', () => {
 test('no endpoints means no selection to step to', () => {
   assert.equal(stepModelSelection([], null, 1), null)
   assert.equal(stepModelSelection([], null, -1), null)
-})
-
-test('prompt stepping cycles through the configured prompts', () => {
-  const prompts = [{ id: 'p1' }, { id: 'p2' }]
-  assert.equal(stepPromptSelection(prompts, 'p1'), 'p2')
-  assert.equal(stepPromptSelection(prompts, 'p2'), 'p1')
-  assert.equal(stepPromptSelection(prompts, ''), 'p1')
-  assert.equal(stepPromptSelection([], 'p1'), '')
 })
 
 test('theme cycling walks the active mode and includes the custom palette', () => {

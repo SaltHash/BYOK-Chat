@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Server, Play, MessageSquare, Keyboard, RotateCcw, Download, Upload, FileText, Trash2, CircleCheck, CircleX, Gauge, ShieldCheck, DatabaseBackup, GitMerge, CalendarDays, RefreshCw, ArchiveRestore } from 'lucide-react'
 import { useS, dl, BLANK, THEMES, themePatch, DEFAULT_FEATURES, DEFAULT_PREFS, DEFAULT_PARAMS, DEFAULT_WIDGET_PREFS, normCustomTheme, modelsOf, modelNameOf, normSearch, normAdvanced, normFeatureOrder, normDocs, featOn, errText, storageUsage, QUOTA_FLAG, type Ep, type Kind, type FeatureId } from '../store'
+import { normQualityList } from '../flair'
 import { normSkills } from '../skills'
 import { normMcpServers } from '../mcp'
 import { normImageGen } from '../imagegen'
@@ -507,7 +508,7 @@ export function DataTab() {
         const w = v as Record<string, unknown>
         const out: Record<string, any> = {}
         for (const k of ['usageGroup', 'usageMode', 'usageFormat', 'usagePeriod', 'timeUnit', 'usageFrom', 'usageTo']) if (typeof w[k] === 'string') out[k] = w[k]
-        for (const k of ['usageTotal', 'lastSpeed', 'showDisabledEndpoints', 'activePromptsOnly', 'hideDoneTodos']) if (typeof w[k] === 'boolean') out[k] = w[k]
+        for (const k of ['usageTotal', 'lastSpeed', 'showDisabledEndpoints', 'hideDoneTodos']) if (typeof w[k] === 'boolean') out[k] = w[k]
         for (const k of ['contextLimit', 'scratchRows', 'snippetLimit', 'costDecimals', 'charsPerToken']) if (Number.isFinite(Number(w[k]))) out[k] = Number(w[k])
         for (const k of ['widgetOrder', 'shortcuts']) if (Array.isArray(w[k])) out[k] = (w[k] as unknown[]).filter((x): x is string => typeof x === 'string' && (k !== 'shortcuts' || KEYS.some(([id]) => id === x)))
         return out
@@ -529,7 +530,7 @@ export function DataTab() {
         const validTodos = Array.isArray(j.todos) ? j.todos.filter((x: any) => x && typeof x.id === 'string' && typeof x.t === 'string').map((x: any) => ({ id: x.id, t: String(x.t).slice(0, 500), done: x.done === true })) : []
         return {
         ...(imports.eps ? { eps: m('eps', st.eps).map((e: Ep) => ({ ...e, models: Array.isArray(e.models) ? e.models.filter((x: unknown) => typeof x === 'string') : [], key: merge && !e.key ? st.eps.find((x) => x.id === e.id)?.key || '' : e.key })), ...(validSel ? { sel: validSel } : {}), ...(Array.isArray(j.favs) ? { favs: merge ? [...new Set([...st.favs, ...validFavs])] : validFavs } : {}) } : {}),
-        ...(imports.prompts ? { prompts: m('prompts', st.prompts), ...(typeof j.pr === 'string' ? { pr: j.pr } : {}), ...(j.globalPrompt && typeof j.globalPrompt === 'object' ? { globalPrompt: normGlobalPrompt(j.globalPrompt) } : {}) } : {}),
+        ...(imports.prompts ? { ...(j.globalPrompt && typeof j.globalPrompt === 'object' ? { globalPrompt: normGlobalPrompt(j.globalPrompt) } : {}), ...(Array.isArray(j.qualities) ? { qualities: normQualityList(j.qualities) } : {}) } : {}),
         ...(imports.pls ? { pls: m('pls', st.pls) } : {}), ...(imports.cmds ? { cmds: m('cmds', st.cmds) } : {}),
         ...(imports.skills && Array.isArray(j.skills) ? { skills: normSkills(merge ? [...(st as any).skills ?? [], ...j.skills] : j.skills).skills } : {}),
         ...(imports.memory ? { ...(Array.isArray(j.memories) ? { memories: merge ? [...st.memories.filter((x) => !validMemories.some((y: any) => y.id === x.id)), ...validMemories] : validMemories } : {}), ...(j.memoryPrefs && typeof j.memoryPrefs === 'object' ? { memoryPrefs: { ...st.memoryPrefs, ...(merge ? {} : { enabled: false, intent: 'balanced', recall: 'contextual', method: 'local', classifierEp: '', classifierModel: '', tempChats: true }), ...Object.fromEntries(Object.entries(j.memoryPrefs).filter(([k]) => ['enabled', 'intent', 'recall', 'method', 'classifierEp', 'classifierModel', 'tempChats'].includes(k))) } } : {}) } : {}),

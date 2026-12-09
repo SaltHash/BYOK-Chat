@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { GENERAL_PROMPT_TEXT, DEFAULT_PROMPT_PRESETS, DEFAULT_FEATURES } from './store.ts'
+import { GENERAL_PROMPT_TEXT, DEFAULT_FEATURES } from './store.ts'
 import { DEFAULT_QUALITIES } from './flair.ts'
 import { BUILTIN_SKILLS, DEFAULT_SKILL_STATE, SKILL_TOOL_NAME } from './skills.ts'
 import { planRequest } from './chatPlan.ts'
@@ -37,6 +37,8 @@ import { citationRule } from './citations.ts'
  *     the measured default turn 3,880.
  *   after trimming the skills catalog header and the four tool-manual
  *     skill descriptions to one clause each: measured default turn 3,778.
+ *   after removing the per-chat prompt presets entirely (the software
+ *     engineering preset rode on every default turn): measured 3,520.
  */
 const BUDGET = 4_700
 const CPT = 4
@@ -45,8 +47,6 @@ const tokens = (text) => Math.ceil(String(text).length / CPT)
 const state = {
   eps: [{ id: 'e', name: 'Endpoint', type: 'openai', url: 'https://example.invalid/v1', key: 'k', model: 'm', models: ['m'], modelsMode: 'separate', prices: {}, on: true }],
   pls: [], cmds: [],
-  prompts: DEFAULT_PROMPT_PRESETS,
-  pr: 'software-engineering',
   sel: null,
   globalPrompt: { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] },
   qualities: DEFAULT_QUALITIES,

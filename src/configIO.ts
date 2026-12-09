@@ -9,7 +9,7 @@ export function detectAvailableCategories(j: Record<string, unknown>, themes: Re
   const o = (v: unknown) => !!v && typeof v === 'object'
   return {
     eps: Array.isArray(j.eps) || o(j.sel) || Array.isArray(j.favs),
-    prompts: Array.isArray(j.prompts) || typeof j.pr === 'string' || o(j.globalPrompt),
+    prompts: Array.isArray(j.prompts) || typeof j.pr === 'string' || o(j.globalPrompt) || Array.isArray(j.qualities),
     pls: Array.isArray(j.pls),
     cmds: Array.isArray(j.cmds),
     skills: Array.isArray(j.skills),
@@ -34,7 +34,7 @@ type ExportState = {
   customDarkColors: unknown; customLightColors: unknown; prefs: unknown
   customDarkTheme?: unknown; customLightTheme?: unknown
   keys: unknown; eps: { key: string }[] & Array<Record<string, unknown>>; sel: unknown; favs?: unknown
-  prompts: unknown; pr: unknown; globalPrompt: unknown
+  qualities: unknown; globalPrompt: unknown
   pls: unknown; cmds: unknown; skills: unknown
   memories: unknown; memoryPrefs: unknown
   features: unknown; featureOrder: unknown; libraryShow: unknown; advanced: unknown
@@ -96,7 +96,7 @@ export function buildExportPayload(
   if (exports.appearance) { data.themeMode = s.themeMode; data.themeDark = s.themeDark; data.themeLight = s.themeLight; data.customDarkColors = s.customDarkColors; data.customLightColors = s.customLightColors; data.customDarkTheme = s.customDarkTheme; data.customLightTheme = s.customLightTheme; data.prefs = s.prefs }
   if (exports.keys) data.keys = s.keys
   if (exports.eps) { data.eps = (s.eps as Record<string, unknown>[]).map((e) => ({ ...e, key: withKeys ? (e as { key: unknown }).key : '' })); data.sel = s.sel; data.favs = Array.isArray(s.favs) ? s.favs : [] }
-  if (exports.prompts) { data.prompts = s.prompts; data.pr = s.pr; data.globalPrompt = s.globalPrompt }
+  if (exports.prompts) { data.globalPrompt = s.globalPrompt; data.qualities = s.qualities }
   if (exports.pls) data.pls = s.pls
   if (exports.cmds) data.cmds = s.cmds
   if (exports.skills) data.skills = normSkills(s.skills).skills

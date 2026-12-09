@@ -42,11 +42,3 @@ export function stepModelSelection(
   return list[(from + delta + list.length) % list.length]
 }
 
-type PromptLike = { id: string }
-
-/** Next prompt id, wrapping around (empty string clears when no prompts). */
-export function stepPromptSelection(prompts: PromptLike[], currentId: string): string {
-  if (!prompts.length) return ''
-  const at = prompts.findIndex((p) => p.id === currentId)
-  return prompts[(at + 1) % prompts.length].id
-}

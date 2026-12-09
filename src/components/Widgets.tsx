@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Gauge, Activity, Layers, StickyNote, Bookmark, Plus, X, CornerDownLeft, Coins, Timer, ScrollText, Keyboard, Type, ListChecks, Check, GripVertical } from 'lucide-react'
+import { Gauge, Activity, Layers, StickyNote, Bookmark, Plus, X, CornerDownLeft, Coins, Timer, Keyboard, Type, ListChecks, Check, GripVertical } from 'lucide-react'
 import { useS, modelsOf, uid, widgetOn } from '../store'
 import { clampWidgetWidth } from '../layout'
 import { fmtDuration, KEYS, WIDGETS } from '../meta'
@@ -26,7 +26,7 @@ const WidgetCard = ({ icon: I, t, handle, children }: { icon: Ic; t: string; han
   </Surface>
 }
 
-const WP_DEFAULTS = { contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, activePromptsOnly: false, charsPerToken: 4, hideDoneTodos: false }
+const WP_DEFAULTS = { contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, charsPerToken: 4, hideDoneTodos: false }
 
 type WidgetProps = { handle: SortHandleProps }
 
@@ -43,7 +43,7 @@ const ContextMeterWidget = memo(({ handle }: WidgetProps) => {
   const tokens = useS((s) => {
     const global = s.globalPrompt
     const qPrompt = (global?.qualities?.length ?? 0) ? qualityPrompt(global.qualities) : ''
-    const sysLen = [(global?.on ? global.text : ''), qPrompt].filter(Boolean).join('\n\n') + (s.prompts.find((p) => p.id === s.pr)?.text ?? '')
+    const sysLen = [(global?.on ? global.text : ''), qPrompt].filter(Boolean).join('\n\n')
     const msgs = s.chats.find((c) => c.id === s.chat)?.msgs ?? []
     return estimateHistoryTokens(msgs, sysLen, Math.max(1, s.widgetPrefs?.charsPerToken ?? 4))
   })
@@ -168,23 +168,6 @@ const LastReplyWidget = memo(({ handle }: WidgetProps) => {
   )
 })
 
-const PromptsWidget = memo(({ handle }: WidgetProps) => {
-  const prompts = useS((s) => s.prompts)
-  const pr = useS((s) => s.pr)
-  const patch = useS((s) => s.patch)
-  const wp = useWidgetPrefs()
-  const shown = prompts.filter((p) => !wp.activePromptsOnly || p.id === pr)
-  return (
-    <WidgetCard handle={handle} icon={ScrollText} t="Prompt picker">
-      {shown.length ? shown.map((p) => (
-        <button key={p.id} onClick={() => patch({ pr: pr === p.id ? '' : p.id })} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-bg">
-          <span className="flex-1 truncate">{p.name}</span>{pr === p.id && <Check size={14} className="text-ac" />}
-        </button>
-      )) : <p className="text-xs text-mu">No saved prompts.</p>}
-    </WidgetCard>
-  )
-})
-
 const KeysWidget = memo(({ handle }: WidgetProps) => {
   const keys = useS((s) => s.keys)
   const wp = useWidgetPrefs()
@@ -235,7 +218,6 @@ const WIDGET_BODY: Record<string, (p: WidgetProps) => ReactNode> = {
   snips: SnippetsWidget,
   cost: CostWidget,
   last: LastReplyWidget,
-  prompts: PromptsWidget,
   keys: KeysWidget,
   draft: DraftWidget,
   todo: TodoWidget,
@@ -245,7 +227,7 @@ export function Widgets({ width = 320 }: { width?: number }) {
   const { widgetPrefs, widgets, features, patch } = useS(useShallow((s) => ({ widgetPrefs: s.widgetPrefs, widgets: s.widgets, features: s.features, patch: s.patch })))
   const safeWidth = clampWidgetWidth(width)
   const wp = useMemo(() => ({ ...WP_DEFAULTS, ...widgetPrefs }), [widgetPrefs])
-  const order = useMemo(() => [...new Set([...(wp.widgetOrder ?? []), ...WIDGETS.map(([k]) => k)])], [wp])
+  const order = useMemo(() => [...new Set([...(wp.widgetOrder ?? []), ...WIDGETS.map(([k]) => k)])].filter((k) => WIDGETS.some(([w]) => w === k)), [wp])
   const visible = useMemo(
     () => order.filter((k) => widgetOn({ widgets, features }, k)),
     [order, widgets, features],

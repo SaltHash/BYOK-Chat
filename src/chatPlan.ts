@@ -16,8 +16,7 @@ export const splitEntry = (ref: string) => {
 
 type PlanState = {
   eps: Ep[]; pls: Pl[]; cmds: Cmd[]
-  prompts: { id: string; text: string }[]
-  pr: string; sel: { k: 'ep' | 'pl'; id: string; model?: string } | null
+  sel: { k: 'ep' | 'pl'; id: string; model?: string } | null
   globalPrompt: GlobalPrompt
   qualities: Quality[]
   features?: Record<FeatureId, boolean>
@@ -110,7 +109,7 @@ export function planRequest(s: PlanState, um: Msg, defaultFeatures: Record<Featu
     .map((model) => ({ ...e, model })))
   // User-facing prompt text may use {variable} placeholders (e.g. {date});
   // they are resolved here, once, right before the request is built.
-  const scoped = F.prompts ? applyPromptVars(cmd?.sys || s.prompts.find((x) => x.id === s.pr)?.text || (pl && !cmd ? pl.sys : '') || '') : ''
+  const scoped = F.prompts ? applyPromptVars(cmd?.sys || (pl && !cmd ? pl.sys : '') || '') : ''
   // Qualities are independent of the base prompt toggle: the composer offers
   // them as their own switches, so they still apply when the long base text is
   // switched off. The base text itself rides along only while it is on.

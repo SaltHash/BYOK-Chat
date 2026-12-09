@@ -9,7 +9,7 @@
  * The same 4-characters-per-token scale the context meter uses, so the numbers
  * match what the app shows.
  */
-import { GENERAL_PROMPT_TEXT, DEFAULT_PROMPT_PRESETS, DEFAULT_FEATURES } from '../src/store.ts'
+import { GENERAL_PROMPT_TEXT, DEFAULT_FEATURES } from '../src/store.ts'
 import { DEFAULT_QUALITIES } from '../src/flair.ts'
 import { DEFAULT_SKILL_STATE } from '../src/skills.ts'
 import { planRequest } from '../src/chatPlan.ts'
@@ -24,8 +24,6 @@ const row = (label, text) => ({ label, chars: String(text).length, tokens: tok(t
 const state = {
   eps: [{ id: 'e', name: 'Endpoint', type: 'openai', url: 'https://example.invalid/v1', key: 'k', model: 'm', models: ['m'], modelsMode: 'separate', prices: {}, on: true }],
   pls: [], cmds: [],
-  prompts: DEFAULT_PROMPT_PRESETS,
-  pr: 'software-engineering',
   sel: null,
   globalPrompt: { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] },
   qualities: DEFAULT_QUALITIES,

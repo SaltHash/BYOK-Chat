@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Search, Plus, MessageSquare, Settings, Palette as Pi, Cpu, ScrollText, Download, PanelRight, Server, Trash2, Type, Maximize2, Sparkles, Keyboard, FolderOpen, ListMusic, Terminal, Eraser, Activity, Square } from 'lucide-react'
+import { Search, Plus, MessageSquare, Settings, Palette as Pi, Cpu, Download, PanelRight, Server, Trash2, Maximize2, Sparkles, Keyboard, FolderOpen, ListMusic, Terminal, Eraser, Activity, Square } from 'lucide-react'
 import { useS, THEMES, themePatch, modelsOf, modelNameOf, exportChat, featOn, type FeatureId } from '../store'
-import { nextThemePatch, stepModelSelection, stepPromptSelection } from '../selection'
+import { nextThemePatch, stepModelSelection } from '../selection'
 import { SETTINGS_TABS, SETTING_LINKS, TAB_KEYWORDS, visibleTabs } from '../settingsCatalog'
 import { normSkills, resolveSkill } from '../skills'
 import { CI, WIDGETS, KEYS, orderTools } from '../meta'
@@ -20,7 +20,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
   /* Narrow slice: the palette is rebuilt from these fields only, so composer
      keystrokes, streaming text updates and widget state no longer re-render it. */
   const s = useS(useShallow((st) => ({
-    chats: st.chats, skills: st.skills, eps: st.eps, pls: st.pls, prompts: st.prompts, cmds: st.cmds, pr: st.pr,
+    chats: st.chats, skills: st.skills, eps: st.eps, pls: st.pls, cmds: st.cmds,
     features: st.features, prefs: st.prefs, sel: st.sel, rail: st.rail, tools: st.tools, busyChats: st.busyChats,
     themeMode: st.themeMode, themeLight: st.themeLight, themeDark: st.themeDark,
     newChat: st.newChat, patch: st.patch,
@@ -54,7 +54,6 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     action(Sparkles, 'Fortune cookie', 'Action', 'fortune cookie tip luck random', () => s.patch({ notice: { t: pickFortune() } })),
     action(Trash2, 'Clear model selection', 'Action', 'reset automatic endpoints models', () => s.patch({ sel: null })),
     action(Eraser, 'Clear this chat’s messages', 'Action', 'clear wipe empty erase conversation messages history', () => { const st = useS.getState(); if (st.chats.some(c => c.id === st.chat && c.msgs.length)) setClearChat(st.chat) }),
-    ...(featOn(s, 'prompts') ? [action(Type, 'Clear prompt selection', 'Action', 'reset system instructions', () => s.patch({ pr: '' }))] : []),
     ...(featOn(s, 'commands') ? s.cmds.filter((c) => c.on).map((c) => action(CI[c.in], '/' + c.name, c.desc || 'Command', `command slash ${c.name} ${c.desc}`, () => s.patch({ draft: '/' + c.name + ' ' }))) : []),
     // Every settings tab (single source of truth — no hardcoded subset).
     ...SETTINGS_TABS.filter(([k]) => visible.has(k)).map(([k, label]) => action(tabIcon(k), label, 'Settings', `${label} settings tab ${TAB_KEYWORDS[k]}`, () => cfg(k))),
@@ -75,15 +74,12 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     // Every shortcut.
     ...(featOn(s, 'shortcuts') ? KEYS.map(([id, label]) => action(Keyboard, `Shortcut: ${label}`, 'Setting', `shortcut keybind keyboard ${label} ${id} change binding`, () => cfg(`keys#key-${id}`))) : []),
     // Every prompt / playlist / command record.
-    ...(featOn(s, 'prompts') ? s.prompts.map((p) => action(ScrollText, p.name, 'Prompt', `prompt system instruction ${p.name} ${p.text}`, () => s.patch({ pr: p.id }))) : []),
-    ...(featOn(s, 'prompts') ? s.prompts.map((p) => action(ScrollText, `Edit prompt: ${p.name}`, 'Setting', `edit prompt ${p.name} settings`, () => cfg(`prompts#prompt-${p.id}`))) : []),
     ...(featOn(s, 'playlists') ? s.pls.map((p) => action(ListMusic, `Edit playlist: ${p.name}`, 'Setting', `edit playlist ${p.name} models classifier routing`, () => cfg(`pls#playlist-${p.id}`))) : []),
     ...(featOn(s, 'commands') ? s.cmds.map((c) => action(Terminal, `Edit command: /${c.name}`, 'Setting', `edit command slash ${c.name} ${c.desc} template`, () => cfg(`cmds#command-${c.id}`))) : []),
     // Every workspace template.
     ...(featOn(s, 'workspace') ? WORKSPACE_TEMPLATES.map((t) => action(FolderOpen, `Template: ${t.name}`, 'Setting', `template ${t.name} ${t.id} ${t.description} scaffold workspace`, () => cfg(`workspace#template-${t.id}`))) : []),
     ...Object.entries(THEMES).map(([k, n]) => action(Pi, n, 'Theme', `theme color ${n}`, () => s.patch(themePatch(s, k as keyof typeof THEMES, resolvedMode)))),
     action(Pi, 'Next theme', 'Action', 'cycle theme appearance colors', () => s.patch(nextThemePatch(s, resolvedMode))),
-    ...(featOn(s, 'prompts') ? [action(ScrollText, 'Next prompt', 'Action', 'cycle prompt system instruction', () => s.patch({ pr: stepPromptSelection(s.prompts, s.pr) }))] : []),
     action(Cpu, 'Next model', 'Action', 'cycle model endpoint provider', () => { const next = stepModelSelection(s.eps, s.sel, 1); s.patch({ sel: next }) }),
   ]
   const needle = q.trim().toLowerCase()

@@ -6,7 +6,7 @@ import { combo, rec } from './engine'
 import { clampSidebarWidth, clampWidgetWidth } from './layout'
 import { canUseDOM, focusComposer, useThemeCss, useResolvedMode, useStyleCss, useVisualPrefs, usePanelResize } from './hooks'
 import { useFontCss, sanitizeFontName } from './fonts'
-import { nextThemePatch, stepModelSelection, stepPromptSelection } from './selection'
+import { nextThemePatch, stepModelSelection } from './selection'
 import { Sidebar } from './components/Sidebar'
 import { Chat } from './components/Chat'
 import { Welcome } from './components/Welcome'
@@ -227,10 +227,6 @@ export default function App() {
       else if (a === 'nextModel' || a === 'prevModel') {
         const next = stepModelSelection(s.eps, s.sel, a === 'nextModel' ? 1 : -1)
         if (next) s.patch({ sel: next })
-      }
-      else if (a === 'nextPrompt') {
-        if (!featOn(s, 'prompts')) return
-        s.patch({ pr: stepPromptSelection(s.prompts, s.pr) })
       }
       else if (a === 'tempChat') { s.newChat(true); focusComposer() }
     }

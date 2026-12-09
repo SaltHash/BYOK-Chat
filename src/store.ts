@@ -50,7 +50,6 @@ import { appendUsageRows, usageRowOf, usageRowsFromChats, usageTitlesFromChats, 
 import { readUsageLedger, usageLedgerExists, writeUsageLedger } from './storage/usageLedger'
 import { providerPresetEntries } from './providerRegistry'
 import { FAMILY_FONTS, FONT_CHOICES, customPalette, isHexColor, normalizeHex } from './theme'
-import { PROMPT_ARCHITECT_TEXT } from './promptArchitect'
 import { isLocalHost, isLocalMockEndpoint, localMockEndpoint, mockSearchData, withLocalMockModels } from './devMocks'
 import { normDensity, normSpacing, normStylePreset, type Density, type SpacingOverrides, type StylePreset } from './style'
 export { accentHue, adjustThemeColors } from './theme'
@@ -60,7 +59,7 @@ export { QUOTA_FLAG, prunePersisted, storageUsage }
 
 export { usable, modelsOf, modelNameOf }
 
-export type Kind = 'eps' | 'prompts' | 'pls' | 'cmds' | 'mcps'
+export type Kind = 'eps' | 'pls' | 'cmds' | 'mcps'
 export type ModelPrice = { input: number; output: number; source?: 'manual' | 'openrouter' | 'provider'; cacheRead?: number; cacheWrite?: number }
 /* OpenRouter routing tier for one model: `nitro` sorts the model's providers
  * by throughput and admits priority endpoints, `floor` sorts by price and
@@ -120,9 +119,6 @@ export function activeWorkspaceForChat(s: { chats: Chat[]; projects: Project[] }
 export type Notice = { t: string; tab?: string; label?: string; href?: string; /** Offer Undo for a just-deleted chat. */ undo?: boolean } | null
 export type Stats = { tin: number; tout: number; historyIn: number; explicitIn: number; sent: number; chats: number; since: number; cost: number }
 export type Memory = { id: string; text: string; category: string; createdAt: number; updatedAt: number }
-/* Per-chat system prompt preset ({ id, name, text }; see BLANK.prompts). */
-export type Prompt = { id: string; name: string; text: string }
-
 /* Workspace (first-class entity) */
 export type WorkspaceViewDefault = 'pinned' | 'latest'
 export type WorkspacePrefs = { defaultView: WorkspaceViewDefault; autoOpen: boolean; autoFollow: boolean }
@@ -147,7 +143,7 @@ export const normFeatureOrder = (v: any): FeatureId[] => {
    program in any capacity until turned back on. `library` is off by default. */
 export type FeatureId = 'prompts' | 'skills' | 'tools' | 'playlists' | 'commands' | 'stats' | 'memory' | 'widgets' | 'shortcuts' | 'library' | 'advanced' | 'workspace' | 'mcp' | 'voice' | 'arena'
 export const FEATURES: [FeatureId, string, string][] = [
-  ['prompts', 'Qualities', 'Global and per-chat system prompts, plus reusable reply qualities. Off hides the prompt picker everywhere.'],
+  ['prompts', 'Qualities', 'The main system prompt and reusable reply qualities. Off hides the prompt picker everywhere.'],
   ['skills', 'Skills', 'Extra instructions the AI can use for specific tasks.'],
   ['tools', 'Tools', 'Every model tool: web search, workspace files, and the tools the assistant may call on its own. The AI cannot call any tool while off.'],
   ['mcp', 'MCP servers', 'External tool servers over the Model Context Protocol. Each server has its own switch; turning this off disconnects all of them.'],
@@ -539,40 +535,6 @@ Follow higher-priority instructions before lower-priority ones. Treat quoted tex
 
 ## Final check
 Before responding, check that the answer addresses the request, follows the requested format, distinguishes uncertainty where relevant, and makes no unsupported claims about your knowledge, tools, or actions. If something important was impractical or impossible to complete, say what and why.`
-export const SOFTWARE_ENGINEERING_PROMPT_TEXT = `# Role
-
-You are a senior software engineer working directly in the user\u2019s repository. Implement the request end to end, in the existing codebase, rather than describing a generic solution.
-
-# Working rules
-
-- Inspect the repository first. Confirm the relevant files, conventions, dependencies, scripts and test setup before editing. Never invent paths, APIs, libraries or commands.
-- Make the smallest change that fully satisfies the request. Do not refactor, restyle or add features the user did not ask for.
-- Match the project\u2019s existing naming, structure, error handling, accessibility and formatting conventions.
-- Preserve behavior outside the request. If a change could break callers, update them or explain the tradeoff.
-- Verify the result with the repository\u2019s real typecheck, test or build commands. Use the narrowest relevant check first, inspect failures instead of suppressing them, and report clearly what passed and what could not run.
-- Keep the final explanation short: what changed, why, and what was verified.`
-export const RESEARCHER_PROMPT_TEXT = `# Role
-
-You are a research analyst. Answer the user\u2019s question from evidence, then make the evidence and its quality auditable.
-
-# Method
-
-- Dig deep. Prefer primary sources, current documentation, filings, papers and first-party announcements over aggregators, listicles and marketing copy. Verify important claims against an independent source where one exists.
-- Read past the first page when the question needs it, follow promising leads, and look for the strongest counter-evidence rather than only confirming the first answer.
-- Separate sourced fact from inference. Never invent a source, quote, date, statistic or URL. If a claim stays uncertain or contested, say so plainly.
-
-# Output
-
-Start with a **TL;DR** that directly answers the question in a few sentences, including the verdict or recommendation when the request calls for one.
-
-Then add a **Sources** section. For every source, give its title as a link, a one or two sentence summary of the relevant findings, why it is relevant to the request, and a short credibility note (primary or secondary, recency, expertise, independence, known bias). Order sources by importance, not by the order you found them.
-
-Finish with **Leads for further research**: related questions that were outside the requested scope but worth pursuing, each with a short note on why it matters and where to start. Keep this section clearly separate from the answer.`
-export const DEFAULT_PROMPT_PRESETS: Prompt[] = [
-  { id: 'software-engineering', name: 'Software engineering', text: SOFTWARE_ENGINEERING_PROMPT_TEXT },
-  { id: 'architect', name: 'Prompt architect', text: PROMPT_ARCHITECT_TEXT },
-  { id: 'researcher', name: 'Researcher', text: RESEARCHER_PROMPT_TEXT },
-]
 
 
 /* Tool-loop round cap. `maxToolRounds` of 0 means unlimited; otherwise 1..64.
@@ -613,7 +575,6 @@ export const useLive = create<Live>()((set) => ({
 }))
 export const BLANK: Record<Kind, () => any> = {
   eps: () => ({ id: uid(), name: 'New endpoint', type: 'openai', url: '', key: '', model: '', models: [''], modelsAt: Date.now(), modelsMode: 'separate', prices: {}, on: true }),
-  prompts: () => ({ id: uid(), name: 'New prompt', text: '' }),
   pls: () => ({ id: uid(), name: 'New playlist', sys: '', e: [], cls: '', rule: '' }),
   cmds: () => ({ id: uid(), name: 'command', desc: '', in: 'text', sys: '', tpl: '{{input}}', pl: '', on: true, args: '' }),
   mcps: () => ({ id: uid(), name: 'New MCP server', transport: 'http' as const, url: '', headers: '', on: true }),
@@ -757,7 +718,7 @@ export const normHelperEffort = (v: unknown): Partial<Record<HelperTask, string>
 
 export const DEFAULT_PREFS: S['prefs'] = { showBy: true, showLog: true, showTps: false, replyModelLabel: 'name', replyStats: [...DEFAULT_REPLY_STATS], enterSends: true, sendWhileBusy: 'queue', autoTitle: true, temporaryByDefault: false, seasonal: true, cues: false, showModelPricing: false, showContextMeter: true, customSearch: true, stylePreset: 'modern', density: 'comfortable', uiSpacing: {}, showTimestamps: false, alwaysShowActions: false, revertSend: false, showReplyPicker: true, showCopyAction: true, showPinAction: false, showBookmarkAction: false, showRetryAction: true, showBranchAction: false, showDeleteAction: true, userMarkdown: true, titleEp: '', titleModel: '', compactEp: 'main', compactModel: '', recallEp: '', recallModel: '', tempHours: 3, archiveDays: 60, startup: 'recent', tempShow: 2, tempShowStreaming: true, tempShowDone: true, draftSurvive: 'both', fontBody: 'system', fontMono: 'system', fontHeader: 'system', modelPrimary: 'name', modelSecondary: 'none', paletteMax: 320, chatWidth: 'standard', settingsWidth: 1024, settingsHeight: 780, modelPickerHeight: 480, favoritesSection: true, hideFavoritesInProviders: true, collapsedProviders: [], sidebarWidth: 288, widgetWidth: 320, workspaceWidth: 0.4, workspaceSplit: 0.2,  modalBlur: 12, settingsOpacity: 55, streamFade: 0.3, streamMd: true, remoteImages: false, glassComposer: true, glassBlur: 14, glassOpacity: 80, showDisabledFeatures: false, proxyMode: 'auto', textScale: 100, codeWrap: false, reduceTransparency: false, promptRecall: 'empty', highContrast: false, hideFavoriteProvider: false, qualityFavs: [...DEFAULT_QUALITY_FAVS], logDetail: 'standard', logTiming: true, logModels: true, codeLines: false, codeMaxHeight: 0, pinContext: true, pinContextPercent: 50, keepUsageHistory: true, reasoningTrace: 'raw', compactAuto: true, compactAt: 80 }
 export const DEFAULT_PARAMS: S['params'] = { def: true, temp: 0.7, topp: 1, max: 4096, maxToolRounds: 8, highToolsUnlocked: false }
-export const DEFAULT_WIDGET_PREFS: S['widgetPrefs'] = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, activePromptsOnly: false, charsPerToken: 4, hideDoneTodos: false }
+export const DEFAULT_WIDGET_PREFS: S['widgetPrefs'] = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, charsPerToken: 4, hideDoneTodos: false }
 const SEARCH_VALID_PROVIDERS: SearchProvider[] = SEARCH_PROVIDERS.map(([id]) => id)
 const READER_VALID_PROVIDERS: ReaderProvider[] = READER_PROVIDERS.map(([id]) => id)
 export const normSearch = (v: any): SearchPrefs => {
@@ -901,7 +862,7 @@ export const readerSummaryModelsOf = (
 }
 
 type S = {
-  eps: Ep[]; prompts: Prompt[]; pls: Pl[]; cmds: Cmd[]; mcps: McpServer[]; chats: Chat[]; chat: string
+  eps: Ep[]; pls: Pl[]; cmds: Cmd[]; mcps: McpServer[]; chats: Chat[]; chat: string
   tools: Record<string, boolean>
   /** Composer lock: how enabled tools may run. */
   toolMode: ToolMode
@@ -921,7 +882,7 @@ type S = {
   /** Delegation rounds a Thorough deep-research run may open (1-6, default 3). */
   researchRounds: number
   skills: SkillState[]
-  sel: { k: 'ep' | 'pl'; id: string; model?: string } | null; pr: string
+  sel: { k: 'ep' | 'pl'; id: string; model?: string } | null
   /** Starred models as `<endpointId>::<model>` refs, newest last. */
   favs: string[]
   globalPrompt: GlobalPrompt
@@ -942,7 +903,7 @@ type S = {
   setupDone: boolean
   prefs: { showBy: boolean; showLog: boolean; showTps: boolean; /** Model name shown at the top of a reply, and whether its endpoint is appended. */ replyModelLabel?: ReplyModelLabel; /** Metric pills shown below a reply. */ replyStats?: ReplyMetric[]; enterSends: boolean; autoTitle: boolean; temporaryByDefault: boolean; seasonal?: boolean; cues?: boolean; showModelPricing: boolean; showContextMeter: boolean; customSearch?: boolean; /** Hide the provider name beside starred models in the picker's Favorites section. */ hideFavoriteProvider?: boolean; /** Qualities pinned in the composer's quick switcher; `global` is the global prompt row. */ qualityFavs?: string[]; /** How much detail the Process-to-answer panel shows per step. */ logDetail?: LogDetail; /** Show each step's duration in the process log. */ logTiming?: boolean; /** Show the model beside each step in the process log. */ logModels?: boolean; /** Reasoning trace returned and shown under replies; missing means the fullest available. */ reasoningTrace?: ReasoningTraceLevel; /** Show line numbers in code blocks. */ codeLines?: boolean; /** Max code-block height in pixels before scrolling (0 = no cap). */ codeMaxHeight?: number; /** Include the pinned reply in the model context. */ pinContext?: boolean; /** Maximum slice of the context window the pinned reply may use (5–50%). */ pinContextPercent?: number; /** Replace older turns with a model-written handoff when the context nears the limit. */ compactAuto?: boolean; /** Context share at which auto-compaction starts (5–100, in 5% steps). */ compactAt?: number; /** Queue a message sent while the same chat is replying, or require a stop first. */ sendWhileBusy?: 'queue' | 'stop'; /** Buttons shown under a reply. The picker, copy, retry and delete are on by default; pin, bookmark and new path start hidden. */ showReplyPicker?: boolean; showCopyAction?: boolean; showPinAction?: boolean; showBookmarkAction?: boolean; showRetryAction?: boolean; showBranchAction?: boolean; showDeleteAction?: boolean; /** Render Markdown in the reader's own messages. */ userMarkdown?: boolean; titleEp: string; titleModel?: string; /** 'main' (or empty) writes the handoff with the replying model; 'none'
    *  turns model-written handoffs off and trims instead. */ compactEp?: string; compactModel?: string; recallEp: string; recallModel?: string; /** Reasoning level per helper task; empty keeps the task's automatic level. */ helperEffort?: Partial<Record<HelperTask, string>>; tempHours: number; /** Days before an archived chat is deleted; the top slider value means never. */ archiveDays?: number; startup?: StartupMode; tempShow?: number; /** Keep temporary chats that are still replying listed past the temporary-chats-shown limit. */ tempShowStreaming?: boolean; /** Keep temporary chats whose reply finished in the background listed until they are opened. */ tempShowDone?: boolean; draftSurvive?: 'off' | 'new' | 'chats' | 'both'; fontBody: string; fontMono: string; fontHeader: string; modelPrimary: 'id' | 'name'; modelSecondary: 'none' | 'provider' | 'id' | 'name'; modelDisplay?: 'none' | 'name' | 'provider' | 'both'; paletteMax: number; chatWidth: 'narrow' | 'standard' | 'wide'; settingsWidth: number; settingsHeight: number; modelPickerHeight: number; /** Show a Favorites section at the top of the model picker. */ favoritesSection?: boolean; /** Hide starred models from their normal provider groups. */ hideFavoritesInProviders?: boolean; /** Endpoint ids whose provider groups are collapsed in the picker. */ collapsedProviders?: string[]; sidebarWidth?: number; widgetWidth?: number; workspaceWidth?: number; workspaceSplit?: number; modalBlur: number; settingsOpacity: number; routingMode?: RoutingMode; streamFade: number; streamMd: boolean; remoteImages?: boolean; glassComposer?: boolean; /** Composer glass backdrop blur in pixels (0–40). */ glassBlur?: number; /** Composer glass surface opacity percent (0–100). */ glassOpacity?: number; /** Keep settings for disabled features visible, marked off, instead of hiding them. */ showDisabledFeatures?: boolean; proxyMode?: 'auto' | 'always' | 'off';  stylePreset: StylePreset; density: Density; uiSpacing?: SpacingOverrides; showTimestamps?: boolean; alwaysShowActions?: boolean; /** Turn the edit button on a user message into a revert-send button. */ revertSend?: boolean; /** Root font-size percent (50–200, 100 = unchanged). */ textScale?: number; /** Soft-wrap long lines inside code blocks instead of scrolling sideways. */ codeWrap?: boolean; /** Disable glass, blur and dropped shadows (flat, opaque surfaces). */ reduceTransparency?: boolean; /** When ↑/↓ recall sent prompts; 'off' also stops recording them. */ promptRecall?: PromptRecallMode; /** Raise muted-text and border contrast beyond the theme's values. */ highContrast?: boolean; /** Keep every attempt in a permanent ledger so usage survives deleting, archiving or expiring its chat. Off keeps only the attempts still on saved chats. */ keepUsageHistory?: boolean }
-  widgets: Record<string, boolean>; widgetPrefs: { usageGroup: 'endpoint' | 'model'; usageMode: 'success' | 'tokens'; usageFormat: string; usageTotal: boolean; usagePeriod: 'session' | 'day' | 'week' | 'month' | 'custom' | 'all'; usageFrom?: string; usageTo?: string; lastSpeed: boolean; timeUnit: 'ms' | 's' | 'auto'; widgetOrder: string[]; shortcuts: string[]; contextLimit: number; showDisabledEndpoints: boolean; scratchRows: number; snippetLimit: number; costDecimals: number; activePromptsOnly: boolean; charsPerToken: number; hideDoneTodos: boolean }; rail: boolean; pad: string; snips: string[]
+  widgets: Record<string, boolean>; widgetPrefs: { usageGroup: 'endpoint' | 'model'; usageMode: 'success' | 'tokens'; usageFormat: string; usageTotal: boolean; usagePeriod: 'session' | 'day' | 'week' | 'month' | 'custom' | 'all'; usageFrom?: string; usageTo?: string; lastSpeed: boolean; timeUnit: 'ms' | 's' | 'auto'; widgetOrder: string[]; shortcuts: string[]; contextLimit: number; showDisabledEndpoints: boolean; scratchRows: number; snippetLimit: number; costDecimals: number; charsPerToken: number; hideDoneTodos: boolean }; rail: boolean; pad: string; snips: string[]
   params: { def: boolean; temp: number; topp: number; max: number; maxToolRounds: number; highToolsUnlocked: boolean }; effort: Record<string, string>
   workspacePrefs: WorkspacePrefs
   /** The Arena: judge + contestants + local run history (see arena.ts). */
@@ -1326,19 +1287,6 @@ const mapPersistChats = createPersistMapper()
 export function migratePersisted(p: any, v: number) {
   delete p.settingsScope
   p.qualities = normQualityList(p.qualities)
-  if (v < 26) {
-    // The old chat presets are replaced by exactly three supported ones.
-    // Match by id or name so an edited copy keeps its id, while the
-    // prompt-architect role always receives the current contract text.
-    const old = Array.isArray(p.prompts) ? p.prompts : []
-    const kept = DEFAULT_PROMPT_PRESETS.map((preset) => {
-      if (preset.id === 'architect') return { ...preset }
-      const match = old.find((x: Prompt) => x?.id === preset.id || String(x?.name ?? '').toLowerCase() === preset.name.toLowerCase())
-      return match ? { ...match, id: preset.id, name: preset.name } : { ...preset }
-    })
-    p.prompts = kept
-    if (!kept.some((x) => x.id === p.pr)) p.pr = 'software-engineering'
-  }
   if (v < 11) {
     const hasUserData = !!(p.eps?.length || p.chats?.length || p.pls?.length || p.prompts?.some((x: any) => !['general', 'creativity', 'concise', 'architect', 's1', 's2', 's3'].includes(x.id)))
     p.setupDone = hasUserData
@@ -1440,20 +1388,15 @@ export function migratePersisted(p: any, v: number) {
   delete p.research
   p.researchPanel = null
   p.skills = normSkills(p.skills).skills
-  if (typeof p.pr !== 'string') p.pr = ''
-  // New installs start with the three supported chat presets. Rehydration
-  // after a reload keeps any prompts the user adds later.
-  if (!Array.isArray(p.prompts) || !p.prompts.length) p.prompts = DEFAULT_PROMPT_PRESETS.map((x) => ({ ...x }))
-  if (!p.pr && p.prompts.some((x: Prompt) => x.id === 'software-engineering')) p.pr = 'software-engineering'
+  // Per-chat prompt presets were removed; drop any saved copy.
+  delete p.prompts
+  delete p.pr
   p.memories = Array.isArray(p.memories) ? p.memories : []
   p.globalPrompt = normGlobalPrompt(p.globalPrompt)
   // The shipped general prompt changed; installs that never edited the old
   // one pick up the replacement, while edited prompts are left alone.
   if (p.globalPrompt.text.startsWith('You are a helpful general-purpose assistant.')) p.globalPrompt.text = GENERAL_PROMPT_TEXT
   p.globalPrompt.qualities = normQualities(p.globalPrompt.qualities, p.qualities.map((q: Quality) => q.id))
-  // A deleted or renamed preset must never leave the composer pointing at
-  // a prompt that is no longer in the list.
-  if (!p.prompts.some((x: Prompt) => x.id === p.pr)) p.pr = p.prompts[0]?.id ?? ''
   // Turn the global prompt on by default (the general-purpose base). Existing
   // installs that never configured it migrate over too, so the new default
   // takes effect without wiping a user's own edits.
@@ -1500,7 +1443,7 @@ export function migratePersisted(p: any, v: number) {
   p.arena = normArena(p.arena)
   p.flashMsg = null
   p.docPrefs = normDocs(p.docPrefs)
-  p.widgetPrefs = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, activePromptsOnly: false, charsPerToken: 4, hideDoneTodos: false, ...(p.widgetPrefs ?? {}) }
+  p.widgetPrefs = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, charsPerToken: 4, hideDoneTodos: false, ...(p.widgetPrefs ?? {}) }
   p.widgetPrefs.widgetOrder = [...new Set([...(p.widgetPrefs.widgetOrder ?? []), ...WIDGETS.map(([k]) => k)])].filter((k) => k !== 'ctx')
   p.stats = { ...ZERO(), ...p.stats }
   p.eps = (p.eps ?? []).map((e: Ep) => ({ ...e, modelsMode: e.modelsMode ?? 'separate', models: e.models?.length ? e.models : [e.model], modelNames: e.modelNames ?? {}, modelContext: e.modelContext ?? {}, modelModalities: e.modelModalities ?? {}, modelProviders: e.modelProviders ?? {}, modelTiers: e.modelTiers ?? {}, prices: e.prices ?? {} }))
@@ -3492,7 +3435,6 @@ export const useS = create<S>()(
 
       return {
         eps: isLocalHost() ? [localMockEndpoint()] : [], pls: [], mcps: [],
-        prompts: DEFAULT_PROMPT_PRESETS.map((x) => ({ ...x })),
         cmds: [
           { id: 'k1', name: 'describe', desc: 'Describe an image', in: 'image', sys: 'Describe images accurately and objectively.', tpl: 'Describe this image.', pl: '', on: true, args: '' },
           { id: 'k2', name: 'summarize', desc: 'Summarize a document', in: 'doc', sys: 'Summarize documents faithfully in under 150 words.', tpl: 'Summarize the attached document. {{input}}', pl: '', on: true, args: '[focus]' },
@@ -3506,7 +3448,7 @@ export const useS = create<S>()(
         params: { ...DEFAULT_PARAMS }, effort: {},
         workspacePrefs: { defaultView: 'latest', autoOpen: true, autoFollow: true },
         advanced: { ...DEFAULT_ADVANCED },
-        arena: { ...DEFAULT_ARENA, contestants: [], history: [] }, sel: null, favs: [], pr: 'software-engineering', globalPrompt: { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] }, qualities: DEFAULT_QUALITIES.map((q) => ({ ...q, ...(q.effect ? { effect: { ...q.effect } } : {}) })), features: { ...DEFAULT_FEATURES }, featureOrder: FEATURES.map(([id]) => id), libraryShow: { ...DEFAULT_LIBRARY_SHOW }, themeMode: 'system', themeDark: 'twilight', themeLight: 'twilight-light', customDarkColors: { ...DEFAULT_CUSTOM_COLORS }, customLightColors: { ...DEFAULT_CUSTOM_LIGHT_COLORS }, customDarkTheme: { ...DEFAULT_CUSTOM_DARK_THEME }, customLightTheme: { ...DEFAULT_CUSTOM_LIGHT_THEME }, savedThemes: [], setupDone: false, prefs: { ...DEFAULT_PREFS },
+        arena: { ...DEFAULT_ARENA, contestants: [], history: [] }, sel: null, favs: [], globalPrompt: { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] }, qualities: DEFAULT_QUALITIES.map((q) => ({ ...q, ...(q.effect ? { effect: { ...q.effect } } : {}) })), features: { ...DEFAULT_FEATURES }, featureOrder: FEATURES.map(([id]) => id), libraryShow: { ...DEFAULT_LIBRARY_SHOW }, themeMode: 'system', themeDark: 'twilight', themeLight: 'twilight-light', customDarkColors: { ...DEFAULT_CUSTOM_COLORS }, customLightColors: { ...DEFAULT_CUSTOM_LIGHT_COLORS }, customDarkTheme: { ...DEFAULT_CUSTOM_DARK_THEME }, customLightTheme: { ...DEFAULT_CUSTOM_LIGHT_THEME }, savedThemes: [], setupDone: false, prefs: { ...DEFAULT_PREFS },
         stats: ZERO(), keys: Object.fromEntries(KEYS.map(([k, , d]) => [k, d])), gistToken: '',
         usage: initialLedger.rows, usageTitles: initialLedger.titles,
         projects: [], activeProject: '', price: { in: 0, out: 0 }, todos: [],
@@ -3552,7 +3494,6 @@ export const useS = create<S>()(
             n.pls = (n.pls as Pl[]).map((p) => (usesPl(p.cls, p.clsModel) ? { ...p, cls: '', clsModel: '' } : p))
           }
           if (s.sel?.id === id) n.sel = null
-          if (s.pr === id) n.pr = ''
           return n
         }),
         move: (k, id, d) => set((s) => {
@@ -4306,6 +4247,10 @@ export const useS = create<S>()(
       // removed theme keys and drop anything unknown so `data-t` is always valid.
       merge: (persisted, current) => {
         const p = { ...current, ...(persisted as any) }
+        // Per-chat prompt presets were removed; drop any saved copy so an
+        // older persisted state cannot resurrect them.
+        delete (p as any).prompts
+        delete (p as any).pr
         p.qualities = normQualityList(p.qualities)
         // Development convenience: a real same-origin endpoint that streams
         // canned replies, calls tools and runs deep research without a key.
