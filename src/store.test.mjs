@@ -186,3 +186,25 @@ test('reply action defaults show the everyday buttons and hide the extras', () =
   assert.equal(DEFAULT_PREFS.showBranchAction, false)
   assert.equal(DEFAULT_PREFS.userMarkdown, true)
 })
+
+/* F22: stopping from the composer must settle the research card, not leave
+ * it pulsing "Researching" until a reload repairs the status. */
+test('stop marks the active chat\'s running research stopped with a finish time', () => {
+  const s = () => useS.getState()
+  useS.setState({
+    chats: [
+      { id: 'a', title: 'A', msgs: [
+        { id: 'r1', r: 'assistant', t: '', research: { status: 'running', query: 'fusion' } },
+        { id: 'r2', r: 'assistant', t: 'old', research: { status: 'done', query: 'past' } },
+      ] },
+      { id: 'b', title: 'B', msgs: [{ id: 'r3', r: 'assistant', t: '', research: { status: 'writing', query: 'other chat' } }] },
+    ],
+    chat: 'a', draft: '', drafts: {}, busy: true, busyChats: { a: true }, notice: null, revert: null,
+  })
+  s().stop()
+  const [a, b] = s().chats
+  assert.equal(a.msgs[0].research.status, 'stopped')
+  assert.equal(typeof a.msgs[0].research.finishedAt, 'number')
+  assert.equal(a.msgs[1].research.status, 'done', 'a finished run is untouched')
+  assert.equal(b.msgs[0].research.status, 'writing', "another chat's run is untouched")
+})
