@@ -130,22 +130,26 @@ test('deriveUsage sums whole-chat tokens across replies, cache included', () => 
     [{ n: 'A', m: 'm', tin: 200, tout: 20, cacheRead: 150, at: 2 }],
   ]
   const u = deriveUsage({ logs, lastBy: 'A', eps: [], sel: null, manualLimit: 1000 })
+  // tin now means uncached prompt tokens only (F36), so uncached equals tin.
   assert.deepEqual(
     { tin: u.chatTin, tout: u.chatTout, read: u.chatCacheRead, write: u.chatCacheWrite, uncached: u.chatUncached },
-    { tin: 300, tout: 30, read: 210, write: 5, uncached: 85 },
+    { tin: 300, tout: 30, read: 210, write: 5, uncached: 300 },
     'chat totals cover every reply, not just the last one',
   )
   assert.deepEqual(
     { read: u.cacheRead, write: u.cacheWrite, uncached: u.uncached },
-    { read: 150, write: 0, uncached: 50 },
+    { read: 150, write: 0, uncached: 200 },
     'the reply breakdown stays scoped to the last reply',
   )
 })
 
-test('uncached input never goes negative when cache reads exceed input', () => {
+test('uncached equals tin even when cache reads exceed it (F36)', () => {
+  // tin is uncached by construction now, so a large cache read cannot make
+  // the uncached figure negative or clamp it to zero.
   const logs = [[{ n: 'A', m: 'm', tin: 10, tout: 1, cacheRead: 100, cacheWrite: 5, at: 1 }]]
   const u = deriveUsage({ logs, lastBy: '', eps: [], sel: null, manualLimit: 1000 })
-  assert.equal(u.uncached, 0)
+  assert.equal(u.uncached, 10)
+  assert.equal(u.chatUncached, 10)
 })
 
 test('kept usage rows rebuild the meter after process logs are gone', () => {

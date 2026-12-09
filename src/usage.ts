@@ -185,8 +185,8 @@ export type Usage = {
   replyCost: number
   chatCost: number
   /** Whole-chat token totals across every reply, in the same categories as
-   *  the last reply's breakdown. `chatTin` counts the full prompt (cached
-   *  tokens included), so uncached is derived the same way as `uncached`. */
+   *  the last reply's breakdown. `chatTin` counts uncached prompt tokens
+   *  only (like `tin`), so `chatUncached` equals it. */
   chatTin: number
   chatTout: number
   chatCacheRead: number
@@ -296,14 +296,14 @@ export function deriveUsage({ logs, lastBy, eps, sel, manualLimit }: UsageSource
     tout,
     cacheRead,
     cacheWrite,
-    uncached: Math.max(0, tin - cacheRead - cacheWrite),
+    uncached: tin,
     replyCost,
     chatCost,
     chatTin,
     chatTout,
     chatCacheRead,
     chatCacheWrite,
-    chatUncached: Math.max(0, chatTin - chatCacheRead - chatCacheWrite),
+    chatUncached: chatTin,
     modelLabel,
   }
 }

@@ -332,6 +332,26 @@ test('tool loop separates cumulative prompt spend from final-round context token
   } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
 })
 
+test('cached prompt tokens are not double counted in tin or context (F36)', async () => {
+  const originalFetch = globalThis.fetch, originalRaf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
+  globalThis.fetch = async () => jsonResponse({
+    choices: [{ message: { content: 'Done.' } }],
+    usage: { prompt_tokens: 100, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 60 } },
+  })
+  try {
+    const result = await runToolLoop(openai, '', (rounds) => wire(openai, [
+      { id: 'u', r: 'user', t: 'Hello?' },
+      { id: 'a', r: 'assistant', t: '', toolRounds: rounds },
+    ]), {}, () => {}, new AbortController())
+    assert.equal(result.tin, 40, 'tin is uncached only: 100 prompt - 60 cached')
+    assert.equal(result.tout, 10)
+    assert.equal(result.cacheRead, 60)
+    assert.equal(result.contextTin, 100, 'context shows the full final prompt, cache included')
+    assert.equal(result.tin + result.tout + result.cacheRead, 110, 'total tokens without double counting')
+  } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
+})
+
 test('wire elides superseded workspace file bodies from the live tool loop', () => {
   const oldBody = `const x = 1\n${'// filler\n'.repeat(200)}`
   const newBody = `const x = 2\n${'// filler\n'.repeat(200)}`
