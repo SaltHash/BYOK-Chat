@@ -15,6 +15,9 @@ export type CatalogEntry = {
   outputPrice?: number
   /** Input modalities the provider published (e.g. `text`, `image`, `file`). */
   inputModalities?: string[]
+  /** Request options the provider says this model accepts (OpenRouter's
+   *  `supported_parameters`, e.g. `temperature`, `top_p`), when published. */
+  supportedParams?: string[]
   /** USD per 1M cached input tokens, when the provider publishes it. */
   cacheReadPrice?: number
 }
@@ -77,6 +80,7 @@ export function parseCatalogModels(body: unknown, opts: CatalogParseOptions = {}
       input_cost_per_token?: unknown; output_cost_per_token?: unknown
     }
     const params = Array.isArray(r.supported_parameters) ? r.supported_parameters : []
+    const supportedParams = params.map((p) => String(p).toLowerCase()).filter(Boolean)
     const supportedEfforts = r.reasoning?.supported_efforts ?? r.supported_efforts ?? r.supported_reasoning_efforts ?? r.capabilities?.reasoning_effort
     const efforts = Array.isArray(supportedEfforts) ? supportedEfforts.map(String) : []
     const claimsReasoning = (params as unknown[]).includes('reasoning') || (params as unknown[]).includes('reasoning_effort') || r.supports_reasoning || r.supports_reasoning_effort
@@ -97,6 +101,7 @@ export function parseCatalogModels(body: unknown, opts: CatalogParseOptions = {}
       id, efforts, source: effortKnown ? 'auto' as const : 'manual' as const, providerId, name: modelLabel,
       ...(context > 0 ? { context } : {}),
       ...(inputModalities.length ? { inputModalities } : {}),
+      ...(supportedParams.length ? { supportedParams } : {}),
       ...(inputPrice !== undefined ? { inputPrice } : {}),
       ...(outputPrice !== undefined ? { outputPrice } : {}),
       ...(cacheReadPrice !== undefined ? { cacheReadPrice } : {}),
@@ -675,6 +680,7 @@ export async function fetchModelCatalog(
       ...(m.inputPrice !== undefined ? { inputPrice: m.inputPrice } : {}),
       ...(m.outputPrice !== undefined ? { outputPrice: m.outputPrice } : {}),
       ...(m.cacheReadPrice !== undefined ? { cacheReadPrice: m.cacheReadPrice } : {}),
+      ...(m.supportedParams?.length ? { supportedParams: m.supportedParams } : {}),
     }))
     return { entries, error: found.error, source: 'provider', ...(found.stale ? { stale: true } : {}) }
   }

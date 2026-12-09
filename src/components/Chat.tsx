@@ -15,6 +15,7 @@ import { liveTrailParts, summarizeToolCalls, splitToolTrail, type ToolKind, type
 import { formatMsgDateTime, formatMsgTime } from '../time'
 import { exactCost, formatCost, messageCostOf, outputTokensOf } from '../replyMetrics'
 import { Btn, Chip, Input, Pill, cx, ImageLightbox, PdfLightbox, TextLightbox, ZoomableImage, type Ic } from './ui'
+
 import { Composer } from './Composer'
 import { ProjectOverview } from './ProjectOverview'
 import { Header } from './Header'
@@ -1392,6 +1393,16 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
         })()}
         {!m.err && <div className="clear-both" aria-hidden="true" />}
       </div>
+      {!m.err && (m.reasoning ?? '').trim() && (
+        <details className="rounded-xl border border-bor/60 bg-bg/40 px-3 py-2" data-reasoning-trace>
+          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-mu hover:text-tx">
+            {m.reasoningKind === 'raw' ? 'Reasoning trace' : 'Reasoning summary'}
+          </summary>
+          <div className="mt-1.5 max-h-96 overflow-y-auto">
+            <p className="whitespace-pre-wrap break-words border-l-2 border-ac/40 pl-2.5 text-xs leading-relaxed text-mu">{m.reasoning}</p>
+          </div>
+        </details>
+      )}
       {!m.err && !afterHidden && <GeneratedImages rounds={m.toolRounds} />}
       {!m.err && !afterHidden && <GeneratedFiles rounds={m.toolRounds} />}
       {m.capped && !m.err && (

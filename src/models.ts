@@ -13,6 +13,9 @@ export type DiscoveredModels = {
   /** Input modalities the provider published per model (e.g. `text`,
    *  `image`, `file`), used to decide what each model can actually take. */
   modelModalities?: Record<string, string[]>
+  /** Request options the provider published per model (e.g. `temperature`,
+   *  `top_p`), used to decide what a request may send. */
+  modelParams?: Record<string, string[]>
 }
 
 /** What a model-list discovery contributes to an endpoint. The picked model
@@ -20,22 +23,25 @@ export type DiscoveredModels = {
  *  after it, so the caller decides how much of a catalog to take (the add
  *  wizard passes only the chosen entry). Names, context lengths and input
  *  modalities ride along when the provider published them. */
-export function discoveredModelPatch(found: { id: string; name?: string; context?: number; inputModalities?: string[] }[], picked: string): DiscoveredModels {
+export function discoveredModelPatch(found: { id: string; name?: string; context?: number; inputModalities?: string[]; supportedParams?: string[] }[], picked: string): DiscoveredModels {
   const chosen = String(picked ?? '').trim()
   const models = [...new Set([...(chosen ? [chosen] : []), ...found.map((f) => f.id).filter(Boolean)])]
   const names: Record<string, string> = {}
   const contexts: Record<string, number> = {}
   const modalities: Record<string, string[]> = {}
+  const params: Record<string, string[]> = {}
   for (const f of found) {
     if (!f.id) continue
     if (f.name) names[f.id] = f.name
     if (f.context && f.context > 0) contexts[f.id] = f.context
     if (f.inputModalities?.length) modalities[f.id] = f.inputModalities
+    if (f.supportedParams?.length) params[f.id] = f.supportedParams
   }
   const out: DiscoveredModels = { models: models.length ? models : [''], model: chosen || models[0] || '' }
   if (Object.keys(names).length) out.modelNames = names
   if (Object.keys(contexts).length) out.modelContext = contexts
   if (Object.keys(modalities).length) out.modelModalities = modalities
+  if (Object.keys(params).length) out.modelParams = params
   return out
 }
 

@@ -55,6 +55,15 @@ test('the first discovered model is the default when none was picked', () => {
   assert.deepEqual(modelsOf({ models: patch.models, model: patch.model }), ['first', 'second'])
 })
 
+test('discoveredModelPatch carries supported parameters per model', () => {
+  const out = discoveredModelPatch([
+    { id: 'a', supportedParams: ['temperature', 'top_p'] },
+    { id: 'b', supportedParams: ['max_tokens', 'tools'] },
+    { id: 'c' },
+  ], 'a')
+  assert.deepEqual(out.modelParams, { a: ['temperature', 'top_p'], b: ['max_tokens', 'tools'] })
+})
+
 test('modelSupports reads per-model input modalities and assumes support when unknown', () => {
   const e = { modelModalities: { 'text-only': ['text'], vision: ['text', 'image'], full: ['text', 'image', 'file'], doc: ['text', 'file'] } }
   assert.equal(modelSupports(e, 'text-only', 'img'), false)

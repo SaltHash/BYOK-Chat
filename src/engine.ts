@@ -8,12 +8,97 @@ import { buildStreamRequest, splitSseBuffer } from './streamRequest'
 import { errorMessageFromBody, mapNetworkError, providerError, resolveProvider } from './providerAdapter'
 import { providerFetch, ProxyUnavailableError } from './net'
 import { modelSupports } from './models'
+import type { ReasoningTraceLevel } from './store'
 import { normalizeGraphSpec, summarizeGraphSpec } from './graph'
 import { readApproximateLocation } from './location'
 import { SKILL_TOOL_NAME } from './skills'
 import { normalizePoll } from './replyWidgets'
 
 export { supportsEffort } from './streamRequest'
+
+/* How much reasoning text a single streaming read may keep. The trace is for
+ * reading, not for resending, so it stays bounded even on a long reply. */
+export const REASONING_STREAM_CHARS = 16000
+/** A summary is capped harder so summarized mode never grows into a raw dump. */
+export const REASONING_SUMMARY_CHARS = 8000
+
+export const normTraceLevel = (v: unknown): ReasoningTraceLevel => v === 'summarized' || v === 'off' ? v : 'raw'
+
+/** Reasoning text a provider actually sent, labelled by what it is. A `raw`
+ * piece is the fullest text the provider exposed; a `summary` piece is its
+ * own summary. Encrypted or signature-only entries carry no readable text
+ * and are never invented into prose. */
+export type ReasoningPiece = { text: string; kind: 'raw' | 'summary' }
+
+type ReasoningDetail = { type?: unknown; text?: unknown; summary?: unknown; content?: unknown; thinking?: unknown; delta?: unknown }
+
+const textOf = (v: unknown): string => {
+  if (typeof v === 'string') return v
+  if (Array.isArray(v)) return v.map(textOf).join('')
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    for (const k of ['text', 'summary', 'content', 'thinking', 'delta', 'value'] as const) if (typeof o[k] === 'string' && o[k]) return o[k] as string
+  }
+  return ''
+}
+
+/** Read every readable reasoning field a chunk may carry, without double
+ * counting: structured details win when present, then the plain fields. */
+export function reasoningPiecesOf(choice: any, root: any, trace: ReasoningTraceLevel): ReasoningPiece[] {
+  if (trace === 'off') return []
+  const delta = choice?.delta ?? choice?.message ?? {}
+  const out: ReasoningPiece[] = []
+  const push = (text: string, kind: 'raw' | 'summary') => { if (text) out.push({ text, kind }) }
+  const addDetails = (details: unknown) => {
+    if (!Array.isArray(details)) return
+    let used = ''
+    for (const d of details as ReasoningDetail[]) {
+      if (!d || typeof d !== 'object') continue
+      const type = typeof d.type === 'string' ? d.type : ''
+      if (type === 'reasoning.summary') {
+        const t = textOf(d.summary ?? d.text ?? d.content)
+        if (t && !used.includes(t)) { push(t, 'summary'); used += t }
+      } else if (type === 'reasoning.text' || type === 'reasoning.encrypted') {
+        if (trace === 'raw') {
+          const t = textOf(d.text ?? d.content)
+          if (t && !used.includes(t)) { push(t, 'raw'); used += t }
+        }
+      } else {
+        const t = textOf(d.text ?? d.summary ?? d.content ?? d.thinking)
+        if (t && !used.includes(t)) { push(t, trace === 'raw' ? 'raw' : 'summary'); used += t }
+      }
+    }
+    return used
+  }
+  const seen = new Set<string>()
+  const usedDetails = addDetails(delta.reasoning_details)
+  if (usedDetails) for (const p of out) seen.add(p.text)
+  // Plain delta fields, in the order providers name the fullest text first.
+  const rawFields = [delta.reasoning, delta.reasoning_content, delta.thinking, delta.thought]
+  if (trace === 'raw') for (const f of rawFields) { const t = textOf(f); if (t && !seen.has(t)) push(t, 'raw') }
+  const summaryFields = [delta.reasoning_summary, delta.summary, root?.reasoning_summary, root?.summary]
+  for (const f of summaryFields) { const t = textOf(f); if (t && !seen.has(t) && !out.some((p) => p.text === t)) push(t, 'summary') }
+  // Summarized mode asks for the provider's own summary only. A raw field
+  // is never relabelled as one; providers that expose nothing but raw text
+  // simply return nothing here, which the UI states plainly.
+  return out
+}
+
+/** Fold captured pieces into one bounded trace. Once any raw text has landed
+ * the trace is raw; summaries only fill in when no raw text arrived. */
+export function foldReasoningPieces(pieces: ReasoningPiece[], existing = '', existingKind: 'raw' | 'summary' | undefined, cap = REASONING_STREAM_CHARS): { text: string; kind: 'raw' | 'summary' } {
+  let text = existing.slice(-cap)
+  let kind: 'raw' | 'summary' = existingKind ?? 'summary'
+  for (const p of pieces) {
+    if (!p.text) continue
+    if (p.kind === 'raw') {
+      if (kind !== 'raw') { text = p.text; kind = 'raw' }
+      else if (!text || !text.endsWith(p.text)) text += p.text
+    } else if (kind !== 'raw' && (!text || !text.endsWith(p.text))) text += p.text
+    text = text.slice(-cap)
+  }
+  return { text, kind }
+}
 
 export const est = (s: string) => Math.ceil(s.length / 4)
 export const redact = (e: Ep, s: unknown) => String(s).split(e.key || '\u0000').join('•••').replace(/\b(sk|gsk|pk|xai|AIza)[-\w]{12,}/g, '•••')
@@ -1199,7 +1284,7 @@ export function wire(e: Ep, msgs: Msg[]): Wire[] {
 function findLastIndex<T>(a: T[], f: (x: T) => boolean): number { for (let i = a.length - 1; i >= 0; i--) if (f(a[i])) return i; return -1 }
 function parseArgs(raw: string) { try { const v = JSON.parse(raw || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} } catch { return {} } }
 
-type O = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string; /** How long to wait for response headers before failing the attempt. */ connectTimeoutMs?: number }
+type O = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string; trace?: ReasoningTraceLevel; /** How long to wait for response headers before failing the attempt. */ connectTimeoutMs?: number }
 
 /* A provider that stops sending bytes mid-reply (hung edge, dropped socket
  * with no error) must not leave the UI "thinking" forever: every read is
@@ -1245,7 +1330,7 @@ function relayErrorMessage(res: Response, snippet: string) {
   return withCode(message, code, { status: res.status, retryable: res.status >= 500 })
 }
 
-export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => void, ac: AbortController, o: O = {}, onSummary: (t: string) => void = () => {}, availableTools: any[] = [], onToolDelta: (calls: ToolCall[]) => void = () => {}) {
+export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => void, ac: AbortController, o: O = {}, onSummary: (t: string, kind: 'raw' | 'summary') => void = () => {}, availableTools: any[] = [], onToolDelta: (calls: ToolCall[]) => void = () => {}) {
   const req = buildStreamRequest(e, sys, ms, availableTools, o)
   const { url: u, headers: h, body, isAnthropic: an } = req
   const provider = an ? undefined : resolveProvider({ preset: e.preset, url: e.url })
@@ -1392,6 +1477,12 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
       if (b.cacheWrite > 0) cacheWrite = b.cacheWrite
     }
     if (an) {
+      // Direct Anthropic thinking is redacted by default; `thinking_delta`
+      // only exists when the request asked for a visible display, and a
+      // `summarized` display makes it a summary rather than raw text.
+      const traceLevel = normTraceLevel(o.trace)
+      if (j.type === 'content_block_delta' && traceLevel !== 'off' && j.delta?.type === 'thinking_delta' && typeof j.delta.thinking === 'string' && j.delta.thinking) onSummary(j.delta.thinking, 'summary')
+      if (j.type === 'message' && traceLevel !== 'off' && Array.isArray(j.content)) for (const c of j.content) if (c?.type === 'thinking' && typeof c.thinking === 'string' && c.thinking) onSummary(c.thinking, 'summary')
       if (j.type === 'message_start') tin = j.message?.usage?.input_tokens ?? tin
       if (j.type === 'message_delta') tout = j.usage?.output_tokens ?? tout
       if (j.type === 'message_delta' && j.delta?.stop_reason) finish = String(j.delta.stop_reason)
@@ -1406,6 +1497,10 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
       }
     } else {
       if (j.usage) { tin = j.usage.prompt_tokens ?? tin; tout = j.usage.completion_tokens ?? tout }
+      // Trace capture happens before anything can throw below, and is a
+      // no-op when the trace is off or no reasoning field arrived.
+      const traceLevel = normTraceLevel(o.trace)
+      if (traceLevel !== 'off') for (const p of reasoningPiecesOf(j.choices?.[0], j, traceLevel)) onSummary(p.text, p.kind === 'raw' ? 'raw' : 'summary')
       const choice = j.choices?.[0]
       if (choice?.finish_reason) finish = String(choice.finish_reason)
       const got = choice?.delta?.tool_calls ?? choice?.message?.tool_calls
@@ -1444,9 +1539,7 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
         lastCallIdx = i
       }
       if (Array.isArray(got) && got.length) snap()
-      // Only accept provider-labelled summaries. Raw reasoning/thinking fields are private chain of thought.
-      const summary = choice?.delta?.reasoning_summary ?? choice?.delta?.summary ?? j.reasoning_summary
-      if (typeof summary === 'string' && summary) onSummary(summary)
+
       add(choice?.delta?.content ?? choice?.message?.content)
     }
   }
@@ -1556,7 +1649,7 @@ export const TOOL_BUDGET_NOTE = 'The tool budget for this reply is used up, so n
 
 export type ToolLoopSeed = { rounds?: { text: string; calls: ToolResult[] }[]; text?: string; roundCount?: number }
 
-export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text: string; calls: ToolResult[] }[]) => Wire[], enabled: Record<string, boolean>, on: (text: string) => void, ac: AbortController, o: O = {}, onSummary: (text: string) => void = () => {}, onRound: (rounds: { text: string; calls: ToolResult[] }[]) => void = () => {}, maxRounds = 8, handlers: Record<string, (args: any) => unknown | Promise<unknown>> = {}, onToolDelta: (calls: ToolCall[]) => void = () => {}, execTools: { serialize?: string[]; maxParallel?: number; approve?: (call: ToolCall) => boolean | Promise<boolean> } = {}, seed: ToolLoopSeed = {}) {
+export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text: string; calls: ToolResult[] }[]) => Wire[], enabled: Record<string, boolean>, on: (text: string) => void, ac: AbortController, o: O = {}, onSummary: (text: string, kind: 'raw' | 'summary') => void = () => {}, onRound: (rounds: { text: string; calls: ToolResult[] }[]) => void = () => {}, maxRounds = 8, handlers: Record<string, (args: any) => unknown | Promise<unknown>> = {}, onToolDelta: (calls: ToolCall[]) => void = () => {}, execTools: { serialize?: string[]; maxParallel?: number; approve?: (call: ToolCall) => boolean | Promise<boolean> } = {}, seed: ToolLoopSeed = {}) {
   const rounds: { text: string; calls: ToolResult[] }[] = seed.rounds ? seed.rounds.map((r) => ({ text: r.text, calls: [...r.calls] })) : []
   let text = seed.text ?? '', finalText = '', tin = 0, tout = 0, contextTin = 0, contextTout = 0, cost = 0, cacheRead = 0, cacheWrite = 0, roundCount = seed.roundCount ?? 0
   /* True when the round cap was reached and the reply had to be written from

@@ -264,9 +264,25 @@ export type BuiltChatRequest = {
   provider: ProviderConfig
 }
 
+export type ModelParamSupport = { modelParams?: Record<string, string[]>; model?: string }
+
+/** True when the published list for this model includes `param`. When the
+ *  provider published no list for the model, the answer is yes: unknown
+ *  models keep today's behavior and the provider decides. */
+export const paramAllowed = (support: ModelParamSupport | undefined, model: string, param: string): boolean => {
+  const list = support?.modelParams?.[model]
+  if (!list?.length) return true
+  return list.map((p) => p.toLowerCase()).includes(param.toLowerCase())
+}
+
 /** Build URL, request init, auth headers, and redirect policy for a chat call. */
 export function buildChatRequest(provider: ProviderConfig, opts: ChatRequestOptions): BuiltChatRequest {
   const endpoint = opts.endpoint ?? {}
+  // Temperature and top_p are sampling options some models reject outright
+  // (a 400 fails the whole request). When the provider published what this
+  // model accepts, only send them if the model accepts them.
+  const tempOk = paramAllowed(endpoint as ModelParamSupport, opts.model, 'temperature')
+  const topPOk = paramAllowed(endpoint as ModelParamSupport, opts.model, 'top_p')
   const base = providerBaseUrl(provider, endpoint)
   if (!base) throw withCode(`${provider.name} needs a base URL.`, 'bad_request')
   if (hasUnresolvedPlaceholder(base)) {
@@ -277,8 +293,8 @@ export function buildChatRequest(provider: ProviderConfig, opts: ChatRequestOpti
     model: opts.model,
     messages: opts.messages,
     ...(opts.maxTokens != null ? { max_tokens: opts.maxTokens } : {}),
-    ...(opts.temperature != null ? { temperature: opts.temperature } : {}),
-    ...(opts.topP != null ? { top_p: opts.topP } : {}),
+    ...(tempOk && opts.temperature != null ? { temperature: opts.temperature } : {}),
+    ...(topPOk && opts.topP != null ? { top_p: opts.topP } : {}),
     ...(opts.tools?.length ? { tools: opts.tools, tool_choice: 'auto' } : {}),
     ...(opts.extraBody ?? {}),
   }
@@ -470,6 +486,9 @@ export type ProviderModel = {
   outputPrice?: number
   cacheReadPrice?: number
   providerId?: string
+  /** Request options the provider says this model accepts (its
+   *  `supported_parameters` list), when it published one. */
+  supportedParams?: string[]
   capabilities?: Record<string, unknown>
 }
 
@@ -522,6 +541,9 @@ function normalizeModel(row: Record<string, any>): ProviderModel | null {
       ? row.info.capabilities as Record<string, unknown>
       : undefined
   const type = String(row?.type ?? row?.info?.type ?? '').trim().toLowerCase()
+  const supportedParams = Array.isArray(row?.supported_parameters)
+    ? [...new Set(row.supported_parameters.map((p: unknown) => String(p).toLowerCase()).filter(Boolean))]
+    : undefined
   return {
     id,
     ...(name ? { name } : {}),
@@ -530,6 +552,7 @@ function normalizeModel(row: Record<string, any>): ProviderModel | null {
     ...(input !== undefined ? { inputPrice: input } : {}),
     ...(output !== undefined ? { outputPrice: output } : {}),
     ...(cached !== undefined ? { cacheReadPrice: cached } : {}),
+    ...(supportedParams?.length ? { supportedParams } : {}),
     ...(capabilities ? { capabilities } : {}),
     ...(typeof (row?.owned_by ?? row?.provider) === 'string' ? { providerId: String(row.owned_by ?? row.provider) } : {}),
   }

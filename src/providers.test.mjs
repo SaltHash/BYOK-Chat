@@ -91,6 +91,55 @@ test('buildStreamRequest pins an OpenRouter model to its chosen provider', () =>
   assert.equal(other.body.provider, undefined)
 })
 
+test('buildStreamRequest asks OpenRouter for the saved reasoning trace level', () => {
+  const base = { id: 'e1', name: 'OR', type: 'openai', url: 'https://openrouter.ai/api/v1', key: 'k', model: 'anthropic/claude-sonnet-4.5', on: true }
+  const traced = (trace, e = base) => buildStreamRequest(e, '', [{ role: 'user', content: 'hi' }], [], { trace }).body
+  assert.deepEqual(traced('raw').reasoning, { exclude: false })
+  assert.deepEqual(traced('summarized').reasoning, { summary: 'auto', exclude: false })
+  assert.deepEqual(traced('off').reasoning, { exclude: true })
+  // No saved level means no trace field, so OpenRouter's own default applies
+  // and helper calls stay exactly as they were.
+  assert.equal(buildStreamRequest(base, '', [{ role: 'user', content: 'hi' }]).body.reasoning, undefined)
+  // The field is OpenRouter-only: another base URL never receives it.
+  assert.equal(traced('raw', { ...base, url: 'https://api.openai.com/v1' }).reasoning, undefined)
+})
+
+test('direct Anthropic requests carry the trace display without hiding effort', () => {
+  const base = { id: 'e1', name: 'A', type: 'anthropic', url: 'https://api.anthropic.com/v1', key: 'k', model: 'claude-sonnet-4-5', on: true }
+  const body = (o, e = base) => buildStreamRequest(e, '', [{ role: 'user', content: 'hi' }], [], o).body
+  assert.deepEqual(body({ trace: 'raw', max: 4096 }).thinking, { type: 'enabled', budget_tokens: 4096 })
+  assert.deepEqual(body({ trace: 'summarized', max: 4096 }).thinking, { type: 'enabled', budget_tokens: 4096, display: 'summarized' })
+  assert.deepEqual(body({ trace: 'off' }).thinking, { type: 'disabled' })
+  assert.equal(body({}).thinking, undefined)
+  // Reported effort still wins as adaptive thinking; the trace level only
+  // chooses whether its display is summarized or omitted.
+  const effortEp = { ...base, modelEffortSource: { 'claude-sonnet-4-5': 'auto' }, modelEfforts: { 'claude-sonnet-4-5': ['high'] } }
+  assert.deepEqual(body({ trace: 'off', effort: 'high' }, effortEp).thinking, { type: 'adaptive', display: 'omitted' })
+  assert.deepEqual(body({ trace: 'summarized', effort: 'high' }, effortEp).output_config, { effort: 'high' })
+})
+
+test('temperature and top_p are only sent when the model accepts them', () => {
+  const base = { id: 'e1', name: 'OR', type: 'openai', url: 'https://openrouter.ai/api/v1', key: 'k', model: 'meta/muse-ember-1.1:free', on: true }
+  const call = (e, o = { temp: 0.7, topp: 0.9 }) => buildStreamRequest(e, '', [{ role: 'user', content: 'hi' }], [], o).body
+  // Published list without temperature/top_p: both are dropped, so a model
+  // that rejects them never fails the whole request over a sampling field.
+  const noTemp = { ...base, modelParams: { 'meta/muse-ember-1.1:free': ['max_tokens', 'tools', 'reasoning'] } }
+  const dropped = call(noTemp)
+  assert.equal(dropped.temperature, undefined)
+  assert.equal(dropped.top_p, undefined)
+  // Published list with temperature: sent as before.
+  const withTemp = { ...base, modelParams: { 'meta/muse-ember-1.1:free': ['temperature', 'top_p'] } }
+  assert.equal(call(withTemp).temperature, 0.7)
+  assert.equal(call(withTemp).top_p, 0.9)
+  // No published list: today's behavior, sent and the provider decides.
+  assert.equal(call(base).temperature, 0.7)
+  // Direct Anthropic is gated the same way.
+  const anBase = { id: 'e2', name: 'A', type: 'anthropic', url: 'https://api.anthropic.com/v1', key: 'k', model: 'claude-sonnet-4-5', on: true }
+  const anNo = { ...anBase, modelParams: { 'claude-sonnet-4-5': ['max_tokens'] } }
+  assert.equal(call(anNo).temperature, undefined)
+  assert.equal(call(anBase).temperature, 0.7)
+})
+
 test('an OpenRouter routing tier rides on the model id as a variant suffix', () => {
   const base = { id: 'e1', name: 'OR', type: 'openai', url: 'https://openrouter.ai/api/v1', key: 'k', model: 'openai/gpt-5', on: true }
   const tiered = (tier, e = base) => buildStreamRequest({ ...e, modelTiers: { 'openai/gpt-5': tier } }, '', [{ role: 'user', content: 'hi' }]).body.model

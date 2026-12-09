@@ -1,11 +1,11 @@
-import type { Ep, ModelTier } from './store'
+import type { Ep, ModelTier, ReasoningTraceLevel } from './store'
 import { tierAllowed } from './models'
 import type { Wire } from './engine'
 import { withCode } from './errors'
 import { hasUnresolvedPlaceholder, providerBaseUrl, providerHeaders, resolveProvider } from './providerRegistry'
 import { endpointAuthHeaders, endpointHeaders } from './endpointAuth'
 
-export type StreamOptions = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string }
+export type StreamOptions = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string; trace?: ReasoningTraceLevel }
 
 /** Whether the model reports reasoning-effort levels (single source of truth). */
 export const supportsEffort = (_model: string, _type: Ep['type'], detected?: string[]) =>
@@ -29,6 +29,13 @@ export function buildStreamRequest(
   availableTools: unknown[] = [],
   o: StreamOptions = {},
 ): { url: string; headers: Record<string, string>; body: unknown; isAnthropic: boolean; redirect?: RequestRedirect; providerId?: string } {
+  // Temperature, top_p: some models reject these outright, and one bad field
+  // fails the whole request. When the provider published what this model
+  // accepts, only send a field the model accepts. No published list means
+  // today's behavior: send it and let the provider decide.
+  const publishedParams = e.modelParams?.[e.model]
+  const tempOk = !publishedParams?.length || publishedParams.map((p) => p.toLowerCase()).includes('temperature')
+  const topPOk = !publishedParams?.length || publishedParams.map((p) => p.toLowerCase()).includes('top_p')
   const an = e.type === 'anthropic'
   const b = e.url.trim().replace(/\/+$/, '')
   const provider = an ? undefined : resolveProvider({ preset: e.preset, url: b })
@@ -46,10 +53,22 @@ export function buildStreamRequest(
     if (availableTools.length) body.tools = availableTools
     if (sys) body.system = sys
     const reported = e.modelEffortSource?.[e.model] ? e.modelEfforts?.[e.model] ?? [] : undefined
-    if (o.effort && o.effort.toLowerCase() !== 'off' && reported?.includes(o.effort) && supportsEffort(e.model, 'anthropic', reported)) {
-      body.thinking = { type: 'adaptive' }
+    const effortOn = !!(o.effort && o.effort.toLowerCase() !== 'off' && reported?.includes(o.effort) && supportsEffort(e.model, 'anthropic', reported))
+    // A trace level needs thinking to exist. Direct Anthropic defaults to
+    // redacted thinking, so ask for the summarized display explicitly; the
+    // full raw text stays unavailable there, which the capture layer reports
+    // honestly as a summary. Adaptive effort and a fixed thinking budget are
+    // alternatives, so a requested budget is only added without effort.
+    if (effortOn) {
+      body.thinking = { type: 'adaptive', ...(o.trace === 'off' ? { display: 'omitted' } : o.trace === 'summarized' ? { display: 'summarized' } : {}) }
       body.output_config = { effort: o.effort }
-    } else if (o.temp != null) body.temperature = o.temp
+    } else if (o.trace) {
+      if (o.trace === 'off') body.thinking = { type: 'disabled' }
+      else {
+        body.thinking = { type: 'enabled', budget_tokens: Math.min(32000, Math.max(1024, o.max ?? o.cap ?? 4096)), ...(o.trace === 'summarized' ? { display: 'summarized' } : {}) }
+      }
+      if (o.temp != null && o.trace === 'off' && tempOk) body.temperature = o.temp
+    } else if (o.temp != null && tempOk) body.temperature = o.temp
   } else {
     u = base + (provider?.chatPath ?? '/chat/completions')
     if (provider) Object.assign(h, providerHeaders(provider, e))
@@ -72,11 +91,21 @@ export function buildStreamRequest(
       // Routing). Sent as the model's variant suffix; standard routing is the
       // bare id.
       body.model = tieredModelId(e.model, e.modelTiers?.[e.model])
+      // Trace visibility only: `exclude` drops reasoning from the response,
+      // while a `summary` request asks OpenAI-style models for their
+      // summary instead of whatever full text they expose. Effort stays
+      // separate below and, when a model reports it, `reasoning.effort`
+      // carries it because OpenRouter's unified field takes precedence.
+      if (o.trace === 'off') body.reasoning = { exclude: true }
+      else if (o.trace === 'summarized') body.reasoning = { summary: 'auto', exclude: false }
+      else if (o.trace === 'raw') body.reasoning = { exclude: false }
+      // Effort is still sent below as `reasoning_effort` when the model
+      // reports it; trace visibility and effort level stay independent.
     }
     if (availableTools.length) { body.tools = availableTools; body.tool_choice = 'auto' }
     if (o.max != null) body.max_tokens = o.max
-    if (o.temp != null) body.temperature = o.temp
-    if (o.topp != null) body.top_p = o.topp
+    if (o.temp != null && tempOk) body.temperature = o.temp
+    if (o.topp != null && topPOk) body.top_p = o.topp
     const reportedOpen = e.modelEffortSource?.[e.model] ? e.modelEfforts?.[e.model] ?? [] : undefined
     if (o.effort && o.effort.toLowerCase() !== 'off' && reportedOpen?.includes(o.effort) && supportsEffort(e.model, 'openai', reportedOpen)) body.reasoning_effort = o.effort
   }

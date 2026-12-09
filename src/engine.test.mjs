@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const { TOOLS } = await import('./meta.ts')
-const { executeTool, executeToolCalls, runToolLoop, stream, toolsFor, wire, searchWeb, fetchPage, formatPage, clearSessionCache, MAX_TOOL_RESULT_CHARS, TOOL_BUDGET_NOTE } = await import('./engine.ts')
+const { executeTool, executeToolCalls, runToolLoop, stream, toolsFor, wire, searchWeb, fetchPage, formatPage, clearSessionCache, MAX_TOOL_RESULT_CHARS, TOOL_BUDGET_NOTE, reasoningPiecesOf, foldReasoningPieces, normTraceLevel } = await import('./engine.ts')
 const store = await import('./store.ts')
 const { normSearch, searchCountOf, readerKeyOf, fetchOptsOf, pageSummaryEffortOf, helperEffortOf } = store
 const jsonResponse = (value) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
@@ -168,6 +168,48 @@ test('a PDF is never sent as a native document, for either provider', () => {
     assert.match(scan, /no readable text layer/)
     assert.match(scan, /not sent/)
   }
+})
+
+test('reasoning capture keeps the fullest text a provider sends and honours the saved level', () => {
+  assert.equal(normTraceLevel(undefined), 'raw')
+  assert.equal(normTraceLevel('summarized'), 'summarized')
+  assert.equal(normTraceLevel('off'), 'off')
+  // OpenRouter delta: plain reasoning text wins over a summary in raw mode.
+  const chunk = { delta: { reasoning: 'raw step ', reasoning_details: [{ type: 'reasoning.text', text: 'raw step ' }] } }
+  assert.deepEqual(reasoningPiecesOf(chunk, chunk, 'raw'), [{ text: 'raw step ', kind: 'raw' }])
+  // Summarized mode asks for the provider's own summary only and never
+  // relabels raw text as one.
+  assert.deepEqual(reasoningPiecesOf(chunk, chunk, 'summarized'), [])
+  assert.deepEqual(reasoningPiecesOf({ delta: { reasoning: 'only raw here' } }, {}, 'summarized'), [])
+  assert.deepEqual(reasoningPiecesOf(chunk, chunk, 'off'), [])
+  assert.deepEqual(reasoningPiecesOf({ delta: { reasoning_summary: 'short version' } }, {}, 'raw'), [{ text: 'short version', kind: 'summary' }])
+  assert.deepEqual(reasoningPiecesOf({ delta: { reasoning_details: [{ type: 'reasoning.summary', summary: 'only summary' }] } }, {}, 'summarized'), [{ text: 'only summary', kind: 'summary' }])
+  // Folding never mixes a summary into a raw trace, and raw replaces a
+  // summary that arrived first.
+  assert.equal(foldReasoningPieces([{ text: 'sum', kind: 'summary' }, { text: 'raw!', kind: 'raw' }]).text, 'raw!')
+  assert.equal(foldReasoningPieces([{ text: 'one', kind: 'raw' }, { text: 'two', kind: 'raw' }]).text, 'onetwo')
+  assert.equal(foldReasoningPieces([{ text: 'x'.repeat(20000), kind: 'raw' }]).text.length, 16000)
+})
+
+test('streaming captures reasoning deltas under replies and drops them when the trace is off', async () => {
+  const original = globalThis.fetch
+  const body = [
+    'data: {"choices":[{"delta":{"reasoning":"thinking it over "}}]}',
+    'data: {"choices":[{"delta":{"reasoning_content":"more thinking"}}]}',
+    'data: {"choices":[{"delta":{"content":"Answer"}}]}',
+    'data: [DONE]', '',
+  ].join('\n')
+  try {
+    globalThis.fetch = async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+    const on = []
+    const result = await stream(openai, '', [{ role: 'user', content: 'hi' }], () => {}, new AbortController(), { trace: 'raw' }, (t, kind) => on.push([t, kind]))
+    assert.equal(result.text, 'Answer')
+    assert.deepEqual(on, [['thinking it over ', 'raw'], ['more thinking', 'raw']])
+    globalThis.fetch = async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+    const off = []
+    await stream(openai, '', [{ role: 'user', content: 'hi' }], () => {}, new AbortController(), { trace: 'off' }, (t, kind) => off.push([t, kind]))
+    assert.deepEqual(off, [])
+  } finally { globalThis.fetch = original }
 })
 
 test('OpenAI-compatible streaming request includes tools and parses structured call deltas', async () => {

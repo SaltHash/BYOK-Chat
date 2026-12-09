@@ -58,6 +58,12 @@ test('local server presets are keyless by default and list models under /v1', ()
   assert.equal(providerModelsUrl(lmstudio), 'http://localhost:1234/v1/models')
   assert.deepEqual(providerHeaders(lmstudio, {}), {})
   const req = buildChatRequest(lmstudio, { endpoint: {}, model: 'qwen3-8b', messages: [{ role: 'user', content: 'hi' }] })
+  // Temperature/top_p are dropped when the model's published list omits them.
+  const gated = JSON.parse(buildChatRequest(lmstudio, { endpoint: { modelParams: { qwen3: ['max_tokens', 'tools'] } }, model: 'qwen3', messages: [{ role: 'user', content: 'hi' }], temperature: 0.7, topP: 0.9 }).init.body)
+  assert.equal(gated.temperature, undefined)
+  assert.equal(gated.top_p, undefined)
+  const allowed = JSON.parse(buildChatRequest(lmstudio, { endpoint: { modelParams: { qwen3: ['temperature'] } }, model: 'qwen3', messages: [{ role: 'user', content: 'hi' }], temperature: 0.7 }).init.body)
+  assert.equal(allowed.temperature, 0.7)
   assert.equal(req.url, 'http://localhost:1234/v1/chat/completions')
   assert.equal(req.init.headers.authorization, undefined)
 

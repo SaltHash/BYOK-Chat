@@ -163,6 +163,13 @@ test('catalogProviderOf recognizes presets and legacy URLs', () => {
   assert.equal(catalogProviderOf({ url: 'https://example.com/v1' }), 'generic')
 })
 
+test('parseCatalogModels carries the published supported parameters', () => {
+  const [m] = parseCatalogModels({ data: [{ id: 'meta/muse-ember-1.1:free', supported_parameters: ['Temperature', 'top_p', 'tools'] }] })
+  assert.deepEqual(m.supportedParams, ['temperature', 'top_p', 'tools'])
+  const [none] = parseCatalogModels({ data: [{ id: 'x' }] })
+  assert.equal(none.supportedParams, undefined)
+})
+
 test('parseCatalogModels reads input modalities from OpenRouter and plain fields', () => {
   const [or] = parseCatalogModels({ data: [{ id: 'a', architecture: { input_modalities: ['text', 'image', 'file'] } }] })
   assert.deepEqual(or.inputModalities, ['text', 'image', 'file'])
