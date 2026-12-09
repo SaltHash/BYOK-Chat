@@ -854,6 +854,57 @@ test('searchWeb forwards a clamped count to the backend', async () => {
   } finally { globalThis.fetch = original }
 })
 
+const abortError = () => Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })
+// A fetch whose response never arrives on its own: it only settles when the
+// caller's signal aborts, exactly like a stalled connection.
+const stallingFetch = (_url, init) => new Promise((_resolve, reject) => {
+  const fail = () => reject(abortError())
+  if (init?.signal?.aborted) return fail()
+  init?.signal?.addEventListener('abort', fail, { once: true })
+})
+
+test('an aborted search surfaces AbortError and writes no cache entry', async () => {
+  const original = globalThis.fetch
+  const ctl = new AbortController()
+  ctl.abort()
+  globalThis.fetch = stallingFetch
+  try {
+    await assert.rejects(() => searchWeb('abort probe', { cache: true, signal: ctl.signal }), (e) => e?.name === 'AbortError')
+  } finally { globalThis.fetch = original }
+  let calls = 0
+  globalThis.fetch = async () => { calls++; return jsonResponse({ query: 'abort probe', results: [{ id: 'S1', title: 't', url: 'https://a.test', snippet: 's' }], searchedAt: 'now' }) }
+  try {
+    await searchWeb('abort probe', { cache: true })
+    assert.equal(calls, 1, 'the aborted attempt must not have cached anything')
+  } finally { globalThis.fetch = original }
+})
+
+test('a stalled search is cut off by the client deadline, headers or body', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const original = globalThis.fetch
+  try {
+    globalThis.fetch = stallingFetch
+    const pendingFetch = searchWeb('stall probe', { timeoutMs: 1000 })
+    t.mock.timers.tick(31_000)
+    await assert.rejects(pendingFetch, /Search timed out after 31s/)
+    // Headers arrive but the body never does: the same deadline covers it.
+    globalThis.fetch = async (_url, init) => ({
+      ok: true, status: 200,
+      json: () => new Promise((_res, rej) => {
+        const fail = () => rej(abortError())
+        if (init?.signal?.aborted) return fail()
+        init?.signal?.addEventListener('abort', fail, { once: true })
+      }),
+    })
+    const pendingBody = searchWeb('stall probe', { timeoutMs: 1000 })
+    t.mock.timers.tick(31_000)
+    await assert.rejects(pendingBody, /Search timed out after 31s/)
+  } finally {
+    globalThis.fetch = original
+    t.mock.timers.reset()
+  }
+})
+
 test('settings list research tools before niche developer utilities', () => {
   const names = TOOLS.map(([name]) => name)
   assert.ok(names.indexOf('search') < names.indexOf('uuid'))
