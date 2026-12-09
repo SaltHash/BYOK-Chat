@@ -33,6 +33,29 @@ const mem = new Map()
 const MEM_MAX_ROWS = 200
 const MEM_MAX_BYTES = 64_000_000
 let memBytes = 0
+/* Stored rows expire after 30 idle days (the protocol TTL, duplicated here
+ * so the store can prune on write without importing the protocol layer).
+ * Capacity is enforced by refusing NEW rows at the cap (audit F10), never
+ * by evicting live ones: an anonymous flood must not be able to push a
+ * legitimate slot out. Updates to existing rows always land. */
+const MEM_ROW_TTL_MS = 30 * 24 * 60 * 60 * 1000
+export const storeCapacityError = () => {
+  const e = Error('Sync storage is full. Try again later.')
+  e.code = 'store_full'
+  e.status = 503
+  return e
+}
+function pruneExpired(now = Date.now()) {
+  for (const id of [...mem.keys()]) {
+    const entry = mem.get(id)
+    if (entry && now - (entry.row.updatedAt ?? 0) > MEM_ROW_TTL_MS) forget(id)
+  }
+}
+function assertSlotForNewRecord(id, bytes) {
+  pruneExpired()
+  if (mem.has(id)) return
+  if (mem.size >= MEM_MAX_ROWS || memBytes + bytes > MEM_MAX_BYTES) throw storeCapacityError()
+}
 
 /* One pull page, per row kind. The protocol layer (sync.mjs) trims every page
  * to these soft caps and then stops the page at the last sequence it fully
@@ -143,16 +166,16 @@ export function memStore() {
       }
     },
     async put(row) {
-      forget(row.id)
       const next = newRecord({
         ...row,
         deltas: Array.isArray(row.deltas) ? row.deltas : [],
         chats: row.chats instanceof Map ? row.chats : new Map(),
         messages: row.messages instanceof Map ? row.messages : new Map(),
       })
+      assertSlotForNewRecord(row.id, recordBytes(next))
+      forget(row.id)
       mem.set(row.id, { row: next, bytes: recordBytes(next) })
       memBytes += recordBytes(next)
-      while (mem.size > MEM_MAX_ROWS || (memBytes > MEM_MAX_BYTES && mem.size > 1)) forget(mem.keys().next().value)
       return next
     },
     async putFull({ id, secretHash, payload, storeVersion, exportVersion, seq, baseSeq, keepChats, chatStore, expectSeq = null }) {
@@ -180,10 +203,10 @@ export function memStore() {
         chats: keepChats ? (previous?.chats ?? new Map()) : new Map(),
         messages: keepChats ? (previous?.messages ?? new Map()) : new Map(),
       })
+      assertSlotForNewRecord(id, recordBytes(next))
       forget(id)
       mem.set(id, { row: next, bytes: recordBytes(next) })
       memBytes += recordBytes(next)
-      while (mem.size > MEM_MAX_ROWS || (memBytes > MEM_MAX_BYTES && mem.size > 1)) forget(mem.keys().next().value)
       return next
     },
     async putDelta(id, seq, delta, meta = {}, expectSeq = null) {

@@ -10,7 +10,16 @@
 import { redact } from './syncStore.mjs'
 
 const MEM_MAX_ROWS = 300
+const MEM_MAX_BYTES = 64_000_000
 const mem = new Map()
+let memBytes = 0
+const payloadBytes = (payload) => { try { return JSON.stringify(payload ?? {}).length } catch { return 0 } }
+export const shareCapacityError = () => {
+  const e = Error('Share storage is full. Try again later.')
+  e.code = 'store_full'
+  e.status = 503
+  return e
+}
 
 export function memStore() {
   return {
@@ -19,12 +28,19 @@ export function memStore() {
       const entry = mem.get(id)
       if (entry === undefined) return null
       mem.delete(id); mem.set(id, entry) // refresh LRU order
-      return entry
+      const { bytes: _bytes, ...row } = entry
+      return row
     },
     async put(id, payload, meta = {}) {
+      const bytes = payloadBytes(payload)
+      const existing = mem.get(id)
+      // Refuse NEW rows at the cap instead of evicting live shares (audit
+      // F10); updates to an existing share always land.
+      if (!existing && (mem.size >= MEM_MAX_ROWS || memBytes + bytes > MEM_MAX_BYTES)) throw shareCapacityError()
+      if (existing) memBytes -= existing.bytes
       mem.delete(id)
-      mem.set(id, { payload, createdAt: Date.now(), private: meta.private === true, tokenHash: String(meta.tokenHash ?? '') })
-      while (mem.size > MEM_MAX_ROWS) mem.delete(mem.keys().next().value)
+      mem.set(id, { payload, createdAt: Date.now(), private: meta.private === true, tokenHash: String(meta.tokenHash ?? ''), bytes })
+      memBytes += bytes
       return true
     },
   }

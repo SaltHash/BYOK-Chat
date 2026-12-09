@@ -21,6 +21,36 @@ export function overRateLimit(bucket, ip, now, limit = RATE_LIMIT) {
   return hitsInWindow(bucket, ip, now).length >= limit
 }
 
+/* Per-IP byte budgets (audit F10): request counts alone let one caller store
+ * ~240 MB/min through 30 max-size bodies. Byte buckets record declared body
+ * sizes in the same sliding window; only the declared length is available
+ * before the body is read, which is the strict end for honest clients and
+ * still caps declared floods for dishonest ones. */
+function byteHitsInWindow(bucket, ip, now) {
+  const hits = bucket.get(ip)
+  if (!hits) return []
+  while (hits.length && now - hits[0].at >= RATE_WINDOW_MS) hits.shift()
+  if (!hits.length) bucket.delete(ip)
+  return hits
+}
+
+export function overByteBudget(bucket, ip, now, bytes, budget) {
+  if (!(bytes > 0) || !(budget > 0)) return false
+  const used = byteHitsInWindow(bucket, ip, now).reduce((sum, hit) => sum + hit.bytes, 0)
+  return used + bytes > budget
+}
+
+export function bumpByteBudget(bucket, ip, now, bytes) {
+  if (!(bytes > 0)) return
+  const hits = byteHitsInWindow(bucket, ip, now)
+  hits.push({ at: now, bytes })
+  bucket.set(ip, hits)
+  if (bucket.size > 1000) {
+    for (const key of [...bucket.keys()]) byteHitsInWindow(bucket, key, now)
+    while (bucket.size > 100000) bucket.delete(bucket.keys().next().value)
+  }
+}
+
 export function bumpRateLimit(bucket, ip, now) {
   const times = hitsInWindow(bucket, ip, now)
   times.push(now)

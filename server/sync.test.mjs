@@ -71,28 +71,29 @@ test('rows approaching the TTL are touched so pull-only devices do not expire', 
   assert.ok((await backend.get(id)).updatedAt > old, 'a long-idle row is refreshed on pull')
 })
 
-test('the in-memory backend stays bounded under anonymous pushes', async () => {
+test('the in-memory backend refuses new rows at the cap and never evicts a live slot (F10)', async () => {
   const backend = memStore()
-  const idFor = (i) => `id${String(i).padStart(14, '0')}`
-  for (let i = 0; i < 260; i++) {
-    await backend.put({ id: idFor(i), secretHash: 'h', payload: {}, storeVersion: 18, exportVersion: 4, updatedAt: i })
+  const legitId = 'legit00000000001'
+  await backend.put({ id: legitId, secretHash: 'h', payload: { keep: true }, storeVersion: 18, exportVersion: 4, updatedAt: Date.now() })
+  const idFor = (i) => `flood${String(i).padStart(11, '0')}`
+  let refused = 0
+  for (let i = 0; i < 600; i++) {
+    try {
+      await backend.put({ id: idFor(i), secretHash: 'h', payload: {}, storeVersion: 18, exportVersion: 4, updatedAt: Date.now() })
+    } catch (e) {
+      assert.equal(e.code, 'store_full')
+      assert.equal(e.status, 503)
+      refused++
+    }
   }
-  assert.equal(await backend.get(idFor(0)), null)
-  assert.ok(await backend.get(idFor(259)))
-  let count = 0
-  for (let i = 0; i < 260; i++) if (await backend.get(idFor(i))) count++
-  assert.equal(count, 200, 'the in-memory backend must hold a bounded number of rows')
-})
-
-test('the in-memory backend also bounds the total payload bytes it keeps', async () => {
-  const backend = memStore()
-  // 12 rows of ~8 MB each exceed the 64 MB budget: the oldest are evicted even
-  // though the row cap has not been reached.
-  for (let i = 0; i < 12; i++) {
-    await backend.put({ id: `big${String(i).padStart(13, '0')}`, secretHash: 'h', payload: { blob: 'x'.repeat(8_000_000) }, storeVersion: 18, exportVersion: 4, updatedAt: i })
-  }
-  assert.equal(await backend.get('big0000000000000'), null)
-  assert.ok(await backend.get('big0000000000011'))
+  assert.ok(refused > 0, 'new rows past the cap must be refused')
+  assert.ok(await backend.get(legitId), 'a legitimate slot survives an anonymous flood')
+  // Updates to an existing row still land at the cap.
+  await backend.put({ id: legitId, secretHash: 'h', payload: { keep: true, seq: 5 }, storeVersion: 18, exportVersion: 4, updatedAt: Date.now() })
+  assert.equal((await backend.get(legitId)).payload.seq, 5)
+  // Free the flood rows so later tests in this file have room.
+  for (let i = 0; i < 600; i++) await backend.del(idFor(i))
+  await backend.del(legitId)
 })
 
 test('syncBackend uses memory without DATABASE_URL and surfaces query failures', async () => {
@@ -368,7 +369,7 @@ test('a pulled plaintext snapshot is stripped of files and tool payloads', async
 
 test('a full push compacts the log and resets the base sequence', async () => {
   const backend = memStore()
-  const token = tokenFor('e'.repeat(16))
+  const token = tokenFor('E'.repeat(16))
   await seed(backend, token)
   await handleSyncPush(req({ token, delta: seal({ v: 1, at: 1, settings: { set: { a: 1 } } }), baseSeq: 1 }), backend)
 
@@ -393,14 +394,14 @@ test('a full push compacts the log and resets the base sequence', async () => {
 
 test('a delta push requires a base sequence and a non-empty slot', async () => {
   const backend = memStore()
-  const emptyToken = tokenFor('f'.repeat(16))
+  const emptyToken = tokenFor('F'.repeat(16))
   await assert.rejects(() => handleSyncPull(pullReq(emptyToken), backend), (e) => {
     assert.equal(e.status, 404)
     assert.equal(e.code, 'empty')
     return true
   })
 
-  const token = tokenFor('g'.repeat(16))
+  const token = tokenFor('G'.repeat(16))
   await seed(backend, token)
   await assert.rejects(() => handleSyncPush(req({ token, delta: seal({ v: 1, at: 1 }) }), backend), (e) => {
     assert.equal(e.status, 400)
