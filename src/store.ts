@@ -1696,6 +1696,16 @@ export const useS = create<S>()(
       }
       const patchRs = (chatId: string, mid: string, f: (rs: ResearchState) => ResearchState) =>
         edit(chatId, mid, (m) => (m.research ? { ...m, research: f(m.research) } : m))
+      /* Mark a chat's in-flight research as stopped. Shared by stop and
+       * stopAll: without it, a run stopped from the composer kept its
+       * running/writing status — the pulsing "Researching" card — until a
+       * reload repaired it in rehydrate. */
+      const markResearchStopped = (chatId: string) =>
+        set((s) => ({
+          chats: s.chats.map((c) => c.id === chatId
+            ? { ...c, msgs: c.msgs.map((m) => m.research && (m.research.status === 'running' || m.research.status === 'writing' || m.research.status === 'planning') ? { ...m, research: { ...m.research, status: 'stopped', finishedAt: Date.now() } } : m) }
+            : c),
+        }))
 
       /** Tool registry for a research run: only the search and page-reader tools
        * (plus skills when enabled). Unrelated tools — workspaces, prompt chips,
@@ -2446,6 +2456,10 @@ export const useS = create<S>()(
             tin = loopTok.tin; tout = loopTok.tout; cacheRead = loopTok.cacheRead; cacheWrite = loopTok.cacheWrite; usageCost = loopTok.cost
             addUsage(loopTok.tin, loopTok.tout, loopTok.cost)
             const ready = looksLikeReport(closing)
+            // A Stop the best-effort nudges above swallowed (their catches
+            // are catch-all) must not resurrect the run as writing over the
+            // stopped status the stop already set.
+            if (r.stopped) throw Error('Research stopped.')
             patchRs(chatId, mid, (rs) => ({ ...rs, note: '', status: 'writing', summary: ready ? reportSample(closing) : closing }))
             set({ researchPanel: { mid } })
             // `wire` drops results from settled tool rounds. The report pass
@@ -2539,6 +2553,9 @@ export const useS = create<S>()(
               txtCandidate = sane.text.trim() || txtCandidate
               log.push({ n: 'Citations', m: '', detail: `Removed ${sane.removed.length} citation(s) with no matching source: ${sane.removed.join(', ')}.`, ms: 0, at: Date.now() })
             }
+            // Stopped during the best-effort citation repairs: never
+            // overwrite the stopped status with done.
+            if (r.stopped) throw Error('Research stopped.')
             txt = txtCandidate.trim()
             if (!txt) throw Error('The model returned no report text.')
             log.push({ n: e.name, m: e.model, detail: `Deep research (${tier.label}) on “${query.slice(0, 80)}”: ${usedSearches} searches, ${usedReads} reads${delegation ? `, ${agentRoundsUsed(agentsNow())} subagent round(s)` : ''}`, ms: Date.now() - t0, tin, tout, contextTin: contextTin || tin, contextTout: contextTout || tout, cacheRead, cacheWrite, cost: usageCost, at: Date.now() })
@@ -3670,6 +3687,7 @@ export const useS = create<S>()(
           // provider stream has not noticed the abort yet.
           cancelToolApprovals(chatId)
           cancelUserQuestions(chatId)
+          markResearchStopped(chatId)
           forgetRun(chatId)
           setChatBusy(chatId, false)
           flushQueued(chatId)
@@ -3689,12 +3707,8 @@ export const useS = create<S>()(
             busyChats: {},
             queued: {},
             runJournal: Object.fromEntries(Object.entries(s.runJournal ?? {}).filter(([id]) => !stopped.has(id))),
-            chats: s.chats.map((c) => stopped.has(c.id)
-              ? { ...c, msgs: c.msgs.map((m) => m.research && (m.research.status === 'running' || m.research.status === 'writing' || m.research.status === 'planning')
-                ? { ...m, research: { ...m.research, status: 'stopped', finishedAt: Date.now() } }
-                : m) }
-              : c),
           }))
+          for (const id of ids) markResearchStopped(id)
         },
         regen: () => {
           const s = get(), c = s.chats.find((x) => x.id === s.chat)
