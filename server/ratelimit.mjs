@@ -25,5 +25,13 @@ export function bumpRateLimit(bucket, ip, now) {
   const times = hitsInWindow(bucket, ip, now)
   times.push(now)
   bucket.set(ip, times)
-  if (bucket.size > 1000) bucket.delete(bucket.keys().next().value)
+  // Prune expired buckets first (audit F3): evicting the oldest live bucket
+  // let 1,001 junk identities reset a victim's limit. Only a hard cap far
+  // above normal use evicts live entries, to bound memory.
+  if (bucket.size > 1000) {
+    for (const key of [...bucket.keys()]) {
+      if (!hitsInWindow(bucket, key, now).length) bucket.delete(key)
+    }
+    while (bucket.size > 100000) bucket.delete(bucket.keys().next().value)
+  }
 }
