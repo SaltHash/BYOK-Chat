@@ -107,8 +107,12 @@ test('buildStreamRequest asks OpenRouter for the saved reasoning trace level', (
 test('direct Anthropic requests carry the trace display without hiding effort', () => {
   const base = { id: 'e1', name: 'A', type: 'anthropic', url: 'https://api.anthropic.com/v1', key: 'k', model: 'claude-sonnet-4-5', on: true }
   const body = (o, e = base) => buildStreamRequest(e, '', [{ role: 'user', content: 'hi' }], [], o).body
-  assert.deepEqual(body({ trace: 'raw', max: 4096 }).thinking, { type: 'enabled', budget_tokens: 4096 })
-  assert.deepEqual(body({ trace: 'summarized', max: 4096 }).thinking, { type: 'enabled', budget_tokens: 4096, display: 'summarized' })
+  // budget_tokens must stay strictly below max_tokens (4096 -> 3072), or
+  // the API rejects the whole request.
+  assert.deepEqual(body({ trace: 'raw', max: 4096 }).thinking, { type: 'enabled', budget_tokens: 3072 })
+  assert.deepEqual(body({ trace: 'summarized', max: 4096 }).thinking, { type: 'enabled', budget_tokens: 3072, display: 'summarized' })
+  assert.deepEqual(body({ trace: 'raw', max: 2000 }).thinking, { type: 'enabled', budget_tokens: 1024 })
+  assert.deepEqual(body({ trace: 'raw', max: 1024 }).thinking, { type: 'disabled' })
   assert.deepEqual(body({ trace: 'off' }).thinking, { type: 'disabled' })
   assert.equal(body({}).thinking, undefined)
   // Reported effort still wins as adaptive thinking; the trace level only

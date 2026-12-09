@@ -49,7 +49,8 @@ export function buildStreamRequest(
     Object.assign(h, endpointAuthHeaders(e, 'x-api-key'))
     h['anthropic-version'] = '2023-06-01'
     h['anthropic-dangerous-direct-browser-access'] = 'true'
-    body = { model: e.model, max_tokens: o.max ?? o.cap ?? 4096, stream: true, messages: ms }
+    const maxTokens = o.max ?? o.cap ?? 4096
+    body = { model: e.model, max_tokens: maxTokens, stream: true, messages: ms }
     if (availableTools.length) body.tools = availableTools
     if (sys) body.system = sys
     const reported = e.modelEffortSource?.[e.model] ? e.modelEfforts?.[e.model] ?? [] : undefined
@@ -65,7 +66,13 @@ export function buildStreamRequest(
     } else if (o.trace) {
       if (o.trace === 'off') body.thinking = { type: 'disabled' }
       else {
-        body.thinking = { type: 'enabled', budget_tokens: Math.min(32000, Math.max(1024, o.max ?? o.cap ?? 4096)), ...(o.trace === 'summarized' ? { display: 'summarized' } : {}) }
+        // The API requires budget_tokens >= 1024 and strictly below
+        // max_tokens, leaving room for the answer itself. At or below 1024
+        // there is no valid budget, so thinking stays off.
+        const budget = Math.max(1024, Math.min(32000, maxTokens - 1024))
+        body.thinking = maxTokens > 1024
+          ? { type: 'enabled', budget_tokens: budget, ...(o.trace === 'summarized' ? { display: 'summarized' } : {}) }
+          : { type: 'disabled' }
       }
       if (o.temp != null && o.trace === 'off' && tempOk) body.temperature = o.temp
     } else if (o.temp != null && tempOk) body.temperature = o.temp
