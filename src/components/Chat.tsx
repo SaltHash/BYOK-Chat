@@ -1767,14 +1767,20 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   const liveTools = useLive((l) => l.tools)
   const busy = useS((st) => st.busyChats?.[st.chat] === true)
   const voicePrefs = useS((st) => st.voicePrefs)
-  // Auto read-aloud: speak each reply once, after it finishes streaming.
+  // Auto read-aloud: speak each reply once, after it finishes streaming —
+  // and only a reply this mounted chat actually saw stream. Without the
+  // streamingId guard, opening a chat (or switching to one) spoke its last
+  // finished reply aloud even though it streamed long ago.
   const spoken = useRef('')
+  const streamingId = useRef('')
   useEffect(() => {
-    if (busy) return
     const last = c?.msgs[c.msgs.length - 1]
+    if (busy) { streamingId.current = last?.id ?? ''; return }
     if (!last || last.r !== 'assistant' || last.err || !last.t.trim()) return
     if (spoken.current === last.id) return
     spoken.current = last.id
+    if (streamingId.current !== last.id) return
+    streamingId.current = ''
     if (featOn(s, 'voice') && normVoice(voicePrefs).autoRead) speak(last.toolFinal ?? last.t, normVoice(voicePrefs))
   }, [busy, c?.msgs, s.features, voicePrefs])
   const workspacePrefs = useS((st) => st.workspacePrefs ?? { defaultView: 'latest', autoOpen: true, autoFollow: true })
