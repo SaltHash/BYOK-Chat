@@ -1065,7 +1065,7 @@ function ReplyBlockView({ blocks, cites, sources, citeOff }: {
   return <>{nodes}</>
 }
 
-const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
+const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; bookmarked: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
   // Granular subscriptions: a streamed chunk only changes `chats`, so these
   // slices stay referentially stable and this message does not re-render
   // unless its own `m` prop (or one of these) actually changed.
@@ -1075,7 +1075,6 @@ const M = memo(function M({ m, last, onOpenWorkspace, onOpenResearch, cfg, searc
   const logTiming = prefs.logTiming !== false
   const logModels = prefs.logModels !== false
   const busy = useS((s) => s.busyChats?.[s.chat] === true)
-  const bookmarked = useS((s) => s.chats.find((c) => c.id === s.chat)?.bookmarks?.includes(m.id) === true)
   const advanced = useS((s) => s.advanced)
   const features = useS((s) => s.features)
   const adv = featOn({ features }, 'advanced') ? advanced : undefined
@@ -1683,6 +1682,11 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     projects: st.projects, activeProject: st.activeProject, revert: st.revert,
   })))
   const c = s.chats.find((x) => x.id === s.chat)
+  // One bookmark set for every row: each memoised row used to run its own
+  // chats.find selector on every store change (every streamed chunk), so the
+  // cost grew with the chat count. The set only changes when the bookmarks
+  // array itself changes, and rows receive a stable boolean prop.
+  const bookmarkedIds = useMemo(() => new Set(c?.bookmarks ?? []), [c?.bookmarks])
   // Messages a send from an armed revert would drop stay visible but fade.
   const revertIdx = s.revert && s.revert.chat === s.chat && c ? c.msgs.findIndex((m) => m.id === s.revert!.mid) : -1
   // Project overview mode: a project opened from the sidebar fills the main
@@ -2232,7 +2236,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
                 {c.msgs.slice(windowFrom).map((m, i) => {
                   const at = windowFrom + i
                   if (revertIdx < 0 || at <= revertIdx) {
-                    return <M key={m.id} m={m} cfg={cfg} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
+                    return <M key={m.id} m={m} cfg={cfg} bookmarked={bookmarkedIds.has(m.id)} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
                   }
                   // A tint and reduced opacity, not an error colour: these
                   // messages are still there until the reverted prompt is sent.
@@ -2240,7 +2244,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
                     <div key={m.id} className="rounded-xl bg-er/5 p-1">
                       {at === revertIdx + 1 && <p className="px-1 pb-1 text-xs text-mu">Sending the reverted prompt removes this message and everything after it.</p>}
                       <div className="opacity-50">
-                        <M m={m} cfg={cfg} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
+                        <M m={m} cfg={cfg} bookmarked={bookmarkedIds.has(m.id)} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
                       </div>
                     </div>
                   )
