@@ -106,7 +106,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
         <div className="flex items-center gap-3 px-4 py-3">
           <Search size={18} className="text-mu" />
           <Input
-            autoFocus value={q} set={(v) => { setQ(v); setI(0) }} tone="none" aria-label="Search chats, commands, and settings" placeholder="Search chats, commands, settings"
+            autoFocus value={q} set={(v) => { setQ(v); setI(0) }} tone="none" role="combobox" aria-expanded aria-controls="palette-list" aria-activedescendant={L[i] ? `palette-opt-${i}` : undefined} aria-autocomplete="list" aria-label="Search chats, commands, and settings" placeholder="Search chats, commands, settings"
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') { e.preventDefault(); setI((i + 1) % m) }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setI((i - 1 + m) % m) }
@@ -115,11 +115,11 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
             className="flex-1"
           />
         </div>
-        <div className="space-y-0.5 overflow-y-auto p-1.5" style={{ maxHeight: `min(${s.prefs.paletteMax}px, 60dvh)` }}>
+        <div id="palette-list" role="listbox" aria-label="Commands" className="space-y-0.5 overflow-y-auto p-1.5" style={{ maxHeight: `min(${s.prefs.paletteMax}px, 60dvh)` }}>
           {L.map((x, n) => {
             const I = x.icon
             return (
-              <button ref={(el) => { refs.current[n] = el }} key={n} onClick={() => run(n)} onMouseMove={() => setI(n)} className={cx('flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm', n === i && 'bg-hov')}>
+              <button ref={(el) => { refs.current[n] = el }} key={n} id={`palette-opt-${n}`} role="option" aria-selected={n === i} onClick={() => run(n)} onMouseMove={() => setI(n)} className={cx('flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm', n === i && 'bg-hov')}>
                 <I size={16} className="shrink-0 text-mu" /><span className="min-w-0 flex-1 truncate">{x.t}</span><span className="hidden shrink-0 text-xs text-mu sm:inline">{x.h}</span>
               </button>
             )
