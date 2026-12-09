@@ -35,13 +35,7 @@ export function citationRule(opts: { inline?: boolean } = {}): string {
   if (opts.inline === false) {
     return 'Citations: the app lists the sources separately, so do not put [S1], [S2], etc. markers in your reply — refer to a source by name or link instead.'
   }
-  return [
-    'Citations: web search results and page reads are numbered [S1], [S2], … in the order the tools return them, and those numbers keep counting up across every tool call in this reply.',
-    'Cite every factual claim you take from that evidence inline, right after the claim, as [S1] (group several sources as [S1, S2]).',
-    'Use only the ids the tools gave you in this reply: never invent an id, never cite a number that was not returned, and never renumber a source. For evidence from an earlier message in the chat, name the source in words instead of an id.',
-    'The rule applies to every reply, including the final one you write after your last tool call, and it applies again if you call another tool.',
-    'If a claim has no supporting source, say that it is unsourced rather than citing anyway.',
-  ].join(' ')
+  return 'Citations: cite every factual claim from web evidence inline as [S1] (group [S1, S2]); ids keep counting up across calls — never invent an id or renumber. Older sources: name the source in words instead of an id. Applies to the final one you write after your last tool call.'
 }
 
 /* Citation ids for one reply: one S<n> per distinct URL, numbered across

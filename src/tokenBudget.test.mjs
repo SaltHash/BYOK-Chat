@@ -6,6 +6,7 @@ import { BUILTIN_SKILLS, DEFAULT_SKILL_STATE, SKILL_TOOL_NAME } from './skills.t
 import { planRequest } from './chatPlan.ts'
 import { SKILL_BACKED_SCHEMA, TOOL_REGISTRY, toolsFor } from './engine.ts'
 import { DEFAULT_TOOLS } from './meta.ts'
+import { citationRule } from './citations.ts'
 
 /* Every turn pays for the system prompt and every enabled tool schema before
  * it pays for a single message, and a long chat pays again on every tool
@@ -24,6 +25,10 @@ import { DEFAULT_TOOLS } from './meta.ts'
  *     (system 1,823 + tools 2,727). A blank schema let a model send
  *     `questions` as a JSON string and produce a zero-question card, so the
  *     poll schema earns its ~220 tokens; the other three guides stay in skills.
+ *   after the chip trim and grounding the citation rule in this guard:
+ *     the rule was 775 chars (194 tok) and uncounted, putting the real
+ *     default turn at 4,744; trimmed to about 275 chars and counted, the
+ *     measured default turn fits the same 4,700 budget honestly.
  */
 const BUDGET = 4_700
 const CPT = 4
@@ -47,7 +52,10 @@ const state = {
 const { sys } = planRequest(state, { id: 'u', r: 'user', t: 'hi' }, DEFAULT_FEATURES)
 const enabled = { ...DEFAULT_TOOLS, use_skill: true, create_skill: true }
 const tools = toolsFor(enabled, 'openai')
-const overhead = tokens(sys) + tokens(JSON.stringify(tools))
+// The store appends the inline citation rule whenever web tools are on
+// (fetch_page is on by default), so the guard must count it or it passes
+// while the real default request is over budget.
+const overhead = tokens(sys) + tokens(JSON.stringify(tools)) + tokens(`\n\n${citationRule({ inline: true })}`)
 
 test('the fixed cost of a default turn stays within its budget', () => {
   assert.ok(
