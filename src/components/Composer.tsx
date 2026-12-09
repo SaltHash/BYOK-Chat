@@ -704,7 +704,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
                     type="button"
                     {...hp}
                     title={`Drag to reorder ${a.name}`}
-                    className={cx('dnd-handle grid size-5 shrink-0 place-items-center rounded-full bg-black/60 text-white', extra)}
+                    className={cx('dnd-handle grid size-7 shrink-0 place-items-center rounded-full bg-black/60 text-white', extra)}
                   >
                     <GripVertical size={12} />
                   </button>
@@ -735,13 +735,13 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
                       <span className="flex items-center gap-0.5 truncate px-1 text-xs text-mu" title={a.name}>{a.text && <Check size={11} className="shrink-0 text-ac" aria-hidden="true" />}{a.name}</span>
                       {handle('absolute left-1 top-1')}
                       {!a.text ? (
-                        <button aria-label={`Transcribe text from ${a.name}`} title="Transcribe image text with a vision model" onClick={() => { void ocrOne(a) }} disabled={ocrBusy != null} className="absolute bottom-6 left-1 grid size-5 place-items-center rounded-full bg-black/70 text-white opacity-100 transition-opacity md:opacity-0 md:group-hover/preview:opacity-100 md:focus:opacity-100 disabled:opacity-40">
+                        <button aria-label={`Transcribe text from ${a.name}`} title="Transcribe image text with a vision model" onClick={() => { void ocrOne(a) }} disabled={ocrBusy != null} className="absolute bottom-6 left-1 grid size-7 place-items-center rounded-full bg-black/70 text-white opacity-100 transition-opacity md:opacity-0 md:group-hover/preview:opacity-100 md:focus:opacity-100 disabled:opacity-40">
                           {ocrBusy === a ? <Loader2 size={12} className="animate-spin" /> : <ScanText size={12} />}
                         </button>
                       ) : (
                         <span title="Transcribed text is attached" className="absolute bottom-6 left-1 grid size-5 place-items-center rounded-full bg-ac text-acx"><Check size={12} /></span>
                       )}
-                      <button aria-label={`Remove ${a.name}`} title={`Remove ${a.name}`} onClick={remove} className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-black/70 text-white opacity-100 transition-opacity md:opacity-0 md:group-hover/preview:opacity-100 md:focus:opacity-100"><X size={12} /></button>
+                      <button aria-label={`Remove ${a.name}`} title={`Remove ${a.name}`} onClick={remove} className="absolute right-1 top-1 grid size-7 place-items-center rounded-full bg-black/70 text-white opacity-100 transition-opacity md:opacity-0 md:group-hover/preview:opacity-100 md:focus:opacity-100"><X size={12} /></button>
                       {ocrBusy === a && <span className="absolute inset-0 grid place-items-center bg-black/55 text-center text-[10px] font-medium text-white"><Loader2 size={14} className="mb-1 animate-spin" />Transcribing…</span>}
                       {bad(a) && <span className="absolute left-1 right-1 top-7 rounded-sm bg-er/90 px-1 py-0.5 text-center text-xs text-white"><TriangleAlert size={11} className="inline" /> Unsupported</span>}
                     </div>

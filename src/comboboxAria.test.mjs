@@ -27,6 +27,18 @@ test('the composer shell rings while its textarea has focus', () => {
   assert.match(composer, /composer-shell relative rounded-2xl focus-within:ring-2 focus-within:ring-ac\/40/, 'the shell shows the ring the textarea gave up')
 })
 
+test('attachment controls meet the 24 px touch-target floor', () => {
+  // F19: the drag handle, transcribe and remove buttons on attachment
+  // thumbnails were size-5 (20 px); mis-tapping remove costs re-attaching.
+  const composer = readFileSync(new URL('./components/Composer.tsx', import.meta.url), 'utf8')
+  assert.match(composer, /dnd-handle grid size-7 /)
+  assert.match(composer, /Transcribe text from[\s\S]{0,300}?grid size-7 place-items-center/)
+  assert.match(composer, /aria-label=\{`Remove \$\{a\.name\}`\}[\s\S]{0,300}?grid size-7 place-items-center/)
+  assert.doesNotMatch(composer, /grid size-5 place-items-center rounded-full bg-black/, 'no 20 px round overlay button remains')
+  const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
+  assert.match(css, /\.line-copy \{[^}]*min-height: 1\.75rem;/, 'the per-line copy button is at least 28 px tall')
+})
+
 test('SearchSelect announces its active option', () => {
   assert.match(ui, /role="combobox" aria-expanded aria-controls=\{listId\} aria-activedescendant=/)
   assert.match(ui, /id=\{listId\} role="listbox"/)
