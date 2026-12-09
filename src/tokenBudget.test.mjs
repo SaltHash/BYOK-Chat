@@ -98,7 +98,17 @@ test('a tool whose manual is a skill sends a pointer, not the manual', () => {
   }
   // The poll card is the tool models get wrong: its field names ride in the
   // request, because a blank object let one send `questions` as a JSON string.
-  assert.ok(sent.get('inline_poll').parameters.properties?.questions, 'inline_poll must send its questions field')
+  // Keeping the typed skeleton (F12) costs a fraction of the old 1,722-char
+  // schema; the field prose lives in the polls skill instead.
+  const pollDef = sent.get('inline_poll')
+  assert.ok(pollDef.parameters.properties?.questions, 'inline_poll must send its questions field')
+  assert.match(pollDef.description, /never as a JSON string/, 'inline_poll must keep the JSON-string warning')
+  const pollItems = pollDef.parameters.properties.questions.items
+  assert.equal(pollDef.parameters.properties.questions.type, 'array')
+  assert.deepEqual(pollItems.required, ['label', 'type'])
+  assert.equal(pollItems.properties.type.enum.join(','), 'choice,slider,text,number')
+  assert.ok(JSON.stringify(pollDef.parameters).length < 900, 'inline_poll schema stays minimal')
+  assert.ok(TOOL_REGISTRY.inline_poll.parameters.properties.questions.items.properties.options, 'registry keeps the full field set for validation')
 })
 
 test('every tool manual is a built-in skill that is on by default', () => {

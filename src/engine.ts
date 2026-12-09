@@ -638,6 +638,11 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
   } },
   prompt_chip: { description: 'Offer follow-up buttons below your reply when a clear next step would help. Each chip is a short, action-shaped label (e.g. "Show an example") with the request to send when picked. Use chips instead of an inline_poll in the same reply, and omit them for simple acknowledgements or closed questions.', parameters: { type: 'object', properties: { label: textArg('Button label.'), prompt: textArg('Follow-up request to send when selected.') }, required: ['label', 'prompt'], additionalProperties: false }, run: ({ label }) => `Follow-up ready: ${label}` },
   inline_poll: {
+    // Minimal typed skeleton (audit F12): the field prose lives in the polls
+    // skill, which the description tells the model to load first. The array
+    // shape and item types still ride in every request, and the description
+    // keeps the "never as a JSON string" warning, because a blank object let
+    // one model send `questions` as a JSON string (zero-question cards).
     description: 'Ask a short question card below the reply when a missing detail materially changes the answer. Send questions as an array of question objects, never as a JSON string. Prefer multiple choice or sliders over typed text, and never combine it with follow-up chips in the same reply.',
     skill: 'polls',
     parameters: {
@@ -645,32 +650,31 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
       properties: {
         questions: {
           type: 'array', minItems: 1, maxItems: 4,
-          description: 'One to four questions, answered in turn.',
+          description: 'Array of question objects, never a JSON string.',
           items: {
             type: 'object',
             properties: {
-              label: textArg('The question, phrased as a complete sentence.'),
-              type: { type: 'string', enum: ['choice', 'slider', 'text', 'number'], description: 'choice = multiple choice (prefer this); slider = a range; text = a short answer; number = a numeric answer.' },
+              label: { type: 'string' },
+              type: { type: 'string', enum: ['choice', 'slider', 'text', 'number'] },
               options: {
                 type: 'array', minItems: 2, maxItems: 6,
-                description: 'choice only. A string is the visible label; an object may add prompt (a secondary line with a text field) and fillBlank (a typeable answer field). Do not add a separate "type your own" option: give one option fillBlank.',
                 items: { anyOf: [
                   { type: 'string' },
-                  { type: 'object', properties: { label: textArg('Visible choice label.'), prompt: textArg('Optional secondary prompt shown with a text field when picked.'), fillBlank: { type: 'boolean', description: 'Attach a typeable field to this option ("Other").' } }, required: ['label'], additionalProperties: false },
+                  { type: 'object', properties: { label: { type: 'string' }, prompt: { type: 'string' }, fillBlank: { type: 'boolean' } }, required: ['label'], additionalProperties: true },
                 ] },
               },
-              min: { type: 'number', description: 'slider only: minimum.' },
-              max: { type: 'number', description: 'slider only: maximum.' },
-              step: { type: 'number', description: 'slider only: increment.' },
-              placeholder: textArg('Hint for an empty text or number field.'),
-              defaultValue: textArg('Starting value; a number for a number question.'),
-              multiline: { type: 'boolean', description: 'A taller text field for a paragraph answer.' },
+              min: { type: 'number' },
+              max: { type: 'number' },
+              step: { type: 'number' },
+              placeholder: { type: 'string' },
+              defaultValue: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+              multiline: { type: 'boolean' },
             },
-            required: ['label', 'type'], additionalProperties: false,
+            required: ['label', 'type'], additionalProperties: true,
           },
         },
       },
-      required: ['questions'], additionalProperties: false,
+      required: ['questions'], additionalProperties: true,
     },
     run: (args) => `Choice card ready: ${normalizePoll(args).length} question(s)`,
   },
