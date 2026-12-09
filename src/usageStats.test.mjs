@@ -11,6 +11,7 @@ const {
   usageRowsFromChats, usageTitlesFromChats, usageRowOf, appendUsageRows,
   collectUsageRows, buildRecordsFromRows, buildUsageRecordsFromHistory,
   normUsageRows, normUsageTitles, MAX_USAGE_ROWS,
+  usageKindOf, purposeTotals, filterByPurpose,
 } = await import('./usageStats.ts')
 const { attemptCost, allAttemptLogs, allAttemptAts, SESSION_START } = await import('./usage.ts')
 
@@ -622,4 +623,115 @@ test('chart maxima scale from small values with headroom instead of an absolute 
   assert.equal(chartMax([120]), 125)
   assert.equal(chartMax([1]), 1.25)
   assert.ok(chartMax([1234]) > 1234 && chartMax([1234]) < 2468)
+})
+
+/* ---- purpose: chat replies vs helpers ---- */
+
+test('helper calls are classified from their logged endpoint name', () => {
+  assert.deepEqual(usageKindOf('Alpha'), { kind: 'chat' })
+  assert.deepEqual(usageKindOf('Alpha (classifier)'), { kind: 'helper', helperLabel: 'Classifier' })
+  assert.deepEqual(usageKindOf('Alpha (effort)'), { kind: 'helper', helperLabel: 'Effort' })
+  assert.deepEqual(usageKindOf('Regulatory timeline (subagent)'), { kind: 'helper', helperLabel: 'Research subagent' })
+  assert.deepEqual(usageKindOf('Regulatory timeline (follow-up)'), { kind: 'helper', helperLabel: 'Research follow-up' })
+  assert.deepEqual(usageKindOf('Page summary'), { kind: 'helper', helperLabel: 'Page summary' })
+  assert.deepEqual(usageKindOf('Context compaction'), { kind: 'helper', helperLabel: 'Context handoff' })
+  assert.deepEqual(usageKindOf('Memory recall'), { kind: 'helper', helperLabel: 'Memory recall' })
+  assert.deepEqual(usageKindOf(''), { kind: 'chat' }, 'an unknown name is never guessed into a helper')
+})
+
+test('purpose totals split chat from helpers, price helpers against their endpoint, and add up exactly', () => {
+  const records = buildUsageRecords([chat([
+    { id: 'a1', r: 'assistant', at: at(0), log: [
+      attempt({ at: at(0), tin: 100, tout: 20, cost: 0.1 }),
+      attempt({ at: at(0), n: 'Alpha (classifier)', m: 'm1', tin: 50, tout: 0 }),
+      attempt({ at: at(0), n: 'Page summary', m: 'Alpha · m1', tin: 30, tout: 5, cost: 0.02 }),
+      attempt({ at: at(0), n: 'Alpha (effort)', m: 'm1', err: 'no', at: at(0) }),
+    ] },
+  ])], eps)
+  assert.equal(records[0].kind, 'chat')
+  assert.equal(records[1].kind, 'helper')
+  assert.equal(records[1].helperLabel, 'Classifier')
+  assert.equal(records[1].endpointId, 'e1', 'a helper still bills to its endpoint')
+  assert.equal(records[1].cost, 50 * 2 / 1e6, 'the price table prices helper tokens too')
+  assert.equal(records[2].helperLabel, 'Page summary')
+  assert.equal(records[3].failed, true)
+
+  const full = summarize(records)
+  const p = purposeTotals(records)
+  assert.equal(p.chat.tokens.total, 120)
+  assert.equal(p.helper.tokens.total, 85)
+  assert.equal(p.total.tokens.total, 205)
+  assert.equal(p.total.tokens.total, full.totalTokens, 'chat + helper equals the unfiltered total')
+  assert.equal(p.chat.requests, 1)
+  assert.equal(p.helper.requests, 2)
+  assert.equal(p.helper.failed, 1)
+  assert.equal(p.total.failed, 1)
+  assert.ok(Math.abs(p.helper.cost - (0.02 + 50 * 2 / 1e6)) < 1e-12)
+  assert.ok(Math.abs(p.total.cost - (0.1 + 0.02 + 50 * 2 / 1e6)) < 1e-12)
+  assert.ok(Math.abs((p.helperCostShare ?? 0) - p.helper.cost / p.total.cost) < 1e-12)
+  assert.ok(Math.abs((p.helperTokenShare ?? 0) - 85 / 205) < 1e-12)
+  assert.deepEqual(p.topHelper, { label: 'Classifier', requests: 1 })
+})
+
+test('the purpose filter keeps only its rows and an unknown value keeps every row', () => {
+  const records = buildUsageRecords([chat([
+    { id: 'a1', r: 'assistant', at: at(0), log: [
+      attempt({ at: at(0) }),
+      attempt({ at: at(0), n: 'Alpha (classifier)', m: 'm1' }),
+      attempt({ at: at(0), n: 'Page summary', m: 'Alpha · m1' }),
+    ] },
+  ])], eps)
+  assert.equal(records.length, 3)
+  assert.equal(filterByPurpose(records, 'all').length, 3)
+  assert.equal(filterByPurpose(records, undefined).length, 3)
+  assert.equal(filterByPurpose(records, 'chat').length, 1)
+  assert.equal(filterByPurpose(records, 'helper').length, 2)
+  assert.deepEqual(filterByPurpose(records, 'helper').map((r) => r.helperLabel), ['Classifier', 'Page summary'])
+  const empty = purposeTotals([])
+  assert.equal(empty.total.tokens.total, 0)
+  assert.equal(empty.helperCostShare, null)
+  assert.equal(empty.helperTokenShare, null)
+  assert.equal(empty.topHelper, undefined)
+})
+
+test('a provider-reported zero cost is known free usage, not an unknown price', () => {
+  const free = { n: 'Alpha', m: 'unpriced', tin: 100, tout: 20, cost: 0, at: at(0) }
+  const records = buildUsageRecords([chat([{ id: 'a1', r: 'assistant', at: at(0), log: [free] }])], eps)
+  assert.equal(records.length, 1)
+  assert.equal(records[0].cost, 0)
+  assert.equal(records[0].estimated, false)
+  const s = summarize(records)
+  assert.equal(s.pricedRequests, 1)
+  assert.equal(s.totalCost, 0)
+  assert.equal(s.average, 0, 'a known zero average is zero, not unavailable')
+
+  // The ledger keeps the report, so history shows the same free spend.
+  const row = usageRowOf('c1', 'a1', free, at(0))
+  assert.equal(row.costKnown, true)
+  assert.equal(buildRecordsFromRows([row], eps)[0].cost, 0)
+
+  // A row saved before the flag existed has no way to tell a report from a
+  // missing price, so it keeps the old unknown result instead of claiming $0.
+  const legacy = { ...row }
+  delete legacy.costKnown
+  assert.equal(buildRecordsFromRows([legacy], eps)[0].cost, null)
+  assert.equal(buildRecordsFromRows([legacy], eps)[0].estimated, false)
+})
+
+test('a page-summary helper is attributed to the endpoint and model that ran it', () => {
+  const summary = { n: 'Page summary', m: 'Alpha · m1', tin: 1_000, tout: 100, cost: 0, at: at(0) }
+  const live = buildUsageRecords([chat([{ id: 'a1', r: 'assistant', at: at(0), log: [summary] }])], eps)
+  assert.equal(live[0].kind, 'helper')
+  assert.equal(live[0].helperLabel, 'Page summary')
+  assert.equal(live[0].endpointId, 'e1', 'the real endpoint, not "Page summary"')
+  assert.equal(live[0].endpointName, 'Alpha')
+  assert.equal(live[0].modelId, 'm1')
+  assert.equal(live[0].modelLabel, 'Alpha One')
+  assert.equal(live[0].cost, 0, 'reported free spend stays known')
+
+  const row = usageRowOf('c1', 'a1', summary, at(0))
+  const fromLedger = buildRecordsFromRows([row], eps)[0]
+  assert.equal(fromLedger.endpointId, 'e1')
+  assert.equal(fromLedger.modelLabel, 'Alpha One')
+  assert.equal(fromLedger.cost, 0)
 })

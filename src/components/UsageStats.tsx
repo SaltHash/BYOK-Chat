@@ -14,8 +14,9 @@ import {
   findModel, formatDate, formatDateTime, formatDay, money, moneyExact, modelKey,
   percentOf, rangeLabel, recordsInRange, sharePct, sortModels, statsRange,
   summarize, seriesTotals, compactTokens, fmtInt, USAGE_PERIODS, chartMax,
+  purposeTotals, filterByPurpose,
   allToolRounds, buildToolUsageRecords, aggregateTools, sortTools, inRange,
-  type Bucket, type ModelSortKey, type ModelUsage, type StatsRange, type TokenBreakdown,
+  type Bucket, type ModelSortKey, type ModelUsage, type StatsRange, type TokenBreakdown, type PurposeTotals,
   type ToolSortKey, type ToolUsage, type ToolUsageRecord, type UsagePeriod, type UsageRecord,
   type UsageSummary, type BucketUnit,
 } from '../usageStats'
@@ -51,6 +52,8 @@ type Ui = {
   activityLimit: number
   metric: 'cost' | 'tokens'
   tokenGroup: 'category' | 'model'
+  /** Page-wide split: every attempt, replies only, or helper calls only. */
+  purpose: 'all' | 'chat' | 'helper'
   /** Breakdown dimension: models or tool calls. */
   mode: 'models' | 'tools'
   toolSort: ToolSortKey
@@ -64,7 +67,7 @@ const initialUi: Ui = {
   view: 'overview', detail: null, modelKey: '', modelLabel: '',
   sort: 'tokens', dir: 'desc', search: '',
   activityModel: '', activityStatus: 'all', activityLimit: 50,
-  metric: 'cost', tokenGroup: 'category', mode: 'models', toolSort: 'calls', toolDir: 'desc', showTable: false,
+  metric: 'cost', tokenGroup: 'category', purpose: 'all', mode: 'models', toolSort: 'calls', toolDir: 'desc', showTable: false,
 }
 const store: Ui = { ...initialUi }
 
@@ -421,8 +424,10 @@ function PeriodBar({ period, from, to, range, records, now, setPeriod, setDates 
 function SubNav({ view, setView }: { view: UsageView; setView: (v: UsageView) => void }) {
   return (
     <>
-      <Seg kind="tabs" label="Usage views" v={view} set={setView} opts={VIEWS} className="hidden md:inline-flex"
-        itemProps={(k) => ({ 'data-usage-focus': `view:${k}` })} />
+      <div className="hidden md:block">
+        <Seg kind="tabs" label="Usage views" v={view} set={setView} opts={VIEWS}
+          itemProps={(k) => ({ 'data-usage-focus': `view:${k}` })} />
+      </div>
       <div className="md:hidden">
         <label className="space-y-1 text-xs text-mu">
           <span>Usage view</span>
@@ -433,9 +438,72 @@ function SubNav({ view, setView }: { view: UsageView; setView: (v: UsageView) =>
   )
 }
 
+/* ---- purpose ---- */
+
+/** Chat versus helper spend. The two option cards are also the page-wide
+ *  filter: clicking one shows only that kind of attempt everywhere, and
+ *  clicking it again clears the filter. */
+function PurposeCard({ totals, purpose, setPurpose, decimals }: {
+  totals: PurposeTotals
+  purpose: Ui['purpose']
+  setPurpose: (p: Ui['purpose']) => void
+  decimals: number
+}) {
+  const all = totals.total.tokens.total
+  const pct = (n: number) => all > 0 ? `${(n / all * 100).toFixed(1)}%` : '—'
+  const costOf = (b: PurposeTotals['chat']) => b.pricedRequests > 0 ? approxMoney(b.cost, decimals, b.estimated) : '—'
+  const pick = (kind: 'chat' | 'helper') => setPurpose(purpose === kind ? 'all' : kind)
+  const option = (kind: 'chat' | 'helper', title: string, note: string, b: PurposeTotals['chat'], color: string) => {
+    const active = purpose === kind
+    return (
+      <button type="button" onClick={() => pick(kind)} aria-pressed={active}
+        title={active ? `Stop showing only ${title.toLowerCase()}` : `Show only ${title.toLowerCase()}`}
+        className={cx('min-w-0 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ac', active ? 'border-ac/50 bg-hov' : 'border-bor bg-bg hover:bg-hov')}>
+        <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-mu">
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-sm" style={{ background: color }} />
+          <span className="truncate">{title}</span>
+          {active && <span className="ml-auto shrink-0 text-[10px] font-medium normal-case text-ac">filter on</span>}
+        </span>
+        <span className="mt-1 block text-xl font-semibold tabular-nums">{fmtInt(b.tokens.total)} <span className="text-xs font-normal text-mu">tokens</span></span>
+        <span className="mt-0.5 block truncate text-xs text-mu">{pct(b.tokens.total)} of tokens · {costOf(b)} · {fmtInt(b.requests)} call{b.requests === 1 ? '' : 's'}</span>
+        <span className="mt-1 block truncate text-[11px] text-mu" title={note}>{note}</span>
+      </button>
+    )
+  }
+  return (
+    <Surface className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-medium">Where your tokens go</h3>
+          <p className="text-xs text-mu">Replies you asked for, compared with the background helper calls around them.</p>
+        </div>
+        {purpose !== 'all' && <Btn v="soft" sm onClick={() => setPurpose('all')}>Show all usage</Btn>}
+      </div>
+      <div className="flex h-3 overflow-hidden rounded-full bg-bg" role="img"
+        aria-label={all > 0 ? `Token split: chat replies ${pct(totals.chat.tokens.total)}, helper calls ${pct(totals.helper.tokens.total)}` : 'No token usage in this period'}>
+        {all > 0 && <>
+          {totals.chat.tokens.total > 0 && <span style={{ width: `${totals.chat.tokens.total / all * 100}%`, background: 'var(--ac)' }} />}
+          {totals.helper.tokens.total > 0 && <span style={{ width: `${totals.helper.tokens.total / all * 100}%`, background: 'var(--c3)' }} />}
+        </>}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {option('chat', 'Chat replies', 'The answers you see and read.', totals.chat, 'var(--ac)')}
+        {option('helper', 'Helper calls', totals.topHelper
+          ? totals.helper.tokens.total > 0
+            ? `Most calls: ${totals.topHelper.label}.`
+            : `${totals.topHelper.requests} helper call${totals.topHelper.requests === 1 ? '' : 's'} recorded no tokens.`
+          : 'No helper call reported usage.', totals.helper, 'var(--c3)')}
+      </div>
+      <p className="text-[11px] leading-4 text-mu">
+        Helpers are routing classifiers, effort picks, page summaries, context handoffs and research agents. Title and recall helpers do not record usage yet, so their calls are not in this split.
+      </p>
+    </Surface>
+  )
+}
+
 /* ---- overview ---- */
 
-function Overview({ summary, records, range, now, decimals, modelKey, modelLabel, setView, chooseModel, openDetail, buckets, unit }: {
+function Overview({ summary, records, range, now, decimals, modelKey, modelLabel, setView, chooseModel, openDetail, buckets, unit, purposes, purpose, setPurpose }: {
   summary: UsageSummary
   records: UsageRecord[]
   range: StatsRange
@@ -448,6 +516,9 @@ function Overview({ summary, records, range, now, decimals, modelKey, modelLabel
   openDetail: (kind: DetailKind, opts?: { modelKey?: string; modelLabel?: string }, trigger?: HTMLElement | null) => void
   buckets: Bucket[]
   unit: BucketUnit
+  purposes: PurposeTotals
+  purpose: Ui['purpose']
+  setPurpose: (p: Ui['purpose']) => void
 }) {
   const selected = findModel(summary.models, modelKey)
   const selectedMissing = !!modelKey && !selected
@@ -518,6 +589,8 @@ function Overview({ summary, records, range, now, decimals, modelKey, modelLabel
           {summary.unpricedTokens > 0 && summary.pricedTokens > 0 && <>Cost known for {fmtInt(summary.pricedTokens)} of {fmtInt(summary.totalTokens)} tokens.</>}
         </p>
       )}
+
+      <PurposeCard totals={purposes} purpose={purpose} setPurpose={setPurpose} decimals={decimals} />
 
       <Surface className="space-y-3">
         <h3 className="text-sm font-medium">Token mix</h3>
@@ -791,6 +864,7 @@ function BreakdownView({ summary, records, tools, range, now, unit, decimals, ui
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
+        <Seg label="Usage purpose" v={ui.purpose} set={(v) => setUi({ purpose: v as Ui['purpose'] })} opts={[['all', 'All'], ['chat', 'Chat'], ['helper', 'Helper']]} />
         <Seg label="Usage breakdown" v={ui.mode} set={(v) => setUi({ mode: v })} opts={[['models', 'Models'], ['tools', 'Tools']]} />
         {ui.mode === 'models'
           ? <Seg label="Usage metric" v={ui.metric} set={(v) => setUi({ metric: v })} opts={[['cost', 'Cost'], ['tokens', 'Tokens']]} />
@@ -914,8 +988,11 @@ function ActivityView({ records, summary, decimals, ui, setUi, onOpenChat }: {
                 <span className="w-16 shrink-0 whitespace-nowrap text-xs tabular-nums text-mu">{new Date(r.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
                 <span className={cx('shrink-0 text-[11px] font-medium', r.failed ? 'text-er' : 'text-ac')}>{r.failed ? 'Failed' : 'OK'}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm" title={r.modelLabel}>{r.modelLabel}</span>
-                  <span className="block truncate text-xs text-mu" title={r.endpointName}>{r.endpointName} · {chatLabelOf(r)}</span>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-sm" title={r.modelLabel}>{r.modelLabel}</span>
+                    {r.kind === 'helper' && <span className="shrink-0 rounded bg-hov px-1 text-[10px] font-medium uppercase tracking-wide text-mu" title={`Background helper: ${r.helperLabel ?? 'helper'}`}>helper</span>}
+                  </span>
+                  <span className="block truncate text-xs text-mu" title={r.endpointName}>{r.endpointName} · {r.kind === 'helper' && r.helperLabel ? `${r.helperLabel} · ` : ''}{chatLabelOf(r)}</span>
                 </span>
                 <span className="shrink-0 text-right text-xs tabular-nums text-mu">
                   <span className="block">{fmtInt(r.tokens.total)} tok · {r.tokens.uncached} in / {r.tokens.output} out</span>
@@ -1224,7 +1301,11 @@ export function UsageStats({ onOpenChat }: { onOpenChat: (chatId: string, messag
     const chats = useS.getState().chats
     return buildUsageRecordsFromHistory({ ledger, titles: ledgerTitles, logs, ats, contexts: attemptContexts(chats), eps, chats })
   }, [ledger, ledgerTitles, logs, ats, eps, chatMeta])
-  const records = useMemo(() => recordsInRange(all, range), [all, range])
+  // The purpose filter is page-wide, so the split card must read the unfiltered
+  // period and every view below reads the filtered rows.
+  const periodRecords = useMemo(() => recordsInRange(all, range), [all, range])
+  const records = useMemo(() => filterByPurpose(periodRecords, ui.purpose), [periodRecords, ui.purpose])
+  const purposes = useMemo(() => purposeTotals(periodRecords), [periodRecords])
   const tools = useMemo(() => buildToolUsageRecords(useS.getState().chats), [rounds, chatMeta])
   const summary = useMemo(() => summarize(records), [records])
   const decimals = Math.min(8, Math.max(0, Number(wp.costDecimals ?? 4)))
@@ -1290,7 +1371,8 @@ export function UsageStats({ onOpenChat }: { onOpenChat: (chatId: string, messag
   const setView = (v: UsageView) => setUi({ view: v, detail: null })
   const noBillable = summary.requests === 0
   const empty = all.length === 0
-  const periodEmpty = records.length === 0
+  const periodEmpty = periodRecords.length === 0
+  const purposeEmpty = !periodEmpty && records.length === 0
   const emptyWindow = Number.isFinite(range.end)
     ? `No usage between ${formatDate(range.start)} and ${formatDate(range.end - 1)}.`
     : `No usage since ${formatDate(range.start)}.`
@@ -1317,12 +1399,16 @@ export function UsageStats({ onOpenChat }: { onOpenChat: (chatId: string, messag
           : periodEmpty
             ? <EmptyState title="No usage in this period" text={`${emptyWindow} Pick a wider period to see usage that falls outside this window.`}
               action={<><Btn v="soft" onClick={() => setPeriod('month')}>Last 30 days</Btn><Btn v="soft" onClick={() => setPeriod('all')}>Show all time</Btn></>} />
+            : purposeEmpty
+              ? <EmptyState title={ui.purpose === 'helper' ? 'No helper calls in this period' : 'No chat replies in this period'}
+                text="The period has usage, but none from this part of it. Clear the filter to see everything again."
+                action={<Btn v="soft" onClick={() => setUi({ purpose: 'all' })}>Show all usage</Btn>} />
             : noBillable
               ? <EmptyState title="No billable usage in this period" text={`${fmtInt(summary.failed)} failed attempt${summary.failed === 1 ? '' : 's'} were recorded and are excluded from every metric.`}
                 action={<><Btn v="soft" onClick={() => setPeriod('month')}>Last 30 days</Btn><Btn v="soft" onClick={() => setPeriod('all')}>Show all time</Btn></>} />
               : ui.view === 'overview'
               ? <Overview summary={summary} records={records} range={range} now={now} decimals={decimals} modelKey={ui.modelKey} modelLabel={ui.modelLabel} setView={setView} chooseModel={chooseModel} openDetail={openDetail}
-                buckets={chartBuckets(records, range, unit, now)} unit={unit} />
+                buckets={chartBuckets(records, range, unit, now)} unit={unit} purposes={purposes} purpose={ui.purpose} setPurpose={(p) => setUi({ purpose: p })} />
               : ui.view === 'models'
                 ? <BreakdownView summary={summary} records={records} tools={tools} range={range} now={now} unit={unit} decimals={decimals} ui={ui} setUi={setUi} openDetail={openDetail} />
                 : ui.view === 'trends'

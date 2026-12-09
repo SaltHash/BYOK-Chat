@@ -208,8 +208,12 @@ const priceOf = (eps: Ep[], t: Attempt) => (t.m ? endpointByName(eps, t.n)?.pric
 /** Per-attempt spend and whether it came from the price table.
  *  Provider-reported spend wins; the price table is a labelled estimate; no
  *  price at all is `null` (unknown), never a fabricated zero. */
-export function attemptCost(eps: Ep[], t: Attempt): { cost: number | null; estimated: boolean } {
-  if (Number.isFinite(t.cost) && (t.cost ?? 0) > 0) return { cost: t.cost as number, estimated: false }
+export function attemptCost(eps: Ep[], t: Attempt, zeroIsKnown = false): { cost: number | null; estimated: boolean } {
+  // A provider that reports `cost: 0` has reported a real charge of zero, as a
+  // free model does. Only callers that know the attempt carried a report pass
+  // `zeroIsKnown`; a ledger row written without one keeps the old rule, so an
+  // old zero can never masquerade as priced usage.
+  if (Number.isFinite(t.cost) && ((t.cost ?? 0) > 0 || zeroIsKnown)) return { cost: t.cost as number, estimated: false }
   const price = priceOf(eps, t)
   if (!price) return { cost: null, estimated: false }
   const read = t.cacheRead ?? 0, write = t.cacheWrite ?? 0
