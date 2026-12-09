@@ -78,7 +78,7 @@ function RowBody({ c, mv, del, dnd, container, index, shift, onNavigate, time }:
   return (
     <div ref={dnd ? dnd.register(c.id) : undefined} data-chat-row={c.id}
       title={dnd ? 'Drag to move to a project' : finished ? 'Finished while you were away' : busy ? 'Replying in the background' : undefined}
-      className={cx('group relative flex items-center rounded-lg pr-1 text-sm transition-colors', dnd && 'dnd-handle cursor-grab', selected ? 'bg-hov' : 'hover:bg-surf', dragging && 'opacity-25')}>
+      className={cx('side-row group relative flex items-center rounded-lg pr-1 text-sm transition-colors', dnd && 'dnd-handle cursor-grab', selected ? 'bg-hov' : 'hover:bg-surf', dragging && 'opacity-25')}>
       {ed ? <Name v={c.title} save={(t) => useS.getState().rename(c.id, t)} done={() => setEd(false)} /> : (
         <button {...dragProps} onDoubleClick={() => setEd(true)} onClick={() => { useS.getState().patch({ chat: c.id, activeProject: '' }); onNavigate() }} aria-current={selected ? 'page' : undefined} className="side-item flex min-w-0 flex-1 items-center gap-2.5 px-2.5 text-left">
           {c.pin && <Pin size={15} className="shrink-0 text-ac" />}
