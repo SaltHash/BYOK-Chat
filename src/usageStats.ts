@@ -87,6 +87,8 @@ const HELPER_SUFFIX: Record<string, string> = {
   effort: 'Effort',
   subagent: 'Research subagent',
   'follow-up': 'Research follow-up',
+  title: 'Title generation',
+  recall: 'Memory recall',
 }
 
 const HELPER_ENDPOINTS: Record<string, string> = {
@@ -103,7 +105,7 @@ const HELPER_ENDPOINTS: Record<string, string> = {
  *  (routing, effort, page summary, handoff, research subagent). */
 export function usageKindOf(endpoint: string): { kind: UsageKind; helperLabel?: string } {
   const name = String(endpoint ?? '')
-  const suffix = / \((classifier|effort|subagent|follow-up)\)$/.exec(name)
+  const suffix = / \((classifier|effort|subagent|follow-up|title|recall)\)$/.exec(name)
   if (suffix) return { kind: 'helper', helperLabel: HELPER_SUFFIX[suffix[1]] }
   const label = HELPER_ENDPOINTS[name]
   return label ? { kind: 'helper', helperLabel: label } : { kind: 'chat' }

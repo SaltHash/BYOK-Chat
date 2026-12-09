@@ -666,3 +666,32 @@ test('searchDataFor answers mock endpoints locally; streamOptsFor normalises eff
   assert.equal('max' in bare, false, 'pinned defaults send no params')
   assert.equal('trace' in bare, false, 'no trace key unless the caller asks for one')
 })
+
+test('the title call records a helper attempt with its tokens (F38)', async () => {
+  globalThis.fetch = async (url, init) => {
+    const u = String(url)
+    if (u.includes('/chat/completions')) {
+      const body = JSON.parse(init.body)
+      const sys = body.messages[0]?.content ?? ''
+      if (sys.includes('You name conversations')) {
+        return json({ choices: [{ message: { content: 'Fusion Milestones' } }], usage: { prompt_tokens: 11, completion_tokens: 4 } })
+      }
+      return openai({ content: 'A normal reply.' })
+    }
+    return json({})
+  }
+  resetStore()
+  const s0 = useS.getState()
+  useS.setState({ prefs: { ...s0.prefs, autoTitle: true, titleEp: 'e1', titleModel: 'm1' } })
+  await useS.getState().send('tell me about fusion milestones', [])
+  const titleAttempt = () => useS.getState().chats
+    .find((c) => c.id === useS.getState().chat)?.msgs
+    .flatMap((m) => m.log ?? [])
+    .find((t) => t.n === 'Test (title)')
+  assert.equal(await wait(() => titleAttempt() !== undefined), true, 'a title attempt should land on the reply log')
+  const attempt = titleAttempt()
+  assert.equal(attempt.m, 'm1')
+  assert.equal(attempt.tin, 11)
+  assert.equal(attempt.tout, 4)
+  assert.ok(useS.getState().stats.tin >= 11, 'the cumulative counters moved too')
+})
