@@ -865,26 +865,50 @@ export async function executeToolCalls(
   // Permission is checked immediately before the handler, so an approval card
   // can pause the loop without the model seeing a made-up result. A refusal is
   // a real tool error: the model gets to adapt instead of retrying blindly.
+  // An approval aborted by Stop (the reply's own signal) is a denial for the
+  // waiting call, not an abandonment of the batch: once seen, no new handler
+  // starts in this batch, and calls already running are left to settle, so
+  // nothing keeps executing invisibly after the reply ends.
+  let stopped = false
   const runOne = async (i: number) => {
     const call = calls[i]
-    if (opts.approve && !(await opts.approve(call))) {
-      out[i] = { ...call, result: 'The user denied permission to run this tool, so it was not executed. Continue without it and explain what is missing.', error: true, denied: true, ms: 0 }
+    if (stopped) {
+      out[i] = { ...call, result: 'The run was stopped before this tool call could start, so it was not executed.', error: true, ms: 0 }
       return
+    }
+    if (opts.approve) {
+      let approved: boolean
+      try { approved = await opts.approve(call) }
+      catch (e: any) {
+        if (e?.name !== 'AbortError') throw e
+        stopped = true
+        approved = false
+      }
+      if (!approved) {
+        out[i] = { ...call, result: 'The user denied permission to run this tool, so it was not executed. Continue without it and explain what is missing.', error: true, denied: true, ms: 0 }
+        return
+      }
     }
     out[i] = await executeTool(call, enabled, handlers)
   }
   for (const i of serialIdx) await runOne(i)
   // Bounded concurrency for everything else, preserving call order in `out`.
+  // Workers drain: a failure (other than an abort, which runOne settles as a
+  // denial) is remembered and rethrown only once every started call has
+  // finished, never while siblings are still running unseen.
   const maxParallel = Math.max(1, Math.min(Math.floor(opts.maxParallel ?? parallelIdx.length) || 1, parallelIdx.length || 1))
   let next = 0
+  let firstError: any = null
   const worker = async () => {
     for (;;) {
       const n = next++
       if (n >= parallelIdx.length) return
-      await runOne(parallelIdx[n])
+      try { await runOne(parallelIdx[n]) }
+      catch (e) { if (firstError === null) firstError = e }
     }
   }
   await Promise.all(Array.from({ length: maxParallel }, worker))
+  if (firstError !== null) throw firstError
   return out
 }
 type FetchDeadline = { signal: AbortSignal; ms: number; readonly timedOut: boolean; clear: () => void }
