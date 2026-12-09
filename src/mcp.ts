@@ -675,44 +675,51 @@ export class McpClient extends McpSession {
 
   protected async send(body: Record<string, unknown>, expectId?: number): Promise<any> {
     const ac = new AbortController()
+    // The timer stays armed until the body has been read: a server that
+    // sends headers and then stalls must not hang the call forever.
     const timer = setTimeout(() => ac.abort(), this.timeoutMs)
-    let res: Response
     try {
-      res = await this.fetchFn(this.url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-          ...this.headers,
-          ...(this.protocolReady || this.sessionId ? { 'mcp-protocol-version': MCP_PROTOCOL_VERSION } : {}),
-          ...(this.sessionId ? { 'mcp-session-id': this.sessionId } : {}),
-        },
-        body: JSON.stringify(body),
-        signal: ac.signal,
-      })
+      let res: Response
+      try {
+        res = await this.fetchFn(this.url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            ...this.headers,
+            ...(this.protocolReady || this.sessionId ? { 'mcp-protocol-version': MCP_PROTOCOL_VERSION } : {}),
+            ...(this.sessionId ? { 'mcp-session-id': this.sessionId } : {}),
+          },
+          body: JSON.stringify(body),
+          signal: ac.signal,
+        })
+      } catch (e: any) {
+        const reason = e?.name === 'AbortError' ? `timed out after ${Math.round(this.timeoutMs / 1000)}s` : String(e?.message ?? e)
+        throw Error(`Could not reach the MCP server (${reason}). Check the URL, the network, and whether the server allows browser requests (CORS).`)
+      }
+      const sid = res.headers.get('mcp-session-id')
+      if (sid) this.sessionId = sid
+      if (res.ok && body.method === 'initialize') this.protocolReady = true
+      if (res.status === 202 || res.status === 204) return null
+      const text = await res.text().catch((e: any) => { if (e?.name === 'AbortError') throw e; return '' })
+      if (!res.ok) {
+        const detail = text.replace(/\s+/g, ' ').slice(0, 300)
+        throw Error(`MCP server returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`)
+      }
+      if (expectId == null) return null
+      const type = res.headers.get('content-type') || ''
+      let msg: any = null
+      if (type.includes('text/event-stream') || /^\s*(event|data):/m.test(text)) msg = parseMcpSse(text, expectId)
+      if (!msg) {
+        try { msg = pickMessage(JSON.parse(text), expectId) } catch { /* SSE or empty body */ }
+      }
+      return msg
     } catch (e: any) {
-      const reason = e?.name === 'AbortError' ? `timed out after ${Math.round(this.timeoutMs / 1000)}s` : String(e?.message ?? e)
-      throw Error(`Could not reach the MCP server (${reason}). Check the URL, the network, and whether the server allows browser requests (CORS).`)
+      if (e?.name === 'AbortError') throw Error(`Could not reach the MCP server (timed out after ${Math.round(this.timeoutMs / 1000)}s). Check the URL, the network, and whether the server allows browser requests (CORS).`)
+      throw e
     } finally {
       clearTimeout(timer)
     }
-    const sid = res.headers.get('mcp-session-id')
-    if (sid) this.sessionId = sid
-    if (res.ok && body.method === 'initialize') this.protocolReady = true
-    if (res.status === 202 || res.status === 204) return null
-    const text = await res.text().catch(() => '')
-    if (!res.ok) {
-      const detail = text.replace(/\s+/g, ' ').slice(0, 300)
-      throw Error(`MCP server returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`)
-    }
-    if (expectId == null) return null
-    const type = res.headers.get('content-type') || ''
-    let msg: any = null
-    if (type.includes('text/event-stream') || /^\s*(event|data):/m.test(text)) msg = parseMcpSse(text, expectId)
-    if (!msg) {
-      try { msg = pickMessage(JSON.parse(text), expectId) } catch { /* SSE or empty body */ }
-    }
-    return msg
   }
 
   /** End the HTTP session so the server can free it. Best effort: servers that
@@ -746,35 +753,48 @@ export class McpStdioClient extends McpSession {
   }
 
   protected async send(body: Record<string, unknown>, expectId?: number): Promise<any> {
-    let res: Response
+    const ac = new AbortController()
+    // Same rule as the HTTP client: the timer covers the body read, not just
+    // the headers, so a stalled bridge cannot hang the call forever.
+    const timer = setTimeout(() => ac.abort(), this.timeoutMs)
     try {
-      res = await this.fetchFn(MCP_STDIO_PATH, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          ...(this.sessionId ? { sessionId: this.sessionId } : { server: this.server }),
-          message: body,
-          timeoutMs: this.timeoutMs,
-        }),
-      })
+      let res: Response
+      try {
+        res = await this.fetchFn(MCP_STDIO_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            ...(this.sessionId ? { sessionId: this.sessionId } : { server: this.server }),
+            message: body,
+            timeoutMs: this.timeoutMs,
+          }),
+          signal: ac.signal,
+        })
+      } catch (e: any) {
+        const reason = e?.name === 'AbortError' ? `timed out after ${Math.round(this.timeoutMs / 1000)}s` : String(e?.message ?? e)
+        throw Error(`Could not reach the local MCP bridge (${reason}). Local command servers need the app's Node host: run npm start or npm run dev and open the app from localhost.`)
+      }
+      const type = (res.headers.get('content-type') || '').toLowerCase()
+      if (res.status === 404 || type.includes('text/html')) {
+        throw Error('Local (stdio) MCP servers can only run on the app’s Node host. This deployment has no stdio bridge — run npm start or npm run dev and open the app from localhost.')
+      }
+      const text = await res.text().catch((e: any) => { if (e?.name === 'AbortError') throw e; return '' })
+      let data: any = null
+      try { data = JSON.parse(text) } catch { /* handled below */ }
+      if (!res.ok) {
+        const detail = str(data?.error, 500) || text.replace(/\s+/g, ' ').slice(0, 300)
+        throw Error(`The local MCP bridge returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`)
+      }
+      if (!data || typeof data !== 'object') throw Error('The local MCP bridge sent an unreadable response.')
+      if (typeof data.sessionId === 'string' && data.sessionId) this.sessionId = data.sessionId
+      if (expectId == null) return null
+      return data.message ?? null
     } catch (e: any) {
-      throw Error(`Could not reach the local MCP bridge (${String(e?.message ?? e)}). Local command servers need the app's Node host: run npm start or npm run dev and open the app from localhost.`)
+      if (e?.name === 'AbortError') throw Error(`Could not reach the local MCP bridge (timed out after ${Math.round(this.timeoutMs / 1000)}s). Local command servers need the app's Node host: run npm start or npm run dev and open the app from localhost.`)
+      throw e
+    } finally {
+      clearTimeout(timer)
     }
-    const type = (res.headers.get('content-type') || '').toLowerCase()
-    if (res.status === 404 || type.includes('text/html')) {
-      throw Error('Local (stdio) MCP servers can only run on the app’s Node host. This deployment has no stdio bridge — run npm start or npm run dev and open the app from localhost.')
-    }
-    const text = await res.text().catch(() => '')
-    let data: any = null
-    try { data = JSON.parse(text) } catch { /* handled below */ }
-    if (!res.ok) {
-      const detail = str(data?.error, 500) || text.replace(/\s+/g, ' ').slice(0, 300)
-      throw Error(`The local MCP bridge returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`)
-    }
-    if (!data || typeof data !== 'object') throw Error('The local MCP bridge sent an unreadable response.')
-    if (typeof data.sessionId === 'string' && data.sessionId) this.sessionId = data.sessionId
-    if (expectId == null) return null
-    return data.message ?? null
   }
 
   override async close(): Promise<void> {

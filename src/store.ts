@@ -1853,7 +1853,7 @@ export const useS = create<S>()(
                   scopeUsed++
                   patchRs(chatId, mid, (rs) => ({ ...rs, scope: scopeUsed }))
                   try {
-                    const data = isLocalMockEndpoint(e) ? mockSearchData(String(q ?? '')) : await searchWeb(String(q ?? ''), { ...searchOpts, cache: true })
+                    const data = isLocalMockEndpoint(e) ? mockSearchData(String(q ?? '')) : await searchWeb(String(q ?? ''), { ...searchOpts, cache: true, signal: r.ctl?.signal })
                     return formatSearch(data as never, { inlineCites: false })
                   } catch (err: any) {
                     // A failed context search must never dead-end planning: tell
@@ -2106,7 +2106,7 @@ export const useS = create<S>()(
                 counters.searches++
                 patchAgent(agentId, { searches: counters.searches })
                 try {
-                  const data = isLocalMockEndpoint(e) ? mockSearchData(String(q ?? '')) : await searchWeb(String(q ?? ''), { ...searchOpts, count: searchCountOf(prefs, count), cache: true })
+                  const data = isLocalMockEndpoint(e) ? mockSearchData(String(q ?? '')) : await searchWeb(String(q ?? ''), { ...searchOpts, count: searchCountOf(prefs, count), cache: true, signal: r.ctl?.signal })
                   const results = (data as { results?: { id: string; title: string; url: string }[] }).results ?? []
                   for (const item of results) item.id = citeIdFor(item.url)
                   mergeAgentSources(agentId, results.map((x) => ({ citeId: x.id, title: x.title, url: x.url })))
@@ -2127,7 +2127,7 @@ export const useS = create<S>()(
                 counters.reads++
                 patchAgent(agentId, { reads: counters.reads })
                 try {
-                  const page = await fetchPage(String(url ?? ''), { cache: true, ...fetchOptsOf(prefs) })
+                  const page = await fetchPage(String(url ?? ''), { cache: true, ...fetchOptsOf(prefs), signal: r.ctl?.signal })
                   const citeId = citeIdFor(page.url || String(url ?? ''))
                   mergeAgentSources(agentId, [{ citeId, title: page.title || page.url, url: page.url || String(url ?? '') }])
                   // `raw` skips the summary subagent and hands the model the
@@ -2199,7 +2199,7 @@ export const useS = create<S>()(
                 const id = `s${stepN}`
                 patchRs(chatId, mid, (rs) => withStepLead(rs, { id, kind: 'search', label: `Search ${attempt}`, query: String(q ?? '').slice(0, 120), state: 'running' }))
                 try {
-                  const data = isLocalMockEndpoint(e) ? mockSearchData(String(q ?? '')) : await searchWeb(String(q ?? ''), { ...searchOpts, count: searchCountOf(prefs, count), cache: true })
+                  const data = isLocalMockEndpoint(e) ? mockSearchData(String(q ?? '')) : await searchWeb(String(q ?? ''), { ...searchOpts, count: searchCountOf(prefs, count), cache: true, signal: r.ctl?.signal })
                   const results = (data as { results?: { id: string; url: string }[] }).results ?? []
                   for (const item of results) item.id = citeIdFor(item.url)
                   const out = formatSearch(data as never, { inlineCites: prefs.citeStyle !== 'off' })
@@ -2234,7 +2234,7 @@ export const useS = create<S>()(
                 const id = `s${stepN}`
                 patchRs(chatId, mid, (rs) => withStepLead(rs, { id, kind: 'read', label: `Read ${attempt}`, query: String(url ?? '').slice(0, 120), state: 'running' }))
                 try {
-                  const page = await fetchPage(String(url ?? ''), { cache: true, ...fetchOptsOf(prefs) })
+                  const page = await fetchPage(String(url ?? ''), { cache: true, ...fetchOptsOf(prefs), signal: r.ctl?.signal })
                   const citeId = citeIdFor(page.url || String(url ?? ''))
                   // Raw reads skip the summary subagent: the page's own text is
                   // what reaches the model, which is why the tool asks for it
@@ -2898,7 +2898,7 @@ export const useS = create<S>()(
                   if (typeof query !== 'string') throw Error('query must be a string')
                   // The session cache keeps a repeated query (or a page the
                   // model reads twice) from being fetched and billed again.
-                  const data = await searchWeb(query, { ...searchOptsOf(prefs), count: searchCountOf(prefs, count), cache: true })
+                  const data = await searchWeb(query, { ...searchOptsOf(prefs), count: searchCountOf(prefs, count), cache: true, signal: r.ctl?.signal })
                   // Number the results for the whole reply, so a second search
                   // never repeats the ids of the first and every [S<n>] the
                   // model writes resolves to exactly one page.
@@ -2910,7 +2910,7 @@ export const useS = create<S>()(
                   const prefs = normSearch(get().search)
                   if (prefs.reader === false) throw Error('The page reader is off. Enable it in Settings → Tools → Web search → Sources.')
                   if (typeof url !== 'string' || !url.trim()) throw Error('Provide a page URL, preferably a search-result URL.')
-                  const page = await fetchPage(url, { ...fetchOptsOf(prefs), cache: true })
+                  const page = await fetchPage(url, { ...fetchOptsOf(prefs), cache: true, signal: r.ctl?.signal })
                   // Context-aware summarization: the model says what it wants
                   // from the page via `info`; the summary centers on that (and
                   // keeps other important info). Without `info`, the fall-back

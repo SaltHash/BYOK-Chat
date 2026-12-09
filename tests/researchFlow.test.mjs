@@ -567,7 +567,7 @@ test('failed searches and unreadable pages never spend the research budget', asy
       return json({ query: 'fusion', results: [{ id: `S${searchN}`, title: `Source ${searchN}`, url: `https://s${searchN}.test/p`, snippet: `snippet ${searchN}` }], searchedAt: 'now', provider: 'tinyfish' })
     }
     if (u.includes('/api/extract')) {
-      if (String(init.body).includes('fail.test')) return new Response('unreadable', { status: 400 })
+      if (u.includes('fail.test')) return new Response('unreadable', { status: 400 })
       return json({ url: 'https://s1.test/p', title: 'Page', text: 'A long page body about fusion.', truncated: false })
     }
     if (u.includes('/chat/completions')) {

@@ -132,6 +132,25 @@ test('network failure explains the likely CORS cause', async () => {
   await assert.rejects(() => client.listTools(), /CORS/)
 })
 
+test('a body that stalls after the headers still times out', async () => {
+  // Headers arrive at once; the body only settles when the call's own timer
+  // aborts it. Before the fix the timer was cleared after the headers, so
+  // this hung forever.
+  const stallBody = (init) => new Promise((_res, rej) => {
+    const fail = () => rej(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }))
+    if (init?.signal?.aborted) return fail()
+    init?.signal?.addEventListener('abort', fail, { once: true })
+  })
+  const client = new McpClient('https://mcp.example/mcp', {}, async (_u, init) => ({
+    ok: true, status: 200, headers: { get: () => null }, text: () => stallBody(init),
+  }), 1100)
+  await assert.rejects(() => client.listTools(), /timed out after 1s/)
+  const stdio = new McpStdioClient({ command: '/bin/server', args: [], env: {} }, 1100, async (_u, init) => ({
+    ok: true, status: 200, headers: { get: () => 'application/json' }, text: () => stallBody(init),
+  }))
+  await assert.rejects(() => stdio.callTool('x', {}), /timed out after 1s/)
+})
+
 test('imports the Claude Desktop / Cursor shape, including local commands', () => {
   const text = JSON.stringify({
     mcpServers: {
