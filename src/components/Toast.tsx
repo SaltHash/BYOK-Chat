@@ -1,12 +1,13 @@
 import { useEffect, type CSSProperties } from 'react'
 import { Info, X } from 'lucide-react'
-import { useS } from '../store'
+import { DELETE_UNDO_MS, useS } from '../store'
 import { ABtn, Btn, cx } from './ui'
 
 /** Floating status toast. It sits above the shell (and settings) instead of
- *  taking a row from the composer, follows the glass composer's material when
- *  that is on, expires after five seconds, and dismisses on a click anywhere
- *  that is not one of its own controls. */
+  * taking a row from the composer, follows the glass composer's material when
+ * that is on, expires after five seconds (notices with Undo last for the
+ * whole undo window), and dismisses on a click anywhere that is not one of
+ * its own controls. */
 export function Notice({ cfg }: { cfg: (t: string) => void }) {
   const n = useS((s) => s.notice)
   const glass = useS((s) => s.prefs.glassComposer !== false)
@@ -15,7 +16,9 @@ export function Notice({ cfg }: { cfg: (t: string) => void }) {
 
   useEffect(() => {
     if (!n) return
-    const timer = setTimeout(() => useS.getState().patch({ notice: null }), 5000)
+    // A notice carrying Undo stays for the whole undo window; dismissing it
+    // sooner would strand the snapshot with no way to reach it.
+    const timer = setTimeout(() => useS.getState().patch({ notice: null }), n.undo ? DELETE_UNDO_MS : 5000)
     return () => clearTimeout(timer)
   }, [n])
 
