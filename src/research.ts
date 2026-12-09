@@ -19,34 +19,7 @@ export type ResearchTier = {
   timeoutMs: number
   /** Wall-clock window the run may take, in minutes [min, max]. */
   minutes: [number, number]
-  /** Delegation rounds the orchestrator may open (0 = no subagents). */
-  agentRounds: number
-  /** Subagents one delegation call may start (a wave). */
-  agentsPerRound: number
-  /** Per-subagent search and page-read budget. */
-  agentSearches: number
-  agentReads: number
 }
-
-/** Legacy subagent delegation knobs: rounds of parallel agents, then follow-ups.
- *  No shipped tier opens rounds, so these bound code that is currently inert. */
-export const RESEARCH_AGENT_ROUNDS_DEFAULT = 3
-export const RESEARCH_AGENT_ROUNDS_MIN = 1
-export const RESEARCH_AGENT_ROUNDS_MAX = 6
-export const RESEARCH_AGENTS_PER_ROUND = 3
-/** Generous per-subagent budgets: an agent is expected to investigate deeply. */
-export const RESEARCH_AGENT_SEARCHES = 16
-export const RESEARCH_AGENT_READS = 8
-/** Extra budget a subagent may spend answering one follow-up question. */
-export const AGENT_FOLLOW_UP_SEARCHES = 6
-export const AGENT_FOLLOW_UP_READS = 3
-export const AGENT_FOLLOW_UPS_MAX = 3
-
-export const normResearchAgentRounds = (v: unknown): number =>
-  typeof v === 'number' && Number.isFinite(v)
-    ? Math.max(RESEARCH_AGENT_ROUNDS_MIN, Math.min(RESEARCH_AGENT_ROUNDS_MAX, Math.round(v)))
-    : RESEARCH_AGENT_ROUNDS_DEFAULT
-
 
 /* Standard is the baseline protocol, and it is a real research run rather than
  * a quick look: 24 searches and 10 page reads (what used to be called
@@ -66,10 +39,9 @@ export const RESEARCH_FULL_MINUTES = 60
 export const RESEARCH_MIN_MINUTES = 5
 
 export const RESEARCH_TIERS: ResearchTier[] = [
-  { id: 'standard', label: 'Standard', blurb: '24 searches · 10 page reads · ~10 min', maxSearches: RESEARCH_STANDARD_SEARCHES, maxReads: RESEARCH_STANDARD_READS, maxRounds: 44, timeoutMs: RESEARCH_STANDARD_MINUTES * 60_000, minutes: [RESEARCH_MIN_MINUTES, RESEARCH_STANDARD_MINUTES], agentRounds: 0, agentsPerRound: 0, agentSearches: 0, agentReads: 0 },
-  /* Full is the same single-researcher flow with a runaway guard instead of a
-     budget. The subagent layer that once ran here cost more than it added. */
-  { id: 'full', label: 'Full', blurb: 'up to 120 searches · 30 page reads · 5–60 min', maxSearches: RESEARCH_FULL_SEARCHES, maxReads: RESEARCH_FULL_READS, maxRounds: 170, timeoutMs: RESEARCH_FULL_MINUTES * 60_000, minutes: [RESEARCH_MIN_MINUTES, RESEARCH_FULL_MINUTES], agentRounds: 0, agentsPerRound: 0, agentSearches: 0, agentReads: 0 },
+  { id: 'standard', label: 'Standard', blurb: '24 searches · 10 page reads · ~10 min', maxSearches: RESEARCH_STANDARD_SEARCHES, maxReads: RESEARCH_STANDARD_READS, maxRounds: 44, timeoutMs: RESEARCH_STANDARD_MINUTES * 60_000, minutes: [RESEARCH_MIN_MINUTES, RESEARCH_STANDARD_MINUTES] },
+  /* Full is the same single-researcher flow with a runaway guard instead of a budget. */
+  { id: 'full', label: 'Full', blurb: 'up to 120 searches · 30 page reads · 5–60 min', maxSearches: RESEARCH_FULL_SEARCHES, maxReads: RESEARCH_FULL_READS, maxRounds: 170, timeoutMs: RESEARCH_FULL_MINUTES * 60_000, minutes: [RESEARCH_MIN_MINUTES, RESEARCH_FULL_MINUTES] },
 ]
 
 export const RESEARCH_TIER_IDS = RESEARCH_TIERS.map((t) => t.id)
@@ -78,9 +50,8 @@ export const RESEARCH_TIER_IDS = RESEARCH_TIERS.map((t) => t.id)
  * "quick" run is Standard research and a "thorough" run is Full. */
 const TIER_ALIASES: Record<string, ResearchTierId> = { quick: 'standard', thorough: 'full' }
 
-/** Resolve a depth id. Budgets are fixed by the tier; the old subagent-rounds
- * argument is accepted only so saved settings and older callers keep working. */
-export const tierOf = (id: unknown, _agentRounds?: unknown): ResearchTier => {
+/** Resolve a depth id. Budgets are fixed by the tier. */
+export const tierOf = (id: unknown): ResearchTier => {
   const key = String(id ?? '').trim().toLowerCase()
   const resolved = TIER_ALIASES[key] ?? key
   return RESEARCH_TIERS.find((t) => t.id === resolved) ?? RESEARCH_TIERS[0]
@@ -327,67 +298,6 @@ export type ResearchStepState = 'running' | 'done' | 'error'
  * card always reads: thinking → the searches it led to. */
 export type ResearchStep = { id: string; kind: 'search' | 'read'; label: string; query?: string; state: ResearchStepState; sources?: number; error?: string; lead?: string }
 
-/** One subagent delegated by a Thorough run's orchestrator. The card shows its
- * brief, spending, and report; follow-ups reuse the same agent (its evidence is
- * kept in memory for the run and condensed into the follow-up prompt). */
-export type ResearchAgentSource = { citeId: string; title: string; url: string }
-export type ResearchDepth = 'scan' | 'standard' | 'deep'
-export const RESEARCH_DEPTHS: ResearchDepth[] = ['scan', 'standard', 'deep']
-/** Depth is a decision about evidence, not another name for the budget. */
-export const normResearchDepth = (v: unknown): ResearchDepth => {
-  const d = String(v ?? '').trim().toLowerCase()
-  return d === 'scan' || d === 'deep' ? d : 'standard'
-}
-export const researchDepthNote = (depth: ResearchDepth, tier: ResearchTier): string => {
-  if (depth === 'scan') return `Reconnaissance: 2–4 searches and 1–2 page reads. Map the landscape, define the key terms and players, and name the open questions. Do not try to prove every claim; say what needs a deeper pass.`
-  if (depth === 'deep') return `Deep verification: up to ${tier.agentSearches} searches and ${tier.agentReads} page reads. Target primary sources, exact figures, dates, and contradictions. Confirm each load-bearing claim independently and say what remains contested.`
-  return `Standard cited brief: 6–10 searches and 3–5 page reads. Establish the main facts and mechanisms, support each key claim with a source, and flag anything that needs a deeper pass.`
-}
-export type ResearchAgent = {
-  id: string
-  /** 1-based delegation wave this agent belongs to. */
-  round: number
-  label: string
-  brief: string
-  /** The depth the lead explicitly assigned, with a safe default for old runs. */
-  depth?: ResearchDepth
-  status: 'running' | 'done' | 'error' | 'stopped'
-  searches: number
-  reads: number
-  /** Actual subagent spend, when the provider reports it or a price is set. */
-  costUsd?: number
-  /** The clean, cited report returned to the orchestrator. */
-  answer?: string
-  error?: string
-  followUps?: { q: string; a: string }[]
-  /** Follow-up calls that failed. Kept separately: the original report can
-   * still be valid, but the card must not show a clean check for a failed
-   * follow-up. */
-  followUpErrors?: string[]
-  sources?: ResearchAgentSource[]
-}
-
-/** Waves that actually ran (an agent that failed before doing anything does
- * not consume its round). */
-export const agentRoundsUsed = (agents?: ResearchAgent[]): number =>
-  new Set((agents ?? []).filter((a) => a.status !== 'error' || a.searches > 0 || a.reads > 0).map((a) => a.round)).size
-
-/** Evidence searched by subagents, counted toward the run's minimum-evidence
- * floor so a delegated run is never nudged as if it had only one search. */
-export const agentEvidenceSearches = (agents?: ResearchAgent[]): number =>
-  (agents ?? []).reduce((n, a) => n + Math.max(0, a.searches), 0)
-
-/** Dedupe subagent sources by absolute citation id, for the report's source
- * list and its citation validation. */
-export const agentSources = (agents?: ResearchAgent[]): ResearchAgentSource[] => {
-  const byId = new Map<string, ResearchAgentSource>()
-  for (const a of agents ?? []) for (const s of a.sources ?? []) {
-    if (!s || !s.citeId || !s.url || byId.has(s.citeId)) continue
-    byId.set(s.citeId, s)
-  }
-  return [...byId.values()].sort((a, b) => Number(a.citeId.slice(1)) - Number(b.citeId.slice(1)))
-}
-
 /** A wire-only user turn carrying a mid-run instruction to the lead model.
  * It is not added to the visible chat; the research card shows the focus. */
 export const researchSteerNote = (text: string): string =>
@@ -423,8 +333,6 @@ export type ResearchState = {
   /** Names of the files the request came with. The card lists them so it is
    *  clear what the run will read alongside the web. */
   files?: string[]
-  /** Subagents delegated during a Thorough run. */
-  agents?: ResearchAgent[]
   /** How many context searches the planning pass has run so far, shown while
    * the plan is scoping the topic (capped at `PLAN_SCOPE_MAX`). */
   scope?: number
@@ -492,7 +400,7 @@ export type ResearchUsageEstimate = {
  *  `keepUsage`), so this is the research itself. */
 export type ResearchUsage = { input: number; output: number; cost: number }
 
-/** What one actor (the lead or a subagent) is expected to spend: its loop
+/** What the lead researcher is expected to spend: its loop
  * rounds are its tool calls in pairs plus a few reasoning rounds, and every
  * round re-sends the evidence gathered so far, so input is rounds × (fixed
  * prompt + average evidence in context). Prompt tokens dominate a run. */
@@ -517,14 +425,10 @@ export function estimateResearchUsage(tier: ResearchTier, price?: { input: numbe
   const full = tier.id === 'full'
   const searches = full ? Math.round(tier.maxSearches * RESEARCH_FULL_ESTIMATE_SHARE) : tier.maxSearches
   const reads = full ? Math.round(tier.maxReads * RESEARCH_FULL_ESTIMATE_SHARE) : Math.min(tier.maxReads, Math.round(tier.maxReads / 2) + 1)
-  const agents = Math.max(0, tier.agentRounds) * Math.max(0, tier.agentsPerRound)
-  const agentSearches = agents ? Math.min(tier.agentSearches, 6) : 0
-  const agentReads = agents ? Math.min(tier.agentReads, 3) : 0
   const lead = expectedActor(searches, reads, 2600, 220)
-  const each = expectedActor(agentSearches, agentReads, 2200, 180)
   const headroom = 1.05
-  const inputTokens = Math.round((lead.input + agents * each.input) * headroom)
-  const outputTokens = Math.round((lead.output + 5000 + agents * (each.output + 900)) * headroom)
+  const inputTokens = Math.round(lead.input * headroom)
+  const outputTokens = Math.round((lead.output + 5000) * headroom)
   const priced = price && (price.input > 0 || price.output > 0) ? price : null
   const costUsd = priced ? (inputTokens * priced.input + outputTokens * priced.output) / 1e6 : null
   return { searches, reads, rounds: lead.rounds, inputTokens, outputTokens, costUsd }
@@ -570,33 +474,6 @@ export function researchMinAsk(have: number, want: number): string {
   return `You have only run ${have} ${have === 1 ? 'search' : 'searches'} so far. A sound deep-research answer needs more coverage than that. Run at least ${more} more ${more === 1 ? 'search' : 'searches'} across distinct angles and sources (and read the most relevant pages) before you close, then reply with the short abstract. Do not pad — search only what is still missing.`
 }
 
-/** The delegation protocol, injected only for tiers with subagents. Built from
- * production guidance: every brief carries an objective, scope boundaries, and
- * an output contract; broad separable angles are parallelized; the lead keeps
- * synthesis and writing; follow-ups reuse an agent's retained evidence. */
-export function researchTeamNote(tier: ResearchTier): string {
-  if (tier.agentRounds <= 0) return ''
-  return [
-    `# Research team (${tier.label})`,
-    `You are the lead researcher. You may delegate up to ${tier.agentRounds} round${tier.agentRounds === 1 ? '' : 's'} of subagents: each delegate_research call starts one round with up to ${tier.agentsPerRound} independent agents, each with its own context and a budget of ${tier.agentSearches} searches and ${tier.agentReads} page reads.`,
-    `- Split broad, genuinely separable angles between agents (entity, time period, source class, sub-question). Before you delegate, decide the split so parallel agents never cover the same ground: give each a distinct scope and say what it must not cover. Write briefs as a short, self-contained assignment with the facts to find (names, dates, numbers, comparisons) and the boundary; a vague brief causes duplicated work and gaps.`,
-    `- Define the depth you expect on every task, using its depth field: "scan" for a 2–4 search reconnaissance, "standard" for a 6–10 search cited brief, or "deep" for primary-source verification with 12+ searches. The brief must state the evidence bar, not just the topic. Match depth to what the report needs, not to the number of rounds available.`,
-    `- Delegate the exploration, keep the judgment. Do not delegate something you could settle in one search, and do not use agents to double-check your own writing.`,
-    `- Round 1 is broad reconnaissance: distinct areas, key terms, players, and the landscape. Round 2 is only for named gaps, contradictions, or verification, with narrower scopes and a clearer evidence bar. Any later round is only for unresolved load-bearing claims, aimed at primary sources or a specific disagreement. Before every round after the first, state what is still missing and why a new agent is needed; never repeat an earlier round's scope or add an agent just to fill the roster.`,
-    `- One round can be the whole run. After each round, if the reports cover the question and the load-bearing claims are supported, close with your abstract immediately. Rounds are a ceiling, not a checklist; never open another round just because one remains, and never burn the budget to reach the configured number.`,
-    `- After a round returns, read the reports before acting. Ask follow-up questions with ask_research_agent when an answer is thin, ambiguous, or contradicted by another agent: the agent keeps its earlier evidence, answers from it, and searches further only when needed.`,
-    `- Use your own search and fetch_page for gaps no agent could settle, for a quick check of a load-bearing contradiction, and for anything that appears after a round.`,
-    `- Agent reports are distilled evidence and carry real, run-wide [S<n>] ids. Trust their citations, cite those ids yourself, and never renumber them. If two agents disagree, prefer the one whose claims are better sourced and say so in the report.`,
-    `- You write the final report. Never ask an agent to write it, and never let a subagent's summary replace your own reading of the evidence.`,
-    ``,
-  ].join('\n')
-}
-
-/** The nudge that opens a round when a Thorough run tries to do everything
- * itself first. */
-export const researchDelegationAsk = (tier: ResearchTier) =>
-  `No subagents have been delegated yet. This is ${tier.label} research: open a delegation round now with delegate_research, splitting the largest unanswered angles into 2-3 distinct briefs (state each brief's depth and what it must not cover). Make this first round a broad reconnaissance. Then use the reports to decide: if they already settle the question, close with your abstract immediately; otherwise ask a follow-up or open one narrower round for the named gap. Do not keep searching everything yourself, and do not open extra rounds just because they are available.`
-
 export function researchSystemNote(query: string, tier: ResearchTier, now: Date = new Date(), plan?: ResearchPlan | null, answers?: ResearchAnswer[]): string {
   const y = now.getUTCFullYear()
   const planBlock = plan && plan.steps.length ? [planNote(plan), ``] : []
@@ -606,7 +483,6 @@ export function researchSystemNote(query: string, tier: ResearchTier, now: Date 
     ...answers.map((a) => `- ${a.question}\n  ${a.answer}`),
     ``,
   ] : []
-  const teamBlock = tier.agentRounds > 0 ? [researchTeamNote(tier)] : []
   const capLine = tier.id === 'full'
     ? `Treat ${tier.maxSearches} searches and ${tier.minutes[1]} minutes as runaway guards, not a quota. A complete Full run almost always settles in a fraction of them, so running to either limit is a bug, not thoroughness: stop as soon as the load-bearing claims are supported and close with your abstract.`
     : `Treat ${tier.maxSearches} searches as a hard cap, not a quota: search until you have a sound understanding of the question, a bit more if it stays murky, and stop early once it is fully settled. Never pad with extra searches to reach the cap.`
@@ -629,7 +505,6 @@ export function researchSystemNote(query: string, tier: ResearchTier, now: Date 
     ``,
     ...planBlock,
     ...answerBlock,
-    ...teamBlock,
     tier.id === 'full' ? `# Limits: runaway guards, not goals` : `# Budgets: hard caps, not goals`,
     researchBudgetNote(tier),
     capLine,
@@ -657,87 +532,6 @@ export function researchSystemNote(query: string, tier: ResearchTier, now: Date 
   ].join('\n')
 }
 
-/* ---- Subagents ---- */
-
-/** One delegated assignment. `avoid` is the boundary that keeps parallel
- * agents from covering the same ground. */
-export type ResearchTask = { label: string; brief: string; avoid?: string; depth?: ResearchDepth | string }
-
-/** The subagent's system prompt: role, a self-contained assignment, source
- * discipline, and a dense output contract. Deliberately verbose in the
- * investigation and compact in the report, which is what keeps the lead's
- * context clean without losing substance. */
-export function agentSystemNote(query: string, tier: ResearchTier, task: ResearchTask, now: Date = new Date()): string {
-  return [
-    `# Role`,
-    `You are a research subagent working for a lead researcher who is writing a report on: ${query}.`,
-    ``,
-    `# Your assignment`,
-    `Label: ${task.label}`,
-    task.brief,
-    ...(task.avoid ? ['', `Do not cover (another agent owns this): ${task.avoid}`] : []),
-    `Depth expected: ${normResearchDepth(task.depth)}. ${researchDepthNote(normResearchDepth(task.depth), tier)}`,
-    ``,
-    `# How to investigate`,
-    `- Start wide, then narrow. Run 2-3 short queries per round, read the results, and note in one line what they established and what is still missing before choosing the next round. Refine queries from what you learn instead of repeating them.`,
-    `- Read the pages whose snippets promise to settle a claim; one page read at a time (pass what you need in \`info\`), and reason about that page before reading another.`,
-    `- Prefer primary sources (official documents, filings, papers, first-party documentation) over SEO roundups, content farms, and marketing copy. When reputable sources disagree, keep both positions and note which is better evidenced.`,
-    `- Distinguish what a source says from what you infer. Absence of evidence is not evidence of absence: say that you found nothing instead of asserting the opposite.`,
-    `- Today is ${todayStamp(now)}. For time-sensitive topics prefer recent sources, include the year in queries, and check publish dates before relying on a page.`,
-    `- Budget: up to ${tier.agentSearches} searches and ${tier.agentReads} page reads. This is a hard ceiling, not a target; stop as soon as the assignment is answered. Failed searches and unreadable pages do not spend the budget.`,
-    `- You cannot ask the user anything. Work only from the web and this assignment.`,
-    ``,
-    `# What to return`,
-    `Be thorough in the investigation but compact in the report: in-depth enough that the lead can rely on it without opening your sources, and never padded. No process narration ("I searched…"), no restating the assignment, no filler.`,
-    `- Aim for 500-900 words. Every sentence must carry information the lead cannot get elsewhere: names, dates, figures, mechanisms, tradeoffs, and disagreements.`,
-    `- Use these sections in order: "## Findings" (one bullet per claim, the concrete fact first), "## Conflicts and caveats" (where sources disagree or the evidence is thin; say plainly when you found nothing), and "## Sources" (one line per source actually used: [S<n>] title — url).`,
-    `- Cite every factual claim inline with the absolute [S<n>] ids returned by search and page reads, for example [S12]. Never invent an id and never renumber a source.`,
-    `- Quote sparingly; paraphrase and cite. Return the report only, with no preamble.`,
-  ].join('\n')
-}
-
-/** The subagent's opening user turn. The assignment itself lives in the system
- * prompt so it survives every round of the agent's tool loop. */
-export const agentAsk = (task: ResearchTask) =>
-  `Start the assignment now: ${task.label}. Return your findings report when it is complete.`
-
-/** A follow-up's budget and the appended rules. The agent keeps its earlier
- * evidence (condensed into the prompt) and only searches for what is missing. */
-export function agentFollowUpNote(budget: { searches: number; reads: number }, evidence?: string): string {
-  return [
-    `# Follow-up from the lead researcher`,
-    `The lead read your report and is asking a follow-up question below. Answer it from the evidence already gathered in this conversation and your earlier findings. Search or read further only for the parts that evidence does not settle: you may use up to ${budget.searches} more searches and ${budget.reads} more page reads.`,
-    `Do not repeat your earlier report. Answer the question directly and completely in 300-600 words, with the same citation rules. If the evidence still does not settle it, say so plainly instead of guessing.`,
-    ...(evidence ? ['', `# Evidence you gathered earlier (condensed)`, evidence] : []),
-  ].join('\n')
-}
-
-/** Condense a subagent's tool rounds into a follow-up context block: search
- * evidence with shortened snippets, page text opening, and the run-wide ids.
- * Keeps the tail (most recent evidence) when the block would be too large. */
-export function agentEvidenceDigest(rounds: { calls: { name: string; result?: string; error?: boolean }[] }[], limit = 9000): string {
-  const parts: string[] = []
-  for (const round of rounds ?? []) {
-    for (const call of round.calls ?? []) {
-      if (call.error || !call.result) continue
-      if (call.name !== 'search' && call.name !== 'fetch_page') continue
-      const label = call.name === 'search' ? 'Search evidence' : 'Page read'
-      parts.push(`[${label}]\n${compactResult(call.name, call.result, { snippetChars: 280, pageChars: 1200 })}`)
-    }
-  }
-  const text = parts.join('\n\n')
-  if (text.length <= limit) return text
-  return `[earlier evidence, most recent kept]\n${text.slice(-limit)}`
-}
-
-/** How a delegation round is reported back to the orchestrator: a compact
- * header per agent plus its full report. */
-export function agentResultNote(a: ResearchAgent): string {
-  const head = `[Subagent ${a.label} · round ${a.round} · ${a.depth ?? 'standard'} depth · ${a.searches} searches, ${a.reads} page reads${a.followUps?.length ? `, ${a.followUps.length} follow-up${a.followUps.length === 1 ? '' : 's'}` : ''}${a.costUsd != null ? ` · ≈$${a.costUsd.toFixed(a.costUsd < 0.01 ? 3 : 2)}` : ''}]`
-  if (a.status === 'error' || a.status === 'stopped') return `${head}\nThis agent did not complete: ${a.error || 'stopped'}. Cover its assignment yourself or delegate it again in a later round.`
-  return `${head}\n${a.answer || 'The agent returned no report.'}`
-}
-
 /** The instruction that closes the research phase and produces the abstract. */
 export const RESEARCH_ABSTRACT_ASK =
   'Research for this request is over. Reply with only a short 2–3 sentence abstract of the report you are about to write: what it will cover and its headline findings. No report yet, no headings, no citations, and no tool calls.'
@@ -750,7 +544,6 @@ export const RESEARCH_REPORT_ASK = [
   ...REPORT_SECTIONS_SPEC.map(([h, b]) => `## ${h} — ${b}`),
   '',
   'Cover every item of the agreed plan. Where a plan item stayed unresolved, say so in Limitations instead of inventing an answer.',
-  'Subagent reports above are distilled evidence written for you; reuse their inline [S<n>] citations. An id is valid only when it appears in the evidence or in a subagent report.',
   'The reader must get the answer from the first lines: lead with the direct answer the prompt asked for (a table when it ranks or compares options), not with background, a restatement of the question, or a caveat.',
   'Citations: every factual claim must carry an inline [S1], [S2], etc. citation from the evidence blocks (group as [S1, S2] when several support one claim). A report with unsupported claims is a failure; never invent a source or an id, and never cite an id that is not in the evidence above.',
   'Comparisons: when comparing 2+ options or tradeoffs across criteria, add a Markdown table (options as rows, criteria as columns, citations in cells, legend for scores/symbols) plus a 1–2 sentence takeaway per table.',

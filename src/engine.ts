@@ -560,45 +560,6 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
   fetch_page: { description: 'Read one web page for its text and cite it by source ID. When page summaries are on, put what you need in `info`: the summary uses it and adds important caveats. Set `raw: true` only for exact wording, figures, tables or code, because the whole page enters your context.',
     parameters: { type: 'object', properties: { url: textArg('Page URL, preferably a search-result URL.'), info: { type: 'string', description: 'What you need from this page: a question or the specific information you want (names, numbers, dates, claims, caveats). Optional; when page summaries are on, the summary model uses this to focus the summary.' }, raw: { type: 'boolean', description: 'Return the page\u2019s own excerpt instead of a model summary. Rare exception for exact wording, figures, tables or code; the full page takes far more context than a summary, so leave it off for normal reads.' } }, required: ['url'], additionalProperties: false },
     run: async ({ url }) => { if (typeof url !== 'string') throw Error('url must be a string'); return formatPage(await fetchPage(url)) } },
-  delegate_research: {
-    description: 'Delegate one round of research subagents (Full deep research only). Each task starts an independent agent with its own context, an explicit depth, and a generous search/page-read budget; it works the web on its own and returns a clean, cited report. Put 1-3 genuinely separable angles in one call (distinct entities, time periods, source classes, or sub-questions) and state what each must not cover so agents never duplicate work. Round 1 should be broad reconnaissance; later rounds must target a named gap, contradiction, or verification need and become narrower each time. One round can be the whole run: if the reports settle the question, close with your abstract instead of spending the remaining rounds. Results come back as reports with run-wide [S<n>] citations; you can ask an agent a follow-up with ask_research_agent. You write the final report yourself.',
-    parameters: {
-      type: 'object',
-      properties: {
-        tasks: {
-          type: 'array', minItems: 1, maxItems: 3,
-          description: 'One task per subagent. Assign distinct scopes, not rephrasings of the same question.',
-          items: {
-            type: 'object',
-            properties: {
-              label: textArg('Short name for the agent, e.g. "Regulatory timeline". Used to ask it follow-ups.'),
-              brief: textArg('Self-contained assignment: the objective and the concrete facts to find (names, dates, figures, comparisons), the evidence bar, and the scope boundary. A vague brief causes duplicated work.'),
-              depth: { type: 'string', enum: ['scan', 'standard', 'deep'], description: 'Explicit depth for this agent: scan = 2-4 searches, map the landscape; standard = 6-10 searches, cited facts; deep = 12+ searches, primary-source verification and contradictions.' },
-              avoid: textArg('What this agent must not cover, because another agent owns it. Optional but strongly recommended.'),
-            },
-            required: ['brief', 'depth'],
-            additionalProperties: false,
-          },
-        },
-      },
-      required: ['tasks'],
-      additionalProperties: false,
-    },
-    run: () => { throw Error('Subagent delegation is only available during Full deep research.') },
-  },
-  ask_research_agent: {
-    description: 'Ask a research subagent you delegated to earlier a follow-up question (Full deep research only). The agent keeps the evidence it gathered: it answers from that context when it can, and searches or reads further only when the evidence is insufficient. Use it to resolve a thin answer, a contradiction between agents, or a detail the report needs. Name the agent by its label or id from the delegation result.',
-    parameters: {
-      type: 'object',
-      properties: {
-        agent: textArg('The subagent label or id from a delegation result, e.g. "Regulatory timeline", "Agent 2", or "a2".'),
-        question: textArg('A focused follow-up question. Ask for the specific missing fact or comparison, not the whole report again.'),
-      },
-      required: ['agent', 'question'],
-      additionalProperties: false,
-    },
-    run: () => { throw Error('Subagent follow-ups are only available during Full deep research.') },
-  },
   ask: { description: 'Ask the user one question mid-reply and wait for the answer before continuing. Use this when the answer genuinely changes what you do next: a missing detail you cannot infer, a choice between approaches, or permission to proceed. Ask one focused question, phrase it as a complete sentence, and offer 2-6 short options when the likely answers are enumerable. Do not use it for facts a tool can find, and never ask in prose instead of using this tool when the request depends on the answer.', parameters: { type: 'object', properties: { question: textArg('One clear question, phrased as a complete sentence.'), options: { type: 'array', maxItems: 6, description: 'Optional short choices. The user can still type a different answer.', items: textArg('A short answer choice.') }, allowText: { type: 'boolean', description: 'Offer a text field for a custom answer (default true).' } }, required: ['question'], additionalProperties: false }, run: () => { throw Error('Questions need the chat interface.') } },
   uuid: { description: 'Generate a random UUID.', parameters: { type: 'object', properties: {}, additionalProperties: false }, run: () => crypto.randomUUID() },
   random: { description: 'Generate a random integer in the inclusive range.', parameters: { type: 'object', properties: { min: { type: 'number' }, max: { type: 'number' } }, additionalProperties: false }, run: ({ min = 1, max = 100 }) => { if (!Number.isInteger(min) || !Number.isInteger(max) || max < min) throw Error('min and max must be ordered integers'); return min + Math.floor(Math.random() * (max - min + 1)) } },

@@ -119,14 +119,9 @@ function leanResearch(value: unknown, opts: LeanMessageOptions): unknown {
       }
       : step)
   }
-  // Delegated agents: keep the small, user-facing identity and their source
-  // list; their briefs, answers and follow-up transcripts are payloads.
-  if (Array.isArray(value.agents)) {
-    out.agents = (value.agents as unknown[]).slice(-24).map((agent) => isObj(agent) ? {
-      id: agent.id, label: agent.label, name: agent.name, status: agent.status, error: clip(agent.error, 300),
-      ...(Array.isArray(agent.sources) ? { sources: agent.sources.slice(0, 40) } : {}),
-    } : agent)
-  }
+  // Research subagents are gone: strip any legacy agent payloads so old
+  // runs shrink on save instead of carrying dead weight forever.
+  delete out.agents
   return out
 }
 

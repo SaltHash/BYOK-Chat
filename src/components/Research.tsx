@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, Check, Copy, Download, FileText, Globe, Image as ImageIcon, ListFilter, ListOrdered, Pencil, Play, RotateCcw, Sparkles, Square, X } from 'lucide-react'
 import { useS, useLive, type Msg } from '../store'
-import { PLAN_INTRO, RESEARCH_TIERS, agentRoundsUsed, agentSources, countedSteps, dedupTrace, reasoningBlocks, researchProgress, tierOf, type ResearchAgent, type ResearchPlan, type ResearchPlanStep, type ResearchTierId } from '../research'
+import { PLAN_INTRO, RESEARCH_TIERS, countedSteps, dedupTrace, reasoningBlocks, researchProgress, tierOf, type ResearchPlan, type ResearchPlanStep, type ResearchTierId } from '../research'
 import { claimForCitation, collectMessageSources, linkifyCitations, mergeSources, stripCitations } from '../citations'
 import { Md } from './Md'
 import { ArtifactCard, ArtifactList, artifactBlocks } from './Artifact'
@@ -115,95 +115,18 @@ const planItemText = (item: string) => item.replace(/^\s*(?:\(\d+\)|\d+[.)])\s*/
 
 /** The estimate shown on the plan card before the run starts: three quiet
  *  facts instead of a sentence of figures. The number is a token budget for
- *  the run — lead plus team — priced only when the model has a price. */
+ *  the run, priced only when the model has a price. */
 function PlanEstimate({ msg }: { msg: Msg }) {
   const rs = msg.research
   const est = rs?.estimate
   if (!est) return null
   const tier = tierOf(rs?.tier ?? 'standard')
-  const agents = Math.max(0, tier.agentRounds) * Math.max(0, tier.agentsPerRound)
   const tokens = `${fmtTokens(est.inputTokens)} in · ${fmtTokens(est.outputTokens)} out tokens`
   return (
     <div className="grid grid-cols-3 gap-2" title={est.costUsd != null ? `Projected from ${tokens}. Measured usage replaces this once the run starts.` : `Projected from ${tokens}. Set a price for this model to see dollars.`}>
-      <Tile label="Searches" value={`~${est.searches}`} hint={agents ? `+${agents} field agents` : `${tier.maxSearches} max`} />
+      <Tile label="Searches" value={`~${est.searches}`} hint={`${tier.maxSearches} max`} />
       <Tile label="Page reads" value={`~${est.reads}`} hint={`${tier.maxReads} max`} />
       <Tile label={est.costUsd != null ? 'Estimated' : 'Tokens'} value={est.costUsd != null ? fmtEstimate(est.costUsd) : fmtTokens(est.inputTokens + est.outputTokens)} hint={est.costUsd != null ? tokens : 'no price set'} />
-    </div>
-  )
-}
-
-function AgentStatus({ status, failed }: { status: ResearchAgent['status']; failed?: boolean }) {
-  if (failed) return <span title="A follow-up failed" aria-label="A follow-up failed" className="inline-flex shrink-0"><X size={12} className="text-er" /></span>
-  if (status === 'running') return <span className="size-2 shrink-0 animate-pulse rounded-full bg-ac" />
-  if (status === 'done') return <Check size={12} className="shrink-0 text-ac" />
-  return <X size={12} className="shrink-0 text-er" />
-}
-
-/** One delegated researcher: spending, brief, report, and follow-ups. */
-function AgentRow({ agent }: { agent: ResearchAgent }) {
-  const failedFollowUps = agent.followUpErrors?.length ?? 0
-  return (
-    <details>
-      <summary className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs hover:bg-hov">
-        <AgentStatus status={agent.status} failed={failedFollowUps > 0} />
-        <span className="min-w-0 flex-1 truncate">{agent.label}</span>
-        <span className="flex shrink-0 items-center gap-1">
-          <Chip>{agent.depth ?? 'standard'}</Chip>
-          <Chip>{`${agent.searches} searches`}</Chip>
-          <Chip>{`${agent.reads} reads`}</Chip>
-          {!!agent.followUps?.length && <Chip>{`${agent.followUps.length} follow-ups`}</Chip>}
-          {failedFollowUps > 0 && <Chip tone="er">{`${failedFollowUps} failed`}</Chip>}
-          {agent.costUsd ? <Chip tone="ac">{fmtEstimate(agent.costUsd)}</Chip> : null}
-        </span>
-      </summary>
-      <div className="space-y-1 px-3 pb-1 pt-1.5">
-        <p className="text-xs leading-relaxed text-mu">{agent.brief}</p>
-        {agent.error && <p className="text-xs text-er">{agent.error}</p>}
-        {agent.followUpErrors?.map((e, i) => (
-          <p key={i} className="text-xs text-er">Follow-up failed: {e}</p>
-        ))}
-        {agent.answer && <p className="max-h-64 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed">{agent.answer}</p>}
-        {(agent.followUps ?? []).map((f, i) => (
-          <div key={i} className="space-y-0.5 border-l-2 border-bor pl-2">
-            <p className="text-xs font-medium">{f.q}</p>
-            <p className="max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-mu">{f.a}</p>
-          </div>
-        ))}
-        {(agent.sources?.length ?? 0) > 0 && <p className="text-[11px] text-mu">{agent.sources!.length} sources kept for the report</p>}
-      </div>
-    </details>
-  )
-}
-
-/** The investigator roster grouped into its delegation rounds. */
-function ResearchTeam({ agents, rounds }: { agents: ResearchAgent[]; rounds: number }) {
-  const waves = useMemo(() => {
-    const byRound = new Map<number, ResearchAgent[]>()
-    for (const a of agents) {
-      const list = byRound.get(a.round)
-      if (list) list.push(a)
-      else byRound.set(a.round, [a])
-    }
-    return [...byRound.entries()].sort(([a], [b]) => a - b)
-  }, [agents])
-  return (
-    <div className="space-y-2">
-      {waves.map(([round, list]) => {
-        const finished = list.filter((a) => a.status === 'done').length
-        const failedFollowUps = list.filter((a) => a.followUpErrors?.length).length
-        return (
-          <div key={round} className="rounded-lg border border-bor/60 bg-bg/40 p-2">
-            <div className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-wide text-mu">
-              <span>Round {round}{rounds > 1 ? ` of ${rounds}` : ''}</span>
-              <span className="normal-case tracking-normal tabular-nums">{finished}/{list.length} done{failedFollowUps ? ` · ${failedFollowUps} follow-up failed` : ''}</span>
-            </div>
-            <div role="progressbar" aria-label={`Round ${round} progress`} aria-valuemin={0} aria-valuemax={list.length} aria-valuenow={finished} className="mt-1.5 h-1 overflow-hidden rounded-full bg-hov">
-              <div className="h-full rounded-full bg-ac transition-all" style={{ width: `${(finished / Math.max(1, list.length)) * 100}%` }} />
-            </div>
-            <div className="mt-1.5 space-y-0.5">{list.map((a) => <AgentRow key={a.id} agent={a} />)}</div>
-          </div>
-        )
-      })}
     </div>
   )
 }
@@ -473,7 +396,7 @@ export function ResearchProgressCard({ msg }: { msg: Msg }) {
   const [focus, setFocus] = useState('')
   const rs = msg.research
   const live = useLive((l) => l.tools[msg.id]) as { name?: string }[] | undefined
-  const toolBusy = !!live?.some((c) => c.name === 'search' || c.name === 'fetch_page' || c.name === 'delegate_research' || c.name === 'ask_research_agent')
+  const toolBusy = !!live?.some((c) => c.name === 'search' || c.name === 'fetch_page')
   const note = (rs?.note ?? '').trim()
   const reasoning = (rs?.reasoning ?? '').trim()
   // Intermittent reasoning behind the run: the model's own text between tool
@@ -624,12 +547,10 @@ export function ResearchProgressCard({ msg }: { msg: Msg }) {
 export function ResearchTile({ msg, onOpen }: { msg: Msg; onOpen: () => void }) {
   const rerun = useS((s) => s.rerunResearch)
   const rs = msg.research
-  const sources = useMemo(() => mergeSources(collectMessageSources(msg.toolRounds), agentSources(msg.research?.agents)), [msg.toolRounds, msg.research?.agents])
+  const sources = useMemo(() => mergeSources(collectMessageSources(msg.toolRounds)), [msg.toolRounds])
   const partial = (msg.toolFinal ?? msg.t ?? '').trim()
   if (!rs || (rs.status !== 'writing' && rs.status !== 'done' && !(partial && (rs.status === 'stopped' || rs.status === 'error')))) return null
   const writing = rs.status === 'writing'
-  const agents = rs.agents ?? []
-  const roundsUsed = agentRoundsUsed(agents)
   const label = tierOf(rs.tier ?? 'standard').label
   const head = writing ? `Writing research report · ${label}` : rs.status === 'done' ? `Research report · ${label}` : `Partial research report · ${label}`
   return (
@@ -647,9 +568,6 @@ export function ResearchTile({ msg, onOpen }: { msg: Msg; onOpen: () => void }) 
         <span className="shrink-0 text-xs text-mu">{sources.length} sources</span>
       </div>
       {rs.summary && <p className="whitespace-pre-wrap text-sm text-mu">{rs.summary}</p>}
-      {agents.length > 0 && (
-        <p className="text-xs text-mu">{roundsUsed} round{roundsUsed === 1 ? '' : 's'} · {agents.length} agent{agents.length === 1 ? '' : 's'} · {agents.reduce((n, a) => n + a.searches, 0)} agent searches</p>
-      )}
       <div className="flex flex-wrap items-center gap-2">
         <Btn v="soft" icon={FileText} onClick={onOpen} className="w-auto">Open report</Btn>
         {!writing && rs.plan && (
@@ -671,7 +589,7 @@ export function ResearchPanel({ msg, onClose }: { msg: Msg; onClose: () => void 
   const [srcClaim, setSrcClaim] = useState<string | null>(null)
   const citeStyle = useS((s) => s.search?.citeStyle)
   const rerun = useS((s) => s.rerunResearch)
-  const sources = useMemo(() => mergeSources(collectMessageSources(msg.toolRounds), agentSources(msg.research?.agents)), [msg.toolRounds, msg.research?.agents])
+  const sources = useMemo(() => mergeSources(collectMessageSources(msg.toolRounds)), [msg.toolRounds])
   const report = useMemo(() => extractArtifactBlocks(msg.toolFinal ?? msg.t ?? ''), [msg.toolFinal, msg.t])
   const cited = useMemo(() => citeStyle === 'off' ? stripCitations(report.text) : linkifyCitations(report.text, sources), [report.text, sources, citeStyle])
   // A report that made artifacts keeps each one where the run called it; a
@@ -700,8 +618,6 @@ export function ResearchPanel({ msg, onClose }: { msg: Msg; onClose: () => void 
   const reasoning = (msg.research?.reasoning ?? '').trim()
   const blocks = useMemo(() => reasoningBlocks(msg.research?.steps ?? []), [msg.research?.steps])
   const rs = msg.research
-  const agentList = rs?.agents ?? []
-  const runTier = tierOf(rs?.tier ?? 'standard')
   // The report streams into the panel: keep the newest text in view, but stop
   // the moment the user scrolls away from the bottom. Scrolling back to the
   // bottom resumes auto-scrolling.
@@ -769,14 +685,6 @@ export function ResearchPanel({ msg, onClose }: { msg: Msg; onClose: () => void 
           <SourcesPanel msgId={msg.id} text={report.text} sources={sources} defaultOpen strict={false} flash={srcFlash} claim={srcClaim} />
         ) : (
           <div className="space-y-3">
-            {agentList.length > 0 && (
-              <details className="rounded-lg bg-bg/60 px-2.5 py-1.5">
-                <summary className="cursor-pointer text-xs font-medium text-mu hover:text-tx">Research team · {agentList.length} agents</summary>
-                <div className="mt-1.5">
-                  <ResearchTeam agents={agentList} rounds={runTier.agentRounds} />
-                </div>
-              </details>
-            )}
             {msg.research?.plan && (
               <details className="rounded-lg bg-bg/60 px-2.5 py-1.5" open>
                 <summary className="cursor-pointer text-xs font-medium text-mu hover:text-tx">Research plan · {msg.research.plan.steps.length} steps</summary>

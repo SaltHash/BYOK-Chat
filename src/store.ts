@@ -21,9 +21,9 @@ import { blobPut } from './storage/durable'
 import { normVoice, BLANK_VOICE, type VoicePrefs } from './voice'
 import { DEFAULT_SKILL_STATE, normSkills, getSkillInstructions, validateCustomSkill, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState } from './skills'
 import { withPinnedStandIn } from './pinnedWire'
-import { AGENT_FOLLOW_UP_READS, AGENT_FOLLOW_UP_SEARCHES, AGENT_FOLLOW_UPS_MAX, PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, RESEARCH_MIN_SEARCHES, RESEARCH_REASONING_CHARS, RESEARCH_REPORT_ASK, RESEARCH_TIERS, agentAsk, agentEvidenceDigest, agentEvidenceSearches, agentFollowUpNote, agentResultNote, agentRoundsUsed, agentSources, agentSystemNote, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, normResearchAgentRounds, parseResearchPlan, planPreview, parseResearchRequest, normResearchDepth, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchDelegationAsk, researchMinAsk, researchKeepFullRounds, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAgent, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTask, type ResearchTierId } from './research'
-export { tierOf, RESEARCH_TIERS, RESEARCH_AGENT_ROUNDS_DEFAULT, RESEARCH_AGENT_ROUNDS_MIN, RESEARCH_AGENT_ROUNDS_MAX, normResearchAgentRounds }
-export type { ResearchState, ResearchTierId, ResearchPlan, ResearchPlanStep, ResearchAgent, ResearchQuestion, ResearchAnswer } from './research'
+import { PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_MIN_SEARCHES, RESEARCH_REASONING_CHARS, RESEARCH_REPORT_ASK, RESEARCH_TIERS, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, parseResearchPlan, planPreview, parseResearchRequest, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchMinAsk, researchKeepFullRounds, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTierId } from './research'
+export { tierOf, RESEARCH_TIERS }
+export type { ResearchState, ResearchTierId, ResearchPlan, ResearchPlanStep, ResearchQuestion, ResearchAnswer } from './research'
 import { collectMessageSources, citationCoverage, citationRule, createCiteIds, mergeSources } from './citations'
 import { appendHint, getErrorCode, classifyModelError, type ErrorCode } from './errors'
 import { toggleBookmark } from './bookmarks'
@@ -880,7 +880,6 @@ type S = {
   voicePrefs: VoicePrefs
   search: SearchPrefs
   /** Delegation rounds a Thorough deep-research run may open (1-6, default 3). */
-  researchRounds: number
   skills: SkillState[]
   sel: { k: 'ep' | 'pl'; id: string; model?: string } | null
   /** Starred models as `<endpointId>::<model>` refs, newest last. */
@@ -1326,7 +1325,7 @@ export function migratePersisted(p: any, v: number) {
   p.customLightColors = { ...DEFAULT_CUSTOM_LIGHT_COLORS, ...(p.customLightColors ?? {}) }
   p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
   p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
-  p.researchRounds = normResearchAgentRounds(p.researchRounds)
+  delete p.researchRounds
   p.eps = (p.eps ?? []).map((e: Ep) => {
     const oldGoogle = e.preset === 'Gemini' || (/generativelanguage\.googleapis\.com/i.test(e.url) && e.name === 'Gemini')
     const preset = oldGoogle ? 'Google' : e.preset
@@ -1383,7 +1382,7 @@ export function migratePersisted(p: any, v: number) {
   p.codeRun = normCodeRun(p.codeRun)
   p.voicePrefs = normVoice(p.voicePrefs)
   p.search = normSearch(p.search)
-  p.researchRounds = normResearchAgentRounds(p.researchRounds)
+  delete p.researchRounds
   // The research depth is chosen per run, so no default is persisted.
   delete p.research
   p.researchPanel = null
@@ -2155,13 +2154,6 @@ export const useS = create<S>()(
         const baseReads = countedSteps(baseSteps, 'read')
         const planApproved = getResearch()?.plan ?? null
         const answers = getResearch()?.answers
-        // Subagents carried over from a resumed run keep their rounds; a fresh
-        // run starts with no team and no leftover evidence sessions.
-        const baseAgents = resume ? (getResearch()?.agents ?? []) : []
-        let agentRoundsRun = agentRoundsUsed(baseAgents)
-        // Continue numbering from the highest existing id, so a resumed run
-        // never reuses an agent id (follow-ups resolve agents by id).
-        let agentN = baseAgents.reduce((n, a) => Math.max(n, Number(String(a.id).replace(/\D/g, '')) || 0), 0)
         const pinned = pinnedContextFor(get().chats.find((c) => c.id === chatId), get().prefs, ctxLimit, cpt)
         const system = `${p.sys}${p.sys ? '\n\n' : ''}${researchSystemNote(query, tier, new Date(), planApproved, answers)}${pinned ? `\n\n${pinned.note}` : ''}`
         const histFor = () => (get().chats.find((c) => c.id === chatId)?.msgs ?? []).filter((m) => m.id !== mid)
@@ -2209,10 +2201,6 @@ export const useS = create<S>()(
           let report = ''
           let tin = 0, tout = 0, contextTin = 0, contextTout = 0, cacheRead = 0, cacheWrite = 0, usageCost = 0
           const enabledTools = researchEnabled(p)
-          // Thorough runs get the research team: one delegation round per call,
-          // plus follow-ups to agents that already hold evidence.
-          const delegation = tier.agentRounds > 0
-          if (delegation) { enabledTools.delegate_research = true; enabledTools.ask_research_agent = true }
           patchRs(chatId, mid, (rs) => ({ ...rs, status: 'running', note: '' }))
           // Older tool rounds are compacted before they are re-sent, keeping
           // the transcript inside the context window on long runs; citation
@@ -2247,17 +2235,6 @@ export const useS = create<S>()(
             // make — exactly where its first step will land.
             const note = (t: string) => patchRs(chatId, mid, (rs) => ({ ...rs, note: (rs.note ?? '') + t }))
             const onReasoning = (t: string) => patchRs(chatId, mid, (rs) => ({ ...rs, reasoning: ((rs.reasoning ?? '') + t).slice(-RESEARCH_REASONING_CHARS) }))
-            /* --- Research team (Thorough only) ------------------------------
-             * A round starts 1-3 independent subagents. Each has its own system
-             * prompt, context, and search/read loop, and returns a clean cited
-             * report. Follow-ups reuse the same agent: its evidence transcript
-             * stays in memory for the run, is condensed into the follow-up
-             * prompt, and it searches again only for what is missing. */
-            const agentSessions = new Map<string, { ask: string; rounds: { text: string; calls: ToolResult[] }[] }>()
-            const setAgents = (f: (list: ResearchAgent[]) => ResearchAgent[]) =>
-              patchRs(chatId, mid, (rs) => ({ ...rs, agents: f(rs.agents ?? []) }))
-            const patchAgent = (id: string, patch: Partial<ResearchAgent>) =>
-              setAgents((list) => list.map((a) => (a.id === id ? { ...a, ...patch } : a)))
             /* Measured spend so far, straight from the provider's usage after
              * each round. The card shows these tokens as facts and only
              * projects the rounds that have not run yet. */
@@ -2267,95 +2244,6 @@ export const useS = create<S>()(
                 const u = rs.usage ?? { input: 0, output: 0, cost: 0 }
                 return { ...rs, usage: { input: u.input + input, output: u.output + output, cost: u.cost + cost } }
               })
-            }
-            const mergeAgentSources = (id: string, items: { citeId: string; title: string; url: string }[]) =>
-              setAgents((list) => list.map((a) => {
-                if (a.id !== id) return a
-                const byId = new Map((a.sources ?? []).map((s) => [s.citeId, s]))
-                for (const s of items) if (s.citeId && s.url && !byId.has(s.citeId)) byId.set(s.citeId, s)
-                return { ...a, sources: [...byId.values()].slice(0, 40) }
-              }))
-            const agentEffort = get().effort[e.model] ?? ''
-            const agentOpts = streamOptsFor(get().params, agentEffort)
-            /* Shared tool handlers for a subagent (initial round and follow-up):
-             * its own counters, its own budget, and its own disabled-tool flags
-             * so a spent agent can only wrap up. */
-            const agentHandlers = (agentId: string, counters: { searches: number; reads: number }, budget: { searches: number; reads: number }, focus: string, enabled: Record<string, boolean>) => ({
-              search: async ({ query: q, count }: { query: string; count?: number }) => {
-                if (r.stopped) throw Error('Research stopped.')
-                if (Date.now() > deadline) { enabled.search = false; return 'Research time limit reached. Wrap up now with the findings you have.' }
-                if (counters.searches >= budget.searches) { enabled.search = false; return `Search budget reached (${budget.searches}). Wrap up now with the findings you have.` }
-                counters.searches++
-                patchAgent(agentId, { searches: counters.searches })
-                try {
-                  const data = await searchDataFor(e, String(q ?? ''), { ...searchOpts, count: searchCountOf(prefs, count) }, r.ctl?.signal)
-                  const results = (data as { results?: { id: string; title: string; url: string }[] }).results ?? []
-                  for (const item of results) item.id = citeIdFor(item.url)
-                  mergeAgentSources(agentId, results.map((x) => ({ citeId: x.id, title: x.title, url: x.url })))
-                  const out = formatSearch(data as never, { inlineCites: prefs.citeStyle !== 'off' })
-                  return results.length ? out : `${out}\nNo results matched this query. Rewrite it with different wording or a more specific source, then try once more.`
-                } catch (err) {
-                  // A failed search never spends a subagent's budget.
-                  counters.searches = Math.max(0, counters.searches - 1)
-                  patchAgent(agentId, { searches: counters.searches })
-                  throw Error(`Search failed (${String((err as Error)?.message ?? err).slice(0, 200)}). This attempt did not use the agent's search budget; rewrite the query or try another angle.`)
-                }
-              },
-              fetch_page: async ({ url, info, raw }: { url: string; info?: string; raw?: boolean }) => {
-                if (prefs.reader === false) throw Error('The page reader is off.')
-                if (r.stopped) throw Error('Research stopped.')
-                if (Date.now() > deadline) { enabled.fetch_page = false; return 'Research time limit reached. Wrap up now with the findings you have.' }
-                if (counters.reads >= budget.reads) { enabled.fetch_page = false; return `Read budget reached (${budget.reads}). Wrap up now with the findings you have.` }
-                counters.reads++
-                patchAgent(agentId, { reads: counters.reads })
-                try {
-                  const page = await fetchPage(String(url ?? ''), { cache: true, ...fetchOptsOf(prefs), signal: r.ctl?.signal })
-                  const citeId = citeIdFor(page.url || String(url ?? ''))
-                  mergeAgentSources(agentId, [{ citeId, title: page.title || page.url, url: page.url || String(url ?? '') }])
-                  // `raw` skips the summary subagent and hands the model the
-                  // page's own text; it is asked for rarely (exact wording,
-                  // figures, tables, code), so the read still counts once.
-                  const summary = raw === true ? null : await summarizePage(page, (typeof info === 'string' && info.trim() ? `The answering subagent requests, from this page: ${info.trim().slice(0, 2000)}` : focus.slice(0, 1200)), prefs, log, failedSummaryModels)
-                  return formatPage(summary ? { ...page, text: summary } : page, { citeId, ...(summary ? { summarized: true } : {}) })
-                } catch (err) {
-                  // An unreadable page never spends a subagent's read budget.
-                  counters.reads = Math.max(0, counters.reads - 1)
-                  patchAgent(agentId, { reads: counters.reads })
-                  throw Error(`Could not read that page (${String((err as Error)?.message ?? err).slice(0, 200)}). This read did not use the agent's page budget; try another URL.`)
-                }
-              },
-            })
-            const runAgent = async (agent: ResearchAgent, task: ResearchTask): Promise<void> => {
-              const t0a = Date.now()
-              const counters = { searches: agent.searches, reads: agent.reads }
-              const enabled: Record<string, boolean> = { search: true, fetch_page: prefs.reader !== false }
-              const session = { ask: agentAsk(task), rounds: [] as { text: string; calls: ToolResult[] }[] }
-              agentSessions.set(agent.id, session)
-              try {
-                const x = await runToolLoop(
-                  e, agentSystemNote(query, tier, task), (rounds) => wire(e, [
-                    { id: `${mid}-${agent.id}-ask`, r: 'user' as const, t: session.ask },
-                    { id: `${mid}-${agent.id}-round`, r: 'assistant' as const, t: '', toolRounds: rounds },
-                  ]),
-                  enabled, () => {}, r.ctl ?? new AbortController(), agentOpts, () => {}, (rounds) => { session.rounds = rounds },
-                  Math.max(8, Math.ceil(tier.agentSearches / 3) + tier.agentReads + 4),
-                  agentHandlers(agent.id, counters, { searches: tier.agentSearches, reads: tier.agentReads }, task.brief, enabled),
-                  () => {}, { serialize: ['fetch_page'], maxParallel: 3 },
-                )
-                const report = String(x.finalText || x.text || '').trim()
-                bump(x.tin, x.tout); addCost(e, e.model, x.tin, x.tout, (x as any).cost ?? 0, x)
-                tin += x.tin; tout += x.tout; cacheRead += (x as any).cacheRead ?? 0; cacheWrite += (x as any).cacheWrite ?? 0; usageCost += (x as any).cost ?? 0
-                const agentPrice = e.prices?.[e.model]
-                const agentCost = Number((x as any).cost) > 0
-                  ? Number((x as any).cost)
-                  : agentPrice ? (x.tin * agentPrice.input + ((x as any).cacheRead ?? 0) * (agentPrice.cacheRead ?? agentPrice.input) + ((x as any).cacheWrite ?? 0) * (agentPrice.cacheWrite ?? agentPrice.input) + x.tout * agentPrice.output) / 1e6 : 0
-                log.push({ n: `${agent.label} (subagent)`, m: e.model, detail: `Research agent ${agent.id} on “${task.label}”: ${counters.searches} searches, ${counters.reads} reads`, ms: Date.now() - t0a, tin: x.tin, tout: x.tout, cacheRead: (x as any).cacheRead ?? 0, cacheWrite: (x as any).cacheWrite ?? 0, cost: (x as any).cost ?? 0, at: Date.now() })
-                if (!report) throw Error('The subagent returned no report.')
-                addUsage(x.tin, x.tout, agentCost)
-                patchAgent(agent.id, { status: 'done', answer: report.slice(0, 14000), searches: counters.searches, reads: counters.reads, costUsd: agentCost, error: undefined })
-              } catch (err) {
-                patchAgent(agent.id, { status: r.stopped ? 'stopped' : 'error', error: String((err as Error)?.message ?? err).slice(0, 300), searches: counters.searches, reads: counters.reads })
-              }
             }
             // The search/read budget and time checks live in the handlers; tool
             // errors steer the model instead of failing the whole run.
@@ -2434,129 +2322,6 @@ export const useS = create<S>()(
                 }
               },
             }
-            /* Delegation tools. A delegate_research call is exactly one round,
-             * which keeps the round budget deterministic (no counting assistant
-             * turns). Follow-ups do not spend a round: they reuse an agent and
-             * its evidence, with a small extra search/read allowance. */
-            if (delegation) {
-              toolHandlers.delegate_research = async ({ tasks }: { tasks?: ResearchTask[] }) => {
-                if (r.stopped) throw Error('Research stopped.')
-                const list = (Array.isArray(tasks) ? tasks : []).map((task) => ({
-                  label: String(task?.label ?? '').trim().slice(0, 60),
-                  brief: String(task?.brief ?? '').trim().slice(0, 1600),
-                  avoid: String(task?.avoid ?? '').trim().slice(0, 400) || undefined,
-                  depth: normResearchDepth(task?.depth),
-                })).filter((task) => task.brief).slice(0, tier.agentsPerRound)
-                if (!list.length) throw Error('Provide at least one task with a brief.')
-                if (Date.now() > deadline) {
-                  enabledTools.delegate_research = false
-                  return 'Research time limit reached. No further delegation is available — close the research with your short abstract.'
-                }
-                if (agentRoundsRun >= tier.agentRounds) {
-                  enabledTools.delegate_research = false
-                  return `Delegation budget reached (${tier.agentRounds} subagent rounds). No further rounds are available — ask an existing agent a follow-up, or close the research with your short abstract.`
-                }
-                agentRoundsRun++
-                const round = agentRoundsRun
-                const agents: ResearchAgent[] = list.map((task, i) => ({
-                  id: `a${++agentN}`,
-                  round,
-                  label: task.label || `Agent ${i + 1}`,
-                  brief: task.brief,
-                  depth: task.depth,
-                  status: 'running',
-                  searches: 0,
-                  reads: 0,
-                }))
-                setAgents((all) => [...all, ...agents])
-                await Promise.all(agents.map((agent, i) => runAgent(agent, { ...list[i], label: agent.label })))
-                /* One retry per agent that came back without a report (a
-                 * dropped stream, a 429, an empty reply). A transient failure
-                 * used to leave a delegated angle empty for the whole run even
-                 * though the same call succeeds a moment later. The retry
-                 * reuses the agent's counters, so budget already spent stays
-                 * spent and agents that errored on the first call still get
-                 * their brief covered. */
-                if (!r.stopped) {
-                  const retry = (getResearch()?.agents ?? []).filter((a) => a.round === round && a.status === 'error')
-                  if (retry.length) {
-                    log.push({ n: 'Research team', m: '', detail: `Retrying ${retry.length} subagent${retry.length === 1 ? '' : 's'} that returned no report.`, ms: 0, at: Date.now() })
-                    await Promise.all(retry.map((a) => {
-                      const i = agents.findIndex((x) => x.id === a.id)
-                      patchAgent(a.id, { status: 'running', error: undefined })
-                      return runAgent(a, { ...list[Math.max(0, i)], label: a.label })
-                    }))
-                  }
-                }
-                const done = (getResearch()?.agents ?? []).filter((a) => a.round === round && agents.some((x) => x.id === a.id))
-                const left = tier.agentRounds - round
-                return [
-                  `Research round ${round}${tier.agentRounds > 1 ? ` of ${tier.agentRounds}` : ''} complete: ${done.length} subagent${done.length === 1 ? '' : 's'}.`,
-                  ...done.map(agentResultNote),
-                  `Next: judge these reports before acting. If they settle the question, close now with your short abstract — one round can be the whole run. If a specific gap, contradiction, or verification need remains, ask a follow-up or open one narrower round aimed at it (not a repeat of this scope). ${left > 0 ? `${left} round${left === 1 ? '' : 's'} remain, but do not spend them just because they are available.` : 'The round cap is reached.'} Search yourself only for a gap no agent could settle.`,
-                ].join('\n\n')
-              }
-              toolHandlers.ask_research_agent = async ({ agent: pick, question }: { agent?: string; question?: string }) => {
-                if (r.stopped) throw Error('Research stopped.')
-                const q = String(question ?? '').trim().slice(0, 1500)
-                if (!q) throw Error('Ask a focused follow-up question.')
-                if (Date.now() > deadline) {
-                  enabledTools.ask_research_agent = false
-                  return 'Research time limit reached. No further follow-ups are available — close with your short abstract.'
-                }
-                const all = getResearch()?.agents ?? []
-                const want = String(pick ?? '').trim()
-                const n = Number((want.match(/\d+/) ?? [])[0])
-                const found = all.find((a) => a.id.toLowerCase() === want.toLowerCase())
-                  ?? all.find((a) => a.label.toLowerCase() === want.toLowerCase())
-                  ?? (n ? all.find((a) => a.id === `a${n}`) ?? all.find((a) => a.label.toLowerCase() === `agent ${n}`) ?? all[n - 1] : undefined)
-                  ?? all.find((a) => want.length > 2 && a.label.toLowerCase().includes(want.toLowerCase()))
-                if (!found) throw Error(`Unknown subagent "${pick}". Agents in this run: ${all.map((a) => `${a.label} (${a.id})`).join(', ') || 'none delegated yet'}.`)
-                if ((found.followUps?.length ?? 0) >= AGENT_FOLLOW_UPS_MAX) {
-                  return `Subagent ${found.label} has already answered ${AGENT_FOLLOW_UPS_MAX} follow-ups. Use what it reported, delegate a new round for this gap, or search for it yourself.`
-                }
-                const session = agentSessions.get(found.id)
-                const counters = { searches: 0, reads: 0 }
-                const budget = { searches: AGENT_FOLLOW_UP_SEARCHES, reads: AGENT_FOLLOW_UP_READS }
-                const enabled: Record<string, boolean> = { search: true, fetch_page: prefs.reader !== false }
-                const history: Msg[] = [{ id: `${mid}-${found.id}`, r: 'user', t: session?.ask ?? agentAsk({ label: found.label, brief: found.brief }) }]
-                if (found.answer) history.push({ id: `${mid}-${found.id}-a`, r: 'assistant', t: found.answer })
-                for (const f of found.followUps ?? []) history.push({ id: uid(), r: 'user', t: f.q }, { id: uid(), r: 'assistant', t: f.a })
-                history.push({ id: uid(), r: 'user', t: q })
-                const sys = `${agentSystemNote(query, tier, { label: found.label, brief: found.brief, depth: found.depth })}\n\n${agentFollowUpNote(budget, session ? agentEvidenceDigest(session.rounds) : '')}`
-                try {
-                  const x = await runToolLoop(
-                    e, sys, (rounds) => wire(e, [...history, { id: `${mid}-${found.id}-round`, r: 'assistant' as const, t: '', toolRounds: rounds }]), enabled, () => {}, r.ctl ?? new AbortController(), agentOpts, () => {},
-                    (rounds) => { if (session) session.rounds = [...session.rounds, ...rounds] },
-                    Math.max(6, AGENT_FOLLOW_UP_SEARCHES + AGENT_FOLLOW_UP_READS),
-                    agentHandlers(found.id, counters, budget, found.brief, enabled), () => {}, { serialize: ['fetch_page'], maxParallel: 3 },
-                  )
-                  const text = String(x.finalText || x.text || '').trim()
-                  if (!text) throw Error('The subagent returned no answer.')
-                  bump(x.tin, x.tout); addCost(e, e.model, x.tin, x.tout, (x as any).cost ?? 0, x)
-                  tin += x.tin; tout += x.tout; cacheRead += (x as any).cacheRead ?? 0; cacheWrite += (x as any).cacheWrite ?? 0; usageCost += (x as any).cost ?? 0
-                  const followPrice = e.prices?.[e.model]
-                  const followCost = Number((x as any).cost) > 0
-                    ? Number((x as any).cost)
-                    : followPrice ? (x.tin * followPrice.input + ((x as any).cacheRead ?? 0) * (followPrice.cacheRead ?? followPrice.input) + ((x as any).cacheWrite ?? 0) * (followPrice.cacheWrite ?? followPrice.input) + x.tout * followPrice.output) / 1e6 : 0
-                  // A later successful retry clears the failed-state marker; the
-                  // checkmark should reflect the current answer, not old errors.
-                  addUsage(x.tin, x.tout, followCost)
-                  patchAgent(found.id, { followUps: [...(found.followUps ?? []), { q, a: text.slice(0, 8000) }], followUpErrors: [], costUsd: (found.costUsd ?? 0) + followCost })
-                  log.push({ n: `${found.label} (follow-up)`, m: e.model, detail: `Follow-up answered from the agent's evidence (${counters.searches} new searches, ${counters.reads} reads).`, ms: 0, tin: x.tin, tout: x.tout, cacheRead: (x as any).cacheRead ?? 0, cacheWrite: (x as any).cacheWrite ?? 0, cost: (x as any).cost ?? 0, at: Date.now() })
-                  return `[Follow-up with subagent ${found.label} · ${counters.searches} searches, ${counters.reads} reads]\n${text}`
-                } catch (err) {
-                  if (r.stopped) throw err
-                  const msg = String((err as Error)?.message ?? err).slice(0, 300)
-                  patchAgent(found.id, { followUpErrors: [...(found.followUpErrors ?? []), msg] })
-                  log.push({ n: `${found.label} (follow-up)`, m: e.model, err: msg, at: Date.now() })
-                  // Make the failure a real tool error so the process log shows
-                  // an X and the lead sees that this answer is missing, instead
-                  // of a clean-looking string it might treat as evidence.
-                  throw Error(`The follow-up with ${found.label} failed (${msg}). If the gap matters, delegate a new agent for it or search for it yourself.`)
-                }
-              }
-            }
             if (featOn(get(), 'skills')) {
               if ((p.skills ?? []).length) toolHandlers[SKILL_TOOL_NAME] = skillHandler
               toolHandlers[SKILL_CREATE_TOOL_NAME] = createSkillHandler
@@ -2601,19 +2366,10 @@ export const useS = create<S>()(
               x = await runToolLoop(e, `${system}\n\n${RESEARCH_ABSTRACT_ASK}`, () => wireRounds(e, liveRounds), {}, note, ctl, o, () => {}, () => {}, 1)
               addLoop(x)
             }
-            const agentsNow = () => getResearch()?.agents ?? []
-            // A Thorough run must actually use its team: if the orchestrator
-            // tried to do everything itself, ask it once to open a round.
-            if (!r.stopped && delegation && agentRoundsUsed(agentsNow()) === 0 && Date.now() <= deadline && !looksLikeReport(researchAbstract(x))) {
-              try {
-                x = await runLoop(x.text, [{ id: `${mid}-delegate`, r: 'user' as const, t: researchDelegationAsk(tier) }], Math.min(4, Math.max(1, tier.maxRounds - liveRounds.length)))
-                addLoop(x)
-              } catch { /* best-effort: a run can still finish without agents */ }
-            }
             // Evidence floor: never let a single search become a "deep research"
             // report. Nudge the model once to keep researching, unless the budget
-            // or the run's time is already spent. Subagent searches count too.
-            const evidenceSearches = usedSearches + agentEvidenceSearches(agentsNow())
+            // or the run's time is already spent.
+            const evidenceSearches = usedSearches
             if (!r.stopped && evidenceSearches < RESEARCH_MIN_SEARCHES && usedSearches < tier.maxSearches && Date.now() <= deadline) {
               try {
                 x = await runLoop(x.text, [{ id: `${mid}-min`, r: 'user' as const, t: researchMinAsk(evidenceSearches, RESEARCH_MIN_SEARCHES) }], Math.min(6, Math.max(1, tier.maxRounds - liveRounds.length)))
@@ -2637,7 +2393,7 @@ export const useS = create<S>()(
             // `wire` drops results from settled tool rounds. The report pass
             // therefore gets its own evidence block, built from the same
             // deduped sources used to validate citations.
-            const srcList = mergeSources(collectMessageSources(liveRounds), agentSources(agentsNow()))
+            const srcList = mergeSources(collectMessageSources(liveRounds))
             const validIds = srcList.map((s) => s.citeId)
             // The evidence block scales with the model's window: a Full run
             // gathers more sources than the default cap carries, and dropping
@@ -2730,7 +2486,7 @@ export const useS = create<S>()(
             if (r.stopped) throw Error('Research stopped.')
             txt = txtCandidate.trim()
             if (!txt) throw Error('The model returned no report text.')
-            log.push({ n: e.name, m: e.model, detail: `Deep research (${tier.label}) on “${query.slice(0, 80)}”: ${usedSearches} searches, ${usedReads} reads${delegation ? `, ${agentRoundsUsed(agentsNow())} subagent round(s)` : ''}`, ms: Date.now() - t0, tin, tout, contextTin: contextTin || tin, contextTout: contextTout || tout, cacheRead, cacheWrite, cost: usageCost, at: Date.now() })
+            log.push({ n: e.name, m: e.model, detail: `Deep research (${tier.label}) on “${query.slice(0, 80)}”: ${usedSearches} searches, ${usedReads} reads`, ms: Date.now() - t0, tin, tout, contextTin: contextTin || tin, contextTout: contextTout || tout, cacheRead, cacheWrite, cost: usageCost, at: Date.now() })
             edit(chatId, mid, (m) => ({ ...m, t: txt, tokens: tin + tout + cacheRead + cacheWrite, tokensOut: tout, took: Date.now() - t0, effort: researchEffort, toolRounds: compactResearchRounds(liveRounds.length ? liveRounds : x.rounds, researchKeepFullRounds(tier)), toolFinal: txt, ...frozenTokens(system, liveRounds.length ? liveRounds : x.rounds, contextBudget(get(), [e]).cpt), sys: system, log: [...log, ...(m.log ?? []).filter((e) => !log.includes(e))], research: m.research ? { ...m.research, status: 'done', finishedAt: Date.now() } : m.research }))
             celebrate(get().prefs.cues === true)
             ok = true
@@ -3444,7 +3200,7 @@ export const useS = create<S>()(
           { id: 'k6', name: 'translate', desc: 'Translate text', in: 'text', sys: 'Translate the provided text into the language requested. If no target language is specified, ask which language.', tpl: '{{input}}', pl: '', on: true, args: '<text> to <language>' },
           { id: 'k7', name: 'brainstorm', desc: 'Generate useful ideas', in: 'text', sys: 'Generate varied, practical ideas. Keep each idea distinct and briefly explain why it may work.', tpl: '{{input}}', pl: '', on: true, args: '<topic>' },
         ],
-        chats: [], chat: '', drafts: {}, memories: [], imageGen: { ...BLANK_IMAGE_GEN }, codeRun: { ...BLANK_CODE_RUN }, voicePrefs: { ...BLANK_VOICE }, memoryPrefs: { ...DEFAULT_MEMORY_PREFS }, docPrefs: { ...BLANK_DOCS }, tools: { ...DEFAULT_TOOLS }, toolMode: 'standard', bareBones: false, toolApproval: { ...DEFAULT_TOOL_APPROVAL }, toolConsent: false, search: { ...BLANK_SEARCH, keys: { ...BLANK_SEARCH.keys } }, researchRounds: RESEARCH_AGENT_ROUNDS_DEFAULT, skills: DEFAULT_SKILL_STATE.map((s) => ({ ...s })), widgets: {}, widgetPrefs: { ...DEFAULT_WIDGET_PREFS, widgetOrder: [...DEFAULT_WIDGET_PREFS.widgetOrder], shortcuts: [...DEFAULT_WIDGET_PREFS.shortcuts] }, rail: false, pad: '', snips: [],
+        chats: [], chat: '', drafts: {}, memories: [], imageGen: { ...BLANK_IMAGE_GEN }, codeRun: { ...BLANK_CODE_RUN }, voicePrefs: { ...BLANK_VOICE }, memoryPrefs: { ...DEFAULT_MEMORY_PREFS }, docPrefs: { ...BLANK_DOCS }, tools: { ...DEFAULT_TOOLS }, toolMode: 'standard', bareBones: false, toolApproval: { ...DEFAULT_TOOL_APPROVAL }, toolConsent: false, search: { ...BLANK_SEARCH, keys: { ...BLANK_SEARCH.keys } }, skills: DEFAULT_SKILL_STATE.map((s) => ({ ...s })), widgets: {}, widgetPrefs: { ...DEFAULT_WIDGET_PREFS, widgetOrder: [...DEFAULT_WIDGET_PREFS.widgetOrder], shortcuts: [...DEFAULT_WIDGET_PREFS.shortcuts] }, rail: false, pad: '', snips: [],
         params: { ...DEFAULT_PARAMS }, effort: {},
         workspacePrefs: { defaultView: 'latest', autoOpen: true, autoFollow: true },
         advanced: { ...DEFAULT_ADVANCED },
@@ -4281,7 +4037,7 @@ export const useS = create<S>()(
         p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
         p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
         p.savedThemes = normSavedThemes(p.savedThemes)
-        p.researchRounds = normResearchAgentRounds(p.researchRounds)
+        delete p.researchRounds
         // The word fade-in feature was removed: drop its stale persisted
         // settings and per-message events so they never carry forward.
         if (p.prefs && typeof p.prefs === 'object' && 'fade' in p.prefs) delete p.prefs.fade
