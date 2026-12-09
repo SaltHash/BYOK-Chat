@@ -9,6 +9,15 @@ const req = (body, query = '') => {
 }
 const getReq = (token) => ({ method: 'GET', url: '/api/sync/pull', headers: { authorization: `Bearer ${token}` } })
 
+/* Sealed fixtures (audit F9): the server refuses unsealed pushes, so test
+ * payloads/deltas/messages carry envelopes. `seal` marks a value sealed;
+ * `open` unwraps what a pull returned for content assertions. */
+const seal = (value) => ({ encrypted: Buffer.from(JSON.stringify(value), 'utf8').toString('base64') })
+const open = (value) => (value && typeof value === 'object' && typeof value.encrypted === 'string'
+  ? JSON.parse(Buffer.from(value.encrypted, 'base64').toString('utf8')) : value)
+const openPayload = (result) => ({ ...result, payload: open(result.payload) })
+const openDeltas = (result) => ({ ...result, deltas: result.deltas?.map((d) => ({ ...d, delta: open(d.delta) })) })
+
 test('token parsing accepts generated shape and rejects junk', () => {
   assert.throws(() => parseToken('nope'), /Invalid sync token/)
   assert.throws(() => parseToken('byok1-short-x'), /Invalid sync token/)
@@ -20,12 +29,12 @@ test('push then pull round-trips with auth, wrong secret rejected', async () => 
   const secret = 's'.repeat(43)
   const token = `byok1-${id}-${secret}`
   const payload = { v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [], workspaces: {}, selectedRevision: {} }
-  const pushed = await handleSyncPush(req({ token, payload }), backend)
+  const pushed = await handleSyncPush(req({ token, payload: seal(payload) }), backend)
   assert.equal(pushed.ok, true)
   const stored = await backend.get(id)
   assert.equal(stored.secretHash, sha256Hex(secret))
   assert.notEqual(stored.secretHash, secret)
-  const pulled = await handleSyncPull(getReq(token), backend)
+  const pulled = openPayload(await handleSyncPull(getReq(token), backend))
   assert.deepEqual(pulled.payload.settings, { themeMode: 'dark' })
   await assert.rejects(() => handleSyncPull(getReq(`byok1-${id}-${'x'.repeat(43)}`), backend), /Unknown or incorrect/)
   await assert.rejects(() => handleSyncPull({ method: 'GET', url: `/api/sync/pull?token=${encodeURIComponent(token)}`, headers: {} }, backend), /Missing sync token/)
@@ -34,7 +43,7 @@ test('push then pull round-trips with auth, wrong secret rejected', async () => 
 test('payload size limit enforced', async () => {
   const backend = memStore()
   const big = 'y'.repeat(9_000_000)
-  await assert.rejects(() => handleSyncPush(req({ token: `byok1-${'a'.repeat(16)}-${'b'.repeat(43)}`, payload: { big } }), backend), /too large/)
+  await assert.rejects(() => handleSyncPush(req({ token: `byok1-${'a'.repeat(16)}-${'b'.repeat(43)}`, payload: seal({ big }) }), backend), /too large/)
 })
 
 test('idle sync rows are pruned lazily on pull and can be revived by a push', async () => {
@@ -45,7 +54,7 @@ test('idle sync rows are pruned lazily on pull and can be revived by a push', as
   await backend.put({ id, secretHash: sha256Hex(secret), payload: { v: 4 }, storeVersion: 18, exportVersion: 4, updatedAt: Date.now() - 40 * 24 * 60 * 60 * 1000 })
   await assert.rejects(() => handleSyncPull(getReq(token), backend), /expired/)
   assert.equal(await backend.get(id), null, 'the expired row must be pruned on read')
-  await handleSyncPush(req({ token, payload: { v: 4, storeVersion: 18 } }), backend)
+  await handleSyncPush(req({ token, payload: seal({ v: 4, storeVersion: 18 }) }), backend)
   const pulled = await handleSyncPull(getReq(token), backend)
   assert.equal(pulled.ok, true)
 })
@@ -129,7 +138,7 @@ const tokenFor = (id, secret = 's'.repeat(43)) => `byok1-${id}-${secret}`
 async function seed(backend, token, payload = { v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [], workspaces: {}, selectedRevision: {} }) {
   const { id, secret } = parseToken(token)
   assert.ok(secret)
-  return handleSyncPush(req({ token, payload }), backend)
+  return handleSyncPush(req({ token, payload: seal(payload) }), backend)
 }
 
 test('a delta write appends a change and an up-to-date pull returns no payload', async () => {
@@ -141,7 +150,7 @@ test('a delta write appends a change and an up-to-date pull returns no payload',
   const first = await handleSyncPull(pullReq(token), backend)
   assert.equal(first.full, true)
   assert.equal(first.seq, 1)
-  assert.deepEqual(first.payload.settings, { themeMode: 'dark' })
+  assert.deepEqual(open(first.payload).settings, { themeMode: 'dark' })
 
   // The common idle poll after that pull must carry no save data at all.
   const idle = await handleSyncPull(pullReq(token, 1), backend)
@@ -150,17 +159,17 @@ test('a delta write appends a change and an up-to-date pull returns no payload',
   assert.equal(idle.deltas, undefined)
 
   const delta = { v: 1, at: Date.now(), settings: { set: { themeMode: 'light' } } }
-  const pushed = await handleSyncPush(req({ token, delta, baseSeq: 1 }), backend)
+  const pushed = await handleSyncPush(req({ token, delta: seal(delta), baseSeq: 1 }), backend)
   assert.equal(pushed.seq, 2)
 
-  const since = await handleSyncPull(pullReq(token, 1), backend)
+  const since = openDeltas(await handleSyncPull(pullReq(token, 1), backend))
   assert.equal(since.seq, 2)
   assert.equal(since.full, undefined)
   assert.equal(since.payload, undefined)
   assert.deepEqual(since.deltas, [{ seq: 2, delta }])
 
   const stale = { v: 1, at: Date.now(), settings: { set: { themeMode: 'sepia' } } }
-  await assert.rejects(() => handleSyncPush(req({ token, delta: stale, baseSeq: 1 }), backend), (e) => {
+  await assert.rejects(() => handleSyncPush(req({ token, delta: seal(stale), baseSeq: 1 }), backend), (e) => {
     assert.equal(e.status, 409)
     assert.equal(e.code, 'sync_conflict')
     assert.equal(e.seq, 2)
@@ -169,7 +178,7 @@ test('a delta write appends a change and an up-to-date pull returns no payload',
 
   // A device that is behind the compacted base gets the snapshot plus the
   // deltas layered on it, so every part of the save can be reconstructed.
-  const rebuild = await handleSyncPull(pullReq(token, 0), backend)
+  const rebuild = openDeltas(openPayload(await handleSyncPull(pullReq(token, 0), backend)))
   assert.equal(rebuild.full, true)
   assert.equal(rebuild.seq, 2)
   assert.equal(rebuild.baseSeq, 1)
@@ -186,8 +195,8 @@ test('simultaneous delta pushes are serialized so one cannot overwrite the other
   // the second write silently replace the first one's change.
   const settle = (p) => p.then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }))
   const results = await Promise.all([
-    settle(handleSyncPush(req({ token, delta: { v: 1, at: 1, settings: { set: { a: 1 } } }, baseSeq: 1 }), backend)),
-    settle(handleSyncPush(req({ token, delta: { v: 1, at: 2, settings: { set: { b: 2 } } }, baseSeq: 1 }), backend)),
+    settle(handleSyncPush(req({ token, delta: seal({ v: 1, at: 1, settings: { set: { a: 1 } } }), baseSeq: 1 }), backend)),
+    settle(handleSyncPush(req({ token, delta: seal({ v: 1, at: 2, settings: { set: { b: 2 } } }), baseSeq: 1 }), backend)),
   ])
   assert.equal(results.filter((r) => r.ok).length, 1, 'exactly one push may claim a sequence')
   const loser = results.find((r) => !r.ok)
@@ -206,13 +215,13 @@ async function seedWithChatStore(backend, token) {
   // One full push seeds the settings snapshot and the message rows together.
   return handleSyncPush(req({
     token,
-    payload: { v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} },
+    payload: seal({ v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} }),
     chatStore: true,
     at: 100,
     chats: {
       ops: [{
-        id: 'c1', meta: { id: 'c1', title: 'Chat' }, order: ['m1', 'm2'],
-        add: [{ id: 'm1', r: 'user', t: 'one' }, { id: 'm2', r: 'user', t: 'two' }],
+        id: 'c1', meta: seal({ id: 'c1', title: 'Chat' }), order: ['m1', 'm2'],
+        add: [{ id: 'm1', body: seal({ id: 'm1', r: 'user', t: 'one' }) }, { id: 'm2', body: seal({ id: 'm2', r: 'user', t: 'two' }) }],
       }],
     },
   }), backend)
@@ -222,19 +231,17 @@ test('chats are refused and cleared unless the client opts in', async () => {
   const backend = memStore()
   const token = tokenFor('k'.repeat(16))
   const id = parseToken(token).id
-  // A legacy-shaped plaintext snapshot that still carries conversations.
-  await handleSyncPush(req({
+  // An unsealed snapshot is refused outright (F9) and nothing is stored.
+  await assert.rejects(() => handleSyncPush(req({
     token,
     payload: { v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [{ id: 'c1', title: 'Secret', msgs: [{ id: 'm1', r: 'user', t: 'private' }] }], workspaces: {}, selectedRevision: {} },
-  }), backend)
-  const stored = await backend.get(id)
-  assert.deepEqual(stored.payload.chats, [], 'conversations are not stored by default')
-  assert.equal([...stored.messages.values()].length, 0)
+  }), backend), (e) => e.status === 400 && e.code === 'bad_payload')
+  assert.equal(await backend.get(id), null, 'an unsealed push stores nothing')
 
   // Turning the opt-in on and then off again removes the stored messages.
   const seeded = await seedWithChatStore(backend, token)
   assert.ok((await backend.get(id)).messages.size >= 2)
-  await handleSyncPush(req({ token, delta: { v: 1, at: 200 }, baseSeq: seeded.seq, chatStore: false }), backend)
+  await handleSyncPush(req({ token, delta: seal({ v: 1, at: 200 }), baseSeq: seeded.seq, chatStore: false }), backend)
   assert.equal((await backend.get(id)).messages.size, 0)
   assert.equal((await backend.get(id)).chats.size, 0)
 })
@@ -251,7 +258,7 @@ test('each message is its own row and a pull returns only rows after the sequenc
 
   // One edited message and one new message in the next push.
   await handleSyncPush(chatPush(token, {
-    ops: [{ id: 'c1', order: ['m1', 'm2', 'm3'], update: [{ id: 'm2', r: 'user', t: 'two edited' }], add: [{ id: 'm3', r: 'user', t: 'three' }] }],
+    ops: [{ id: 'c1', order: ['m1', 'm2', 'm3'], update: [{ id: 'm2', body: seal({ id: 'm2', r: 'user', t: 'two edited' }) }], add: [{ id: 'm3', body: seal({ id: 'm3', r: 'user', t: 'three' }) }] }],
   }, { baseSeq: seeded.seq }), backend)
 
   const missed = await handleSyncPull(pullReq(token, seeded.seq), backend)
@@ -265,26 +272,21 @@ test('each message is its own row and a pull returns only rows after the sequenc
   assert.equal(idle.messages, undefined)
 })
 
-test('the stored message body is stripped of files, tool arguments and tool results', async () => {
+test('unsealed message bodies are refused and sealed bodies are stored verbatim (F9)', async () => {
   const backend = memStore()
   const token = tokenFor('m'.repeat(16))
   const id = parseToken(token).id
   const seeded = await seedWithChatStore(backend, token)
+  await assert.rejects(() => handleSyncPush(chatPush(token, {
+    ops: [{ id: 'c1', order: ['x1'], add: [{ id: 'x1', r: 'assistant', t: 'answer' }] }],
+  }, { baseSeq: seeded.seq }), backend), (e) => e.status === 400 && e.code === 'bad_payload')
+  const sealedBody = seal({ id: 'x1', r: 'assistant', t: 'answer', att: [{ name: 'a.png' }] })
   await handleSyncPush(chatPush(token, {
-    ops: [{
-      id: 'c1', order: ['x1'],
-      add: [{
-        id: 'x1', r: 'assistant', t: 'answer', full: 'PROMPT', sys: 'SYS', log: [{ n: 'm' }], fx: 'FILES', ctx: ['f'],
-        att: [{ name: 'a.png', kind: 'img', size: '4 KB', data: 'BASE64', text: 'TEXT' }],
-        toolRounds: [{ text: 'ran', calls: [{ id: 't', name: 'search', arguments: '{"q":"x"}', result: 'RESULTS', error: false, ms: 5 }] }],
-      }],
-    }],
+    ops: [{ id: 'c1', order: ['x1'], add: [{ id: 'x1', body: sealedBody }] }],
   }, { baseSeq: seeded.seq }), backend)
   const row = await backend.get(id)
   const body = [...row.messages.values()].find((m) => m.id === 'x1').body
-  assert.deepEqual(body.att[0], { name: 'a.png', kind: 'img', size: '4 KB' })
-  assert.deepEqual(body.toolRounds[0].calls[0], { id: 't', name: 'search', error: false, ms: 5 })
-  for (const key of ['full', 'sys', 'log', 'fx', 'ctx']) assert.equal(key in body, false)
+  assert.deepEqual(body, sealedBody, 'the server stores the sealed envelope without reading it')
 })
 
 test('an idle poll reads the metadata row only, never the stored save', async () => {
@@ -368,11 +370,11 @@ test('a full push compacts the log and resets the base sequence', async () => {
   const backend = memStore()
   const token = tokenFor('e'.repeat(16))
   await seed(backend, token)
-  await handleSyncPush(req({ token, delta: { v: 1, at: 1, settings: { set: { a: 1 } } }, baseSeq: 1 }), backend)
+  await handleSyncPush(req({ token, delta: seal({ v: 1, at: 1, settings: { set: { a: 1 } } }), baseSeq: 1 }), backend)
 
   const full = await handleSyncPush(req({
     token,
-    payload: { v: 4, storeVersion: 18, settings: { themeMode: 'light' }, chats: [], workspaces: {}, selectedRevision: {} },
+    payload: seal({ v: 4, storeVersion: 18, settings: { themeMode: 'light' }, chats: [], workspaces: {}, selectedRevision: {} }),
     baseSeq: 2,
   }), backend)
   assert.equal(full.seq, 3)
@@ -381,12 +383,12 @@ test('a full push compacts the log and resets the base sequence', async () => {
   assert.equal(pulled.full, true)
   assert.equal(pulled.baseSeq, 3)
   assert.deepEqual(pulled.deltas ?? [], [])
-  assert.deepEqual(pulled.payload.settings, { themeMode: 'light' })
+  assert.deepEqual(open(pulled.payload).settings, { themeMode: 'light' })
 
   // The old sequence is behind the new base: a full snapshot is required.
   const old = await handleSyncPull(pullReq(token, 2), backend)
   assert.equal(old.full, true)
-  assert.equal(old.payload.settings.themeMode, 'light')
+  assert.equal(open(old.payload).settings.themeMode, 'light')
 })
 
 test('a delta push requires a base sequence and a non-empty slot', async () => {
@@ -400,7 +402,7 @@ test('a delta push requires a base sequence and a non-empty slot', async () => {
 
   const token = tokenFor('g'.repeat(16))
   await seed(backend, token)
-  await assert.rejects(() => handleSyncPush(req({ token, delta: { v: 1, at: 1 } }), backend), (e) => {
+  await assert.rejects(() => handleSyncPush(req({ token, delta: seal({ v: 1, at: 1 }) }), backend), (e) => {
     assert.equal(e.status, 400)
     assert.equal(e.code, 'bad_payload')
     return true
@@ -413,11 +415,11 @@ test('a legacy full push without baseSeq still replaces the slot', async () => {
   await seed(backend, token)
   const replaced = await handleSyncPush(req({
     token,
-    payload: { v: 4, storeVersion: 18, settings: { themeMode: 'sepia' }, chats: [], workspaces: {}, selectedRevision: {} },
+    payload: seal({ v: 4, storeVersion: 18, settings: { themeMode: 'sepia' }, chats: [], workspaces: {}, selectedRevision: {} }),
   }), backend)
   assert.equal(replaced.seq, 2)
   const pulled = await handleSyncPull(pullReq(token), backend)
-  assert.equal(pulled.payload.settings.themeMode, 'sepia')
+  assert.equal(open(pulled.payload).settings.themeMode, 'sepia')
 })
 
 test('the server asks the client to compact before the delta log grows unbounded', async () => {
@@ -427,7 +429,7 @@ test('the server asks the client to compact before the delta log grows unbounded
   let seq = 1
   let compact = false
   for (let i = 0; i < 120; i++) {
-    const result = await handleSyncPush(req({ token, delta: { v: 1, at: i, settings: { set: { n: i } } }, baseSeq: seq }), backend)
+    const result = await handleSyncPush(req({ token, delta: seal({ v: 1, at: i, settings: { set: { n: i } } }), baseSeq: seq }), backend)
     seq = result.seq
     compact = result.compact
   }
@@ -443,9 +445,9 @@ test('a capped pull page stops on a sequence boundary and resumes there without 
   const token = tokenFor('q'.repeat(16))
   const seeded = await handleSyncPush(req({
     token,
-    payload: { v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} },
+    payload: seal({ v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} }),
     chatStore: true, at: 100,
-    chats: { ops: [{ id: 'big', meta: { id: 'big', title: 'Big' }, order: [], add: [] }] },
+    chats: { ops: [{ id: 'big', meta: seal({ id: 'big', title: 'Big' }), order: [], add: [] }] },
   }), backend)
   // Every push writes at its own sequence, so 1800 messages per push gives
   // three whole groups; the 5000-row page cap fits two and no more.
@@ -497,7 +499,7 @@ test('a sequence claim that lost the race stores nothing', async () => {
     storeVersion: 18, exportVersion: 4, seq: 3, baseSeq: 3, keepChats: true, chatStore: false, expectSeq: 1,
   })
   assert.equal(lostFull, null, 'a full push built on a stale base must not overwrite the slot')
-  assert.equal((await backend.snapshot(id)).payload.settings.themeMode, 'dark', 'the winning snapshot survives')
+  assert.equal(open((await backend.snapshot(id)).payload).settings.themeMode, 'dark', 'the winning snapshot survives')
   assert.equal((await backend.meta(id)).seq, 2)
 })
 
@@ -507,12 +509,12 @@ test('a push whose sequence claim lost the race fails as a conflict, not a silen
   await seed(backend, token)
   const racer = { ...backend, async putDelta() { return null } }
   await assert.rejects(
-    () => handleSyncPush(req({ token, delta: { v: 1, at: 1, settings: { set: { a: 1 } } }, baseSeq: 1 }), racer),
+    () => handleSyncPush(req({ token, delta: seal({ v: 1, at: 1, settings: { set: { a: 1 } } }), baseSeq: 1 }), racer),
     (e) => e.status === 409 && e.code === 'sync_conflict' && e.seq === 1,
   )
   const fullRacer = { ...backend, async putFull() { return null } }
   await assert.rejects(
-    () => handleSyncPush(req({ token, payload: { v: 4, storeVersion: 18, settings: {} }, baseSeq: 1 }), fullRacer),
+    () => handleSyncPush(req({ token, payload: seal({ v: 4, storeVersion: 18, settings: {} }), baseSeq: 1 }), fullRacer),
     (e) => e.status === 409 && e.code === 'sync_conflict',
   )
 })
@@ -559,9 +561,9 @@ test('a page keeps every row when one push edited an old row out of sequence ord
   }
   const seeded = await handleSyncPush(req({
     token,
-    payload: { v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} },
+    payload: seal({ v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} }),
     chatStore: true, at: 100,
-    chats: { ops: [{ id: 'c1', meta: { id: 'c1', title: 'Big' }, order, add }] },
+    chats: { ops: [{ id: 'c1', meta: seal({ id: 'c1', title: 'Big' }), order, add }] },
   }), backend)
   // Editing the FIRST message keeps the memory store's insertion position but
   // gives the row the newest sequence, so `changes()` no longer returns rows in
@@ -605,11 +607,11 @@ test('one push cannot write more chat rows at one sequence than a pull can read'
   // 5000 tombstones + one op = 5001 chat rows at one seq, one more than a
   // pull read returns: the push must be refused, never silently half-stored.
   await assert.rejects(
-    () => handleSyncPush(req({ token, baseSeq: seeded.seq, chatStore: true, at: 300, chats: { del, ops: [{ id: 'c2', meta: { id: 'c2' } }] } }), backend),
+    () => handleSyncPush(req({ token, baseSeq: seeded.seq, chatStore: true, at: 300, chats: { del, ops: [{ id: 'c2', meta: seal({ id: 'c2' }) }] } }), backend),
     (e) => e.status === 413 && e.code === 'too_large',
   )
   // Exactly the bound is accepted, and nothing was written by the refusal.
-  const ok = await handleSyncPush(req({ token, baseSeq: seeded.seq, chatStore: true, at: 301, chats: { del: del.slice(0, SYNC_MAX_CHAT_OPS - 1), ops: [{ id: 'c2', meta: { id: 'c2' } }] } }), backend)
+  const ok = await handleSyncPush(req({ token, baseSeq: seeded.seq, chatStore: true, at: 301, chats: { del: del.slice(0, SYNC_MAX_CHAT_OPS - 1), ops: [{ id: 'c2', meta: seal({ id: 'c2' }) }] } }), backend)
   assert.equal(ok.ok, true)
   assert.equal((await backend.get(parseToken(token).id)).chats.size, SYNC_MAX_CHAT_OPS + 1)
 })
@@ -622,14 +624,14 @@ test('a full push reseeds a slot that vanished, even with a stale base', async (
   // push seeds sequence 1 instead of dead-ending on a conflict it cannot fix.
   const seeded = await handleSyncPush(req({
     token,
-    payload: { v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [], workspaces: {}, selectedRevision: {} },
+    payload: seal({ v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [], workspaces: {}, selectedRevision: {} }),
     baseSeq: 3,
   }), backend)
   assert.equal(seeded.seq, 1)
-  assert.equal((await handleSyncPull(pullReq(token), backend)).payload.settings.themeMode, 'dark')
+  assert.equal(open((await handleSyncPull(pullReq(token), backend)).payload).settings.themeMode, 'dark')
   // Once the row exists, a stale base is a real conflict again.
   await assert.rejects(
-    () => handleSyncPush(req({ token, payload: { v: 4, storeVersion: 18, settings: {} }, baseSeq: 3 }), backend),
+    () => handleSyncPush(req({ token, payload: seal({ v: 4, storeVersion: 18, settings: {} }), baseSeq: 3 }), backend),
     (e) => e.status === 409 && e.code === 'sync_conflict',
   )
 })
@@ -746,11 +748,11 @@ test('a full push without a stated policy keeps the slot policy', async () => {
   const backend = memStore()
   const token = tokenFor('D'.repeat(16))
   const seeded = await seed(backend, token)
-  const on = await handleSyncPush(req({ token, baseSeq: seeded.seq, chatStore: true, at: 80, chats: { ops: [{ id: 'c1', meta: { id: 'c1' } }] } }), backend)
+  const on = await handleSyncPush(req({ token, baseSeq: seeded.seq, chatStore: true, at: 80, chats: { ops: [{ id: 'c1', meta: seal({ id: 'c1' }) }] } }), backend)
   assert.equal((await handleSyncPull(pullReq(token), backend)).chatStore, true)
   // A no-intent device compacts: the payload carries no chats and the flag is
   // omitted, which must not turn the slot's conversations off.
-  const full = await handleSyncPush(req({ token, baseSeq: on.seq, payload: { v: 4, storeVersion: 18, settings: {} } }), backend)
+  const full = await handleSyncPush(req({ token, baseSeq: on.seq, payload: seal({ v: 4, storeVersion: 18, settings: {} }) }), backend)
   assert.equal(full.ok, true)
   assert.equal(full.chatStore, true, 'the response reports the slot policy, not the omitted flag')
   const after = await handleSyncPull(pullReq(token), backend)
@@ -773,14 +775,14 @@ test('conversation changes without the opt-in are refused, and turning it off st
   const backend = memStore()
   const token = tokenFor('B'.repeat(16))
   const seeded = await seed(backend, token)
-  const on = await handleSyncPush(req({ token, baseSeq: seeded.seq, chatStore: true, at: 90, chats: { ops: [{ id: 'c1', meta: { id: 'c1', title: 'kept' } }] } }), backend)
+  const on = await handleSyncPush(req({ token, baseSeq: seeded.seq, chatStore: true, at: 90, chats: { ops: [{ id: 'c1', meta: seal({ id: 'c1', title: 'kept' }) }] } }), backend)
   assert.equal(on.ok, true)
   const before = await handleSyncPull(pullReq(token), backend)
   assert.equal(before.chatStore, true)
   assert.equal(JSON.stringify(before.chats).includes('"c1"'), true)
 
   await assert.rejects(
-    () => handleSyncPush(req({ token, baseSeq: on.seq, chats: { ops: [{ id: 'c1', meta: { id: 'c1' } }] } }), backend),
+    () => handleSyncPush(req({ token, baseSeq: on.seq, chats: { ops: [{ id: 'c1', meta: seal({ id: 'c1' }) }] } }), backend),
     (e) => e.status === 400 && e.code === 'chat_store_off',
   )
   // Refused before the claim: nothing was written and the policy is untouched.
@@ -802,8 +804,11 @@ test('a conversation packed inside a legacy delta is held to the same policy', a
   const backend = memStore()
   const token = tokenFor('C'.repeat(16))
   const seeded = await seed(backend, token)
+  // Since F9, an unsealed delta is refused as bad_payload before any chat
+  // policy check: a legacy client that packs readable chats into its delta
+  // can no longer store them at all.
   await assert.rejects(
     () => handleSyncPush(req({ token, baseSeq: seeded.seq, delta: { v: 1, chats: { ops: [{ id: 'legacy', meta: { id: 'legacy' } }] } } }), backend),
-    (e) => e.status === 400 && e.code === 'chat_store_off',
+    (e) => e.status === 400 && e.code === 'bad_payload',
   )
 })

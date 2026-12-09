@@ -85,6 +85,23 @@ export function cleanChatMeta(value) {
   return out
 }
 
+/* The server must never store readable sync data (audit F9): current clients
+ * always seal, so a push that arrives unsealed is a legacy or buggy client and
+ * is refused with a clear message. Stored legacy rows stay readable on pull
+ * (sanitizePayload below), so old slots migrate by being re-pushed sealed. */
+export const badPayload = (message) => {
+  const e = Error(message)
+  e.code = 'bad_payload'
+  e.status = 400
+  return e
+}
+
+export const isSealed = (value) => isObj(value) && typeof value.encrypted === 'string'
+
+export function requireSealed(value, what) {
+  if (!isSealed(value)) throw badPayload(`This sync ${what} is not sealed. Update the app, then try again.`)
+}
+
 /** Strip chat data from a plaintext snapshot unless the slot opted in. */
 export function sanitizePayload(payload, chatStore) {
   if (!isObj(payload) || typeof payload.encrypted === 'string') return payload
@@ -138,7 +155,8 @@ export const cleanChatOps = (chats, chatStore) => {
       // server must store verbatim. Older clients send the message object
       // itself, which is cleaned before storage.
       const sealed = isObj(entry.body) && typeof entry.body.encrypted === 'string'
-      const body = sealed ? entry.body : cleanMessage(isObj(entry.body) ? entry.body : entry)
+      if (!sealed) throw badPayload('This sync change carries an unsealed message. Update the app, then try again.')
+      const body = entry.body
       const id = typeof entry.id === 'string' ? entry.id : (isObj(body) && typeof body.id === 'string' ? body.id : '')
       if (!body || !id) continue
       messageCount++
@@ -152,7 +170,8 @@ export const cleanChatOps = (chats, chatStore) => {
     // would look complete. Exceeding it is an error, never a silent cut.
     messageCount += removed.length
     if (messageCount > SYNC_MAX_MESSAGES_PER_PUSH) throw tooLarge('This sync change carries too many messages for one request.')
-    ops.push({ id: raw.id, meta: raw.meta !== undefined ? cleanChatMeta(raw.meta) : null, order, messages, removed })
+    if (raw.meta !== undefined && !isSealed(raw.meta)) throw badPayload('This sync change carries unsealed chat data. Update the app, then try again.')
+    ops.push({ id: raw.id, meta: raw.meta !== undefined ? raw.meta : null, order, messages, removed })
   }
   return { ops, del }
 }

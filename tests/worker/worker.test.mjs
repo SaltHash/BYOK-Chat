@@ -243,12 +243,14 @@ test('sync push then pull round-trips through the worker', async () => {
   const secret = randomBytes(33).toString('base64url').slice(0, 43).padEnd(43, 'a')
   const token = `byok1-${id}-${secret}`
   const payload = { v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [], workspaces: {}, selectedRevision: {} }
-  const pushed = await post('/api/sync/push', { token, payload })
+  const sealed = { encrypted: Buffer.from(JSON.stringify(payload), 'utf8').toString('base64') }
+  const pushed = await post('/api/sync/push', { token, payload: sealed })
   assert.equal(pushed.status, 200)
   assert.equal((await pushed.json()).ok, true)
   const pulled = await call('/api/sync/pull', { headers: { authorization: `Bearer ${token}` } })
   assert.equal(pulled.status, 200)
-  assert.deepEqual((await pulled.json()).payload.settings, { themeMode: 'dark' })
+  const pulledBody = await pulled.json()
+  assert.deepEqual(JSON.parse(Buffer.from(pulledBody.payload.encrypted, 'base64').toString('utf8')).settings, { themeMode: 'dark' })
   const wrong = await call('/api/sync/pull', { headers: { authorization: `Bearer byok1-${id}-${'x'.repeat(43)}` } })
   assert.equal(wrong.status, 401)
   // Tokens in the URL are refused so they never reach access logs.
@@ -312,7 +314,7 @@ test('cross-origin sync writes are refused, token or not', async () => {
 
 test('sync routes are rate limited per IP', async () => {
   const headers = { 'content-type': 'application/json', 'cf-connecting-ip': 'sync-limit-squad' }
-  const body = JSON.stringify({ token: `byok1-${'c'.repeat(16)}-${'d'.repeat(43)}`, payload: { v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} } })
+  const body = JSON.stringify({ token: `byok1-${'c'.repeat(16)}-${'d'.repeat(43)}`, payload: { encrypted: Buffer.from(JSON.stringify({ v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} }), 'utf8').toString('base64') } })
   for (let i = 0; i < 30; i++) {
     const res = await worker.fetch(new Request('https://app.example.com/api/sync/push', { method: 'POST', headers, body }), {})
     assert.equal(res.status, 200, `push ${i} status`)
