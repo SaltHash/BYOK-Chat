@@ -105,17 +105,23 @@ test('sync push then pull round-trips over HTTP; wrong secret rejected', async (
   const secret = randomBytes(33).toString('base64url').slice(0, 43).padEnd(43, 'a')
   const token = `byok1-${id}-${secret}`
   const payload = { v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [], workspaces: {}, selectedRevision: {} }
-  const pushed = await post('/api/sync/push', { token, payload })
+  const sealed = { encrypted: Buffer.from(JSON.stringify(payload), 'utf8').toString('base64') }
+  const pushed = await post('/api/sync/push', { token, payload: sealed })
   assert.equal(pushed.status, 200)
   assert.equal((await pushed.json()).ok, true)
   const pulled = await fetch(`${base}/api/sync/pull`, { headers: { authorization: `Bearer ${token}` } })
   assert.equal(pulled.status, 200)
-  assert.deepEqual((await pulled.json()).payload.settings, { themeMode: 'dark' })
+  const pulledBody = await pulled.json()
+  assert.deepEqual(JSON.parse(Buffer.from(pulledBody.payload.encrypted, 'base64').toString('utf8')).settings, { themeMode: 'dark' })
   const wrong = await fetch(`${base}/api/sync/pull`, { headers: { authorization: `Bearer byok1-${id}-${'x'.repeat(43)}` } })
   assert.equal(wrong.status, 401)
   // Tokens in the URL are refused so they never reach access logs.
   const inUrl = await fetch(`${base}/api/sync/pull?token=${encodeURIComponent(token)}`)
   assert.equal(inUrl.status, 401)
+  // An unsealed push is refused (F9): readable sync data is never stored.
+  const plain = await post('/api/sync/push', { token, payload })
+  assert.equal(plain.status, 400)
+  assert.equal((await plain.json()).code, 'bad_payload')
 })
 
 test('sync pull without token is 401, not 500', async () => {

@@ -21,7 +21,7 @@
  * arguments or tool results. */
 import { sha256Hex, safeEqual, SYNC_MAX_CHAT_OPS, SYNC_MAX_MESSAGES_PER_PUSH } from './syncStore.mjs'
 import { bearerToken, readBodyText } from './http.mjs'
-import { isObj, sanitizePayload, cleanChatOps, pullPage, pageSeq, pageRows } from './syncShape.mjs'
+import { isObj, sanitizePayload, cleanChatOps, requireSealed, pullPage, pageSeq, pageRows } from './syncShape.mjs'
 
 const TOKEN_RE = /^byok1-([A-Za-z0-9_-]{16})-([A-Za-z0-9_-]{40,50})$/
 export const SYNC_MAX_BYTES = 8_000_000
@@ -173,6 +173,7 @@ async function pushLocked(body, id, secret, backend) {
       e.status = 400
       throw e
     }
+    requireSealed(payload, 'save')
     // A full push is how a new device seeds a slot and how a client compacts a
     // long delta log. When it carries `baseSeq` it must be current, so a stale
     // full snapshot cannot overwrite newer work. Legacy clients that omit it
@@ -232,6 +233,11 @@ async function pushLocked(body, id, secret, backend) {
     e.status = 400
     throw e
   }
+  // A settings delta is sealed by current clients. The one unsealed shape that
+  // must still land is a chats-only erase/tombstone push (chatStore false with
+  // no settings change), which carries no readable settings data.
+  const chatsOnlyErase = delta == null && body.chats != null
+  if (!chatsOnlyErase) requireSealed(delta, 'change')
   if (requestedBase !== currentSeq) throw conflict(currentSeq)
 
   const nextSeq = currentSeq + 1
