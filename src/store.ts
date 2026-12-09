@@ -834,6 +834,22 @@ export const fetchOptsOf = (prefs: SearchPrefs) => ({
   maxRetries: prefs.fetchMaxRetries,
   retryBaseMs: prefs.fetchRetryBaseMs,
 })
+/* Generation options every run assembles the same way: the reader's global
+ * params (or none when defaults are pinned), the per-model effort with a
+ * saved 'auto' normalised to no level, and — for runs that surface a
+ * reasoning trace — which trace to keep. */
+export const streamOptsFor = (params: { def: boolean; max: number; temp: number; topp: number }, effort: string, trace?: ReasoningTraceLevel) => ({
+  ...(params.def ? {} : { max: params.max, temp: params.temp, topp: params.topp }),
+  effort: effort === 'auto' ? '' : effort,
+  ...(trace === undefined ? {} : { trace }),
+})
+/* The one search call shape (F30): a local mock endpoint answers from the
+ * demo corpus, every other endpoint goes through searchWeb with the run's
+ * session cache and cancellation signal. The main-chat handler used to skip
+ * the mock branch the research handlers had; routing all four through here
+ * keeps them from drifting apart again. */
+export const searchDataFor = async (e: Ep, query: string, opts: ReturnType<typeof searchOptsOf>, signal?: AbortSignal) =>
+  isLocalMockEndpoint(e) ? mockSearchData(query) : searchWeb(query, { ...opts, cache: true, signal })
 /* A helper flow is one model or a whole playlist. A playlist is stored in the
  * same two slots every helper already uses — endpoint id and model id — as
  * `pl::<playlist id>`, so saved settings keep their shape and every reader
@@ -2032,7 +2048,7 @@ export const useS = create<S>()(
           try {
             r.ctl = new AbortController()
             const effRaw = get().effort[e.model] ?? ''
-            const o = { ...(get().params.def ? {} : { max: get().params.max, temp: get().params.temp, topp: get().params.topp }), effort: effRaw === 'auto' ? '' : effRaw }
+            const o = streamOptsFor(get().params, effRaw)
             const configuredLimit = Math.max(1000, Math.floor(Number(get().widgetPrefs?.contextLimit) || 128000))
             const knownLimits = p.cand.map((e) => Number(e.modelContext?.[e.model]) || 0).filter((n) => n > 0)
             const pinLimit = knownLimits.length ? Math.min(configuredLimit, Math.min(...knownLimits)) : configuredLimit
@@ -2065,7 +2081,7 @@ export const useS = create<S>()(
                   scopeUsed++
                   patchRs(chatId, mid, (rs) => ({ ...rs, scope: scopeUsed }))
                   try {
-                    const data = isLocalMockEndpoint(e) ? mockSearchData(String(q ?? '')) : await searchWeb(String(q ?? ''), { ...searchOpts, cache: true, signal: r.ctl?.signal })
+                    const data = await searchDataFor(e, String(q ?? ''), searchOpts, r.ctl?.signal)
                     return formatSearch(data as never, { inlineCites: false })
                   } catch (err: any) {
                     // A failed context search must never dead-end planning: tell
@@ -2272,7 +2288,7 @@ export const useS = create<S>()(
             // from before auto-effort was removed may still store 'auto';
             // it now means "send no level" like an empty choice.
             const researchEffort = get().effort[e.model] === 'auto' ? '' : get().effort[e.model] ?? ''
-            const o = { ...(get().params.def ? {} : { max: get().params.max, temp: get().params.temp, topp: get().params.topp }), effort: researchEffort, trace: get().prefs.reasoningTrace ?? 'raw' }
+            const o = streamOptsFor(get().params, researchEffort, get().prefs.reasoningTrace ?? 'raw')
             // The round's narration streams above the searches it is about to
             // make — exactly where its first step will land.
             const note = (t: string) => patchRs(chatId, mid, (rs) => ({ ...rs, note: (rs.note ?? '') + t }))
@@ -2306,7 +2322,7 @@ export const useS = create<S>()(
                 return { ...a, sources: [...byId.values()].slice(0, 40) }
               }))
             const agentEffort = get().effort[e.model] ?? ''
-            const agentOpts = { ...(get().params.def ? {} : { max: get().params.max, temp: get().params.temp, topp: get().params.topp }), effort: agentEffort === 'auto' ? '' : agentEffort }
+            const agentOpts = streamOptsFor(get().params, agentEffort)
             /* Shared tool handlers for a subagent (initial round and follow-up):
              * its own counters, its own budget, and its own disabled-tool flags
              * so a spent agent can only wrap up. */
@@ -2318,7 +2334,7 @@ export const useS = create<S>()(
                 counters.searches++
                 patchAgent(agentId, { searches: counters.searches })
                 try {
-                  const data = isLocalMockEndpoint(e) ? mockSearchData(String(q ?? '')) : await searchWeb(String(q ?? ''), { ...searchOpts, count: searchCountOf(prefs, count), cache: true, signal: r.ctl?.signal })
+                  const data = await searchDataFor(e, String(q ?? ''), { ...searchOpts, count: searchCountOf(prefs, count) }, r.ctl?.signal)
                   const results = (data as { results?: { id: string; title: string; url: string }[] }).results ?? []
                   for (const item of results) item.id = citeIdFor(item.url)
                   mergeAgentSources(agentId, results.map((x) => ({ citeId: x.id, title: x.title, url: x.url })))
@@ -2411,7 +2427,7 @@ export const useS = create<S>()(
                 const id = `s${stepN}`
                 patchRs(chatId, mid, (rs) => withStepLead(rs, { id, kind: 'search', label: `Search ${attempt}`, query: String(q ?? '').slice(0, 120), state: 'running' }))
                 try {
-                  const data = isLocalMockEndpoint(e) ? mockSearchData(String(q ?? '')) : await searchWeb(String(q ?? ''), { ...searchOpts, count: searchCountOf(prefs, count), cache: true, signal: r.ctl?.signal })
+                  const data = await searchDataFor(e, String(q ?? ''), { ...searchOpts, count: searchCountOf(prefs, count) }, r.ctl?.signal)
                   const results = (data as { results?: { id: string; url: string }[] }).results ?? []
                   for (const item of results) item.id = citeIdFor(item.url)
                   const out = formatSearch(data as never, { inlineCites: prefs.citeStyle !== 'off' })
@@ -2680,7 +2696,7 @@ export const useS = create<S>()(
             const cands = [e, ...order.filter((o2) => o2.id !== e.id || o2.model !== e.model)]
             const streamReport = async (cand: Ep, assistantText: string, ask: string) => {
               const effRaw = get().effort[cand.model] ?? ''
-              const oo = { ...(get().params.def ? {} : { max: get().params.max, temp: get().params.temp, topp: get().params.topp }), effort: effRaw === 'auto' ? '' : effRaw }
+              const oo = streamOptsFor(get().params, effRaw)
               // The report is plain text. Call stream() directly with no tools:
               // runToolLoop would send the tool schemas and could file the
               // report under a tool call, where it cannot stream into the panel.
@@ -3099,7 +3115,7 @@ export const useS = create<S>()(
                 txt += t
                 edit(id, mid, (m) => ({ ...m, t: txt }))
                 useLive.getState().pushChunk(mid, t)
-              }, r.ctl, { ...(q.def ? {} : { max: q.max, temp: q.temp, topp: q.topp }), effort, trace: get().prefs.reasoningTrace ?? 'raw' }, (summary, kind) => {
+              }, r.ctl, streamOptsFor(q, effort, get().prefs.reasoningTrace ?? 'raw'), (summary, kind) => {
                 edit(id, mid, (m) => ({ ...m, reasoning: ((m.reasoning ?? '') + summary).slice(-16000), reasoningKind: m.reasoningKind === 'raw' || kind === 'raw' ? 'raw' : kind }))
               }, (rounds) => {
                 toolRounds.splice(0, toolRounds.length, ...rounds)
@@ -3117,7 +3133,7 @@ export const useS = create<S>()(
                   if (typeof query !== 'string') throw Error('query must be a string')
                   // The session cache keeps a repeated query (or a page the
                   // model reads twice) from being fetched and billed again.
-                  const data = await searchWeb(query, { ...searchOptsOf(prefs), count: searchCountOf(prefs, count), cache: true, signal: r.ctl?.signal })
+                  const data = await searchDataFor(e, query, { ...searchOptsOf(prefs), count: searchCountOf(prefs, count) }, r.ctl?.signal)
                   // Number the results for the whole reply, so a second search
                   // never repeats the ids of the first and every [S<n>] the
                   // model writes resolves to exactly one page.
