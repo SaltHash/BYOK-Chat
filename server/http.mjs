@@ -131,11 +131,34 @@ export function requestHeaders(req) {
  * deployment must opt in with TRUST_PROXY=1 when it sits behind a trusted
  * reverse proxy. Otherwise the socket address wins, so a client cannot forge
  * a fresh identity per request to bypass the rate limits. */
+/* One identity per client, however the address is spelled (audit F3):
+ * strip the IPv4-mapped prefix, lowercase, and mask IPv6 to its /64 network
+ * so a routed /64 cannot mint a fresh bucket per address. Handles `::`
+ * compression by masking only expanded hextets. */
+export function normalizeIp(raw) {
+  let value = String(raw || '').trim().toLowerCase()
+  if (value.startsWith('::ffff:') && /^\d+\.\d+\.\d+\.\d+$/.test(value.slice(7))) value = value.slice(7)
+  if (!value.includes(':')) return value
+  const expanded = expandIpv6(value)
+  if (!expanded) return value
+  return expanded.slice(0, 4).join(':') + '::/64'
+}
+
+function expandIpv6(value) {
+  const halves = value.split('::')
+  if (halves.length > 2) return null
+  const head = halves[0] ? halves[0].split(':').filter(Boolean) : []
+  const tail = halves.length === 2 ? (halves[1] ? halves[1].split(':').filter(Boolean) : []) : []
+  if (halves.length === 1 && head.length !== 8) return null
+  if (head.length + tail.length > 8) return null
+  return [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail]
+}
+
 export function clientIp(req, env = {}) {
   const socket = req?.socket?.remoteAddress
   const forwarded = headerValue(req, 'cf-connecting-ip') || headerValue(req, 'x-forwarded-for').split(',')[0].trim()
-  if (!socket) return forwarded || 'unknown'
-  return env.TRUST_PROXY ? forwarded || socket : socket
+  if (!socket) return normalizeIp(forwarded) || 'unknown'
+  return normalizeIp(env.TRUST_PROXY ? forwarded || socket : socket)
 }
 
 /* Same-origin guard for state-changing endpoints. Browsers send Origin on
