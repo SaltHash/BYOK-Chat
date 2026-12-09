@@ -53,6 +53,9 @@ test('model decides: catalog lists skills, instructions load by id', () => {
   // mention the saving tool; with it, the model is told how.
   assert.doesNotMatch(composeSystemPrompt('Base prompt.', enabled), new RegExp(SKILL_CREATE_TOOL_NAME))
   assert.match(composeSystemPrompt('Base prompt.', enabled, { createSkill: true }), new RegExp(SKILL_CREATE_TOOL_NAME))
+  // The header rides on every turn: it stays a short pointer, not a manual.
+  const header = composeSystemPrompt('Base prompt.', enabled).split('\n').find((l) => l.startsWith('You decide'))
+  assert.ok(header && header.length <= 168, `catalog header stays within 168 chars (got ${header?.length})`)
   const writing = getSkillInstructions('writing', states)
   assert.ok(writing?.instructions.includes('## Choose images over abstractions'))
   assert.equal(getSkillInstructions('nope', states), null)

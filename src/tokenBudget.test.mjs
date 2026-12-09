@@ -35,6 +35,8 @@ import { citationRule } from './citations.ts'
  *   after trimming the inline_poll schema to a typed skeleton (the polls
  *     skill carries the field prose): parameters 1,722 → 557 chars, and
  *     the measured default turn 3,880.
+ *   after trimming the skills catalog header and the four tool-manual
+ *     skill descriptions to one clause each: measured default turn 3,778.
  */
 const BUDGET = 4_700
 const CPT = 4
