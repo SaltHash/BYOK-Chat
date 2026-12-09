@@ -174,7 +174,7 @@ tool payloads.
 The Node host and the Worker run the same modules from `server/`, so behaviour
 cannot drift between deployments. Routes: `/api/health`, `/api/search`,
 `/api/extract`, `/api/reader`, `/api/share` (+ `/:id`), `/api/sync/status`,
-`/api/sync/push`, `/api/sync/pull`, and `/api/proxy` (host allowlist required).
+`/api/sync/push`, `/api/sync/pull`, and `/api/proxy` (optional host allowlist via `PROXY_ALLOWED_HOSTS`; private targets are refused unless the app is served from localhost or `PROXY_ALLOW_PRIVATE=1`). The Node host binds loopback by default (`HOST` overrides); on a public bind without an allowlist the server prints a warning at startup, because the proxy can then relay to any public host.
 Per-route sliding-window rate limits, bounded bodies, private-target blocking
 and same-origin checks for writes are shared too; the Worker's limits are per
 isolate and therefore approximate.

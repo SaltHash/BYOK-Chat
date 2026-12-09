@@ -28,7 +28,7 @@
  *  - hop-by-hop, cookie and CORS headers are stripped in both directions.
  */
 
-import { clientIp, headerValue, readBodyBytes, requestHeaders, requestHost, requestIsLocal, sameOrigin } from './http.mjs'
+import { clientIp, headerValue, isLoopbackAddress, readBodyBytes, requestHeaders, requestHost, requestIsLocal, sameOrigin } from './http.mjs'
 import { isPublicIpAddress } from './extract.mjs'
 import { overRateLimit, bumpRateLimit } from './ratelimit.mjs'
 
@@ -68,6 +68,18 @@ export function proxyAllowlist(env = {}) {
     .split(',')
     .map((entry) => entry.trim().toLowerCase().replace(/^\./, '*.'))
     .filter(Boolean)
+}
+
+/* Startup warning (audit F11): with no allowlist the proxy still relays any
+ * public host (deliberate for multi-provider BYOK use), which is an open
+ * relay on a public bind. Returns a warning string when the bind is not
+ * loopback-only and no allowlist is set, else null. Worker deployments
+ * cannot bind to loopback, so their callers pass a non-loopback host. */
+export function proxyOpenRelayWarning(env = {}, bindHost = '') {
+  if (proxyAllowlist(env).length) return null
+  const host = String(bindHost ?? '').trim()
+  if (host && (isLoopbackAddress(host) || host.toLowerCase() === 'localhost')) return null
+  return 'WARNING: PROXY_ALLOWED_HOSTS is not set, so /api/proxy can relay requests to any public host through this server. Set PROXY_ALLOWED_HOSTS to restrict it, or bind the server to loopback.'
 }
 
 function allowlistMatches(host, entry) {

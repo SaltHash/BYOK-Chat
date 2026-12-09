@@ -4,7 +4,7 @@ import { extname, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { apiRoute } from './server/api.mjs'
-import { proxyRoute } from './server/proxy.mjs'
+import { proxyRoute, proxyOpenRelayWarning } from './server/proxy.mjs'
 import { mcpStdioRoute } from './server/mcpStdio.mjs'
 import { jsonResult } from './server/http.mjs'
 import { pinnedFetch } from './server/pinnedFetch.mjs'
@@ -179,4 +179,6 @@ const server = createServer(async (req, res) => {
 // Loopback by default: a public bind turns the proxy into a relay for the
 // whole network. Set HOST=0.0.0.0 (or a specific interface) to expose it.
 const host = process.env.HOST?.trim() || '127.0.0.1'
+const relayWarning = proxyOpenRelayWarning(process.env, host)
+if (relayWarning) console.warn(relayWarning)
 server.listen(port, host, () => console.log(`BYOK Chat listening on ${host}:${port}`))
