@@ -57,14 +57,18 @@ export function requestOverhead(
 ): { skillTokens: number; toolDefTokens: number; toolCount: number } {
   const cpt = Math.min(10, Math.max(1, Math.floor(Number(opts.charsPerToken) || 4)))
   const skills = opts.skillsOn === false ? [] : enabledSkills(normSkills(s.skills).skills)
-  const catalog = composeSystemPrompt('', skills)
+  const createSkill = opts.skillsOn !== false && s.tools?.[SKILL_CREATE_TOOL_NAME] === true
+  const catalog = composeSystemPrompt('', skills, { createSkill })
   const enabled: Record<string, boolean> = opts.toolsOn === false ? {} : { ...(s.tools ?? {}) }
-  // Skill tools are a model capability, not a user-facing tool, so they are
+  // Loading skills is a model capability, not a user-facing tool, so it is
   // offered whenever skills are on — including with the Tools feature off.
+  // Saving skills is opt-in (Settings → Tools, off by default): its schema
+  // costs about 307 tokens on every turn, so it only rides when switched on.
   if (opts.skillsOn !== false) {
-    enabled[SKILL_CREATE_TOOL_NAME] = true
+    if (createSkill) enabled[SKILL_CREATE_TOOL_NAME] = true
+    else delete enabled[SKILL_CREATE_TOOL_NAME]
     if (skills.length) enabled[SKILL_TOOL_NAME] = true
-  }
+  } else delete enabled[SKILL_CREATE_TOOL_NAME]
   const defs = toolsFor(enabled, opts.provider ?? 'openai')
   return {
     skillTokens: catalog ? Math.ceil(catalog.length / cpt) : 0,
@@ -133,7 +137,7 @@ export function planRequest(s: PlanState, um: Msg, defaultFeatures: Record<Featu
   const sandboxNote = F.tools && s.toolMode !== 'off' ? codeRunNote(normCodeRun(s.codeRun)) : ''
   const toolSys = sandboxNote ? `${toolLine}${toolLine ? '\n\n' : ''}${sandboxNote}` : toolLine
   const skills = !bare && F.skills && !effects.skillsOff ? enabledSkills(normSkills(s.skills).skills) : []
-  const sys = bare ? '' : composeSystemPrompt(toolSys, skills)
+  const sys = bare ? '' : composeSystemPrompt(toolSys, skills, { createSkill: s.tools?.[SKILL_CREATE_TOOL_NAME] === true })
   let err: Notice = null
   if (!s.eps.length) err = { t: 'You have not added a model endpoint yet. Open Settings → Endpoints, choose a provider preset, paste your API key and the model id, then press Test connection. After that, send your message again.', tab: 'eps', label: 'Add an endpoint' }
   else if (!ready.length) err = { t: ex ? `${tgt} is disabled or incomplete. An endpoint must be enabled and have a base URL and a model id.` : `No endpoint in ${tgt} is ready. Enable one and make sure it has a base URL and a model id.`, tab: pl ? 'pls' : 'eps', label: 'Fix endpoints' }
