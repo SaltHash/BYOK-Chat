@@ -50,6 +50,19 @@ test('message rows get bookmark state from one parent computation', () => {
   assert.equal((chat.match(/bookmarked=\{bookmarkedIds\.has\(m\.id\)\}/g) ?? []).length, 2, 'both row render paths pass the boolean')
 })
 
+test('the heaviest Settings tabs load lazily and warm on intent', () => {
+  // F26: Endpoints and Tools used to sit whole inside the Settings chunk.
+  // They now load like the stats/arena tabs, and hovering or focusing their
+  // nav button starts the fetch before the click lands.
+  const settings = readFileSync(new URL('./components/Settings.tsx', import.meta.url), 'utf8')
+  assert.match(settings, /lazy\(\(\) => import\('\.\/settingsEndpoints'\)/)
+  assert.match(settings, /lazy\(\(\) => import\('\.\/settingsTools'\)/)
+  assert.match(settings, /eps: EpsView/)
+  assert.match(settings, /tools: ToolsView/)
+  assert.match(settings, /onPointerEnter=\{\(\) => warmTab\(k\)\}/)
+  assert.match(settings, /onFocus=\{\(\) => warmTab\(k\)\}/)
+})
+
 test('sidebar chat rows skip off-screen rendering', () => {
   // F25: the sidebar mounted a DOM row for every chat with no cap. Rows now
   // carry content-visibility:auto (the .msg-row precedent), keeping them in
