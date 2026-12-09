@@ -636,7 +636,7 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
     if (!match) throw Error(`Unknown app destination: ${destination}. Ask for a page such as Appearance, Endpoints, Tools, Memory, or Chat.`)
     return `[${match[0]}](${match[1]})`
   } },
-  prompt_chip: { description: 'Offer one or more small follow-up buttons below your reply when they would help the user continue or dig deeper. Use them generously — include at least one whenever the answer opens a next step, invites exploration, or would benefit from a quick follow-up. Each chip is its own button with a short label and a clear follow-up request; show several side by side when they offer genuinely different directions, and keep labels concrete and action-shaped (e.g. "Explain the tradeoffs", "Show an example", "Try the next step"). Omit chips for simple acknowledgements, closed questions, or urgent requests. Do not combine chips with an inline_poll in the same reply — use one or the other.', parameters: { type: 'object', properties: { label: textArg('Button label.'), prompt: textArg('Follow-up request to send when selected.') }, required: ['label', 'prompt'], additionalProperties: false }, run: ({ label }) => `Follow-up ready: ${label}` },
+  prompt_chip: { description: 'Offer follow-up buttons below your reply when a clear next step would help. Each chip is a short, action-shaped label (e.g. "Show an example") with the request to send when picked. Use chips instead of an inline_poll in the same reply, and omit them for simple acknowledgements or closed questions.', parameters: { type: 'object', properties: { label: textArg('Button label.'), prompt: textArg('Follow-up request to send when selected.') }, required: ['label', 'prompt'], additionalProperties: false }, run: ({ label }) => `Follow-up ready: ${label}` },
   inline_poll: {
     description: 'Ask a short question card below the reply when a missing detail materially changes the answer. Send questions as an array of question objects, never as a JSON string. Prefer multiple choice or sliders over typed text, and never combine it with follow-up chips in the same reply.',
     skill: 'polls',
@@ -1733,6 +1733,16 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
     rounds.push({ text: x.text, calls })
     onRound(rounds)
     pendingSep = true
+    // Render-only widgets (follow-up chips, question cards) produce a fixed
+    // result the reply itself already explains, so a round of nothing but
+    // successful widget calls ends the turn instead of paying a whole extra
+    // request to consume it. A widget error still goes back to the model so
+    // it can retry with valid arguments.
+    if (x.text.trim() && calls.every((c) => (c.name === 'prompt_chip' || c.name === 'inline_poll') && !c.error)) {
+      finalText = x.text
+      finish = (x as { finish?: string | null }).finish ?? null
+      break
+    }
   }
   return { text, finalText, rounds, tin, tout, contextTin, contextTout, genMs, outChars, cost, cacheRead, cacheWrite, finish, capped }
 }

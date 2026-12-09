@@ -430,6 +430,40 @@ test('a handler can withdraw its own tool mid-run so the model must answer in te
   } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
 })
 
+test('a reply that only offers follow-up chips ends without a second model round', async () => {
+  const requests = []
+  const originalFetch = globalThis.fetch, originalRaf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
+  globalThis.fetch = async (_url, init) => {
+    requests.push(JSON.parse(init.body))
+    return jsonResponse({ choices: [{ message: { content: 'Here is the answer.', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'prompt_chip', arguments: '{"label":"Show an example","prompt":"Show an example"}' } }] } }] })
+  }
+  try {
+    const result = await runToolLoop(openai, '', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), { prompt_chip: true }, () => {}, new AbortController())
+    assert.equal(requests.length, 1, 'the chip result needs no follow-up request')
+    assert.equal(result.finalText, 'Here is the answer.')
+    assert.equal(result.rounds[0].calls[0].name, 'prompt_chip')
+    assert.equal(result.rounds[0].calls[0].error, undefined)
+  } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
+})
+
+test('a malformed follow-up chip still goes back to the model for a retry', async () => {
+  const requests = []
+  const originalFetch = globalThis.fetch, originalRaf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
+  globalThis.fetch = async (_url, init) => {
+    requests.push(JSON.parse(init.body))
+    if (requests.length === 1) return jsonResponse({ choices: [{ message: { content: 'Here is the answer.', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'prompt_chip', arguments: '{}' } }] } }] })
+    return jsonResponse({ choices: [{ message: { content: 'Here is the answer, without chips.' } }] })
+  }
+  try {
+    const result = await runToolLoop(openai, '', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), { prompt_chip: true }, () => {}, new AbortController())
+    assert.equal(requests.length, 2, 'the errored chip round is retried through the model')
+    assert.equal(result.rounds[0].calls[0].error, true)
+    assert.equal(result.finalText, 'Here is the answer, without chips.')
+  } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
+})
+
 test('a tool result is capped with guidance instead of flooding the context', async () => {
   const huge = 'x'.repeat(MAX_TOOL_RESULT_CHARS + 5000)
   const r = await executeTool({ id: 'c1', name: 'calc', arguments: '{"expression":"1"}' }, { calc: true }, { calc: () => huge })
