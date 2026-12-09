@@ -1827,16 +1827,27 @@ export const useS = create<S>()(
         const source = first?.t.trim().slice(0, 1200) || (first?.att ?? []).map(a => a.name).join(', ').slice(0, 300)
         if (!source) return
         for (const ep of models) {
+          const t0 = Date.now()
+          // The title call spends real tokens like any helper call, so it
+          // records an attempt on the reply it names (F38) instead of
+          // vanishing from Stats and the counters.
+          const record = (entry: Try) => {
+            const reply = get().chats.find(c => c.id === chatId)?.msgs.find(m => m.r === 'assistant')
+            if (reply) edit(chatId, reply.id, (m) => ({ ...m, log: [...(m.log ?? []), entry] }))
+          }
           try {
             const res = await stream(ep,
               'You name conversations. Reply with only the title: 2 to 4 words, no punctuation, no quotes, no trailing period. Name the central topic in the fewest words, paraphrase it rather than copying the message, and add no adjectives or marketing words.',
               [{ role: 'user', content: source }], () => {}, new AbortController(),
               { cap: 24, effort: helperEffortOf('title', ep, s.prefs.helperEffort?.title) })
+            bump(res.tin, res.tout); addCost(ep, ep.model, res.tin, res.tout, (res as any).cost ?? 0, res)
+            record({ n: ep.name + ' (title)', m: ep.model, detail: 'Chat title', ms: Date.now() - t0, tin: res.tin, tout: res.tout, cacheRead: (res as any).cacheRead ?? 0, cacheWrite: (res as any).cacheWrite ?? 0, cost: (res as any).cost ?? 0, at: Date.now() })
             const title = shortTitle(res.text)
             if (!title) continue
             set(state => ({ chats: state.chats.map(c => c.id === chatId && (c.titleAuto || c.title === 'New chat' || !c.title) ? { ...c, title, titleAuto: false } : c) }))
             return
-          } catch {
+          } catch (x) {
+            record({ n: ep.name + ' (title)', m: ep.model, ms: Date.now() - t0, err: errText(ep, (x as Error)?.message), errCode: getErrorCode(x) ?? errCodeOf(x), at: Date.now() })
             // A failed title must never affect the message it was naming; the
             // next model in the flow gets a turn.
           }
@@ -2777,7 +2788,7 @@ export const useS = create<S>()(
             txt = txtCandidate.trim()
             if (!txt) throw Error('The model returned no report text.')
             log.push({ n: e.name, m: e.model, detail: `Deep research (${tier.label}) on “${query.slice(0, 80)}”: ${usedSearches} searches, ${usedReads} reads${delegation ? `, ${agentRoundsUsed(agentsNow())} subagent round(s)` : ''}`, ms: Date.now() - t0, tin, tout, contextTin: contextTin || tin, contextTout: contextTout || tout, cacheRead, cacheWrite, cost: usageCost, at: Date.now() })
-            edit(chatId, mid, (m) => ({ ...m, t: txt, tokens: tin + tout + cacheRead + cacheWrite, tokensOut: tout, took: Date.now() - t0, effort: researchEffort, toolRounds: compactResearchRounds(liveRounds.length ? liveRounds : x.rounds, researchKeepFullRounds(tier)), toolFinal: txt, ...frozenTokens(system, liveRounds.length ? liveRounds : x.rounds, contextBudget(get(), [e]).cpt), sys: system, log, research: m.research ? { ...m.research, status: 'done', finishedAt: Date.now() } : m.research }))
+            edit(chatId, mid, (m) => ({ ...m, t: txt, tokens: tin + tout + cacheRead + cacheWrite, tokensOut: tout, took: Date.now() - t0, effort: researchEffort, toolRounds: compactResearchRounds(liveRounds.length ? liveRounds : x.rounds, researchKeepFullRounds(tier)), toolFinal: txt, ...frozenTokens(system, liveRounds.length ? liveRounds : x.rounds, contextBudget(get(), [e]).cpt), sys: system, log: [...log, ...(m.log ?? []).filter((e) => !log.includes(e))], research: m.research ? { ...m.research, status: 'done', finishedAt: Date.now() } : m.research }))
             celebrate(get().prefs.cues === true)
             ok = true
             break
@@ -2790,7 +2801,7 @@ export const useS = create<S>()(
         if (!ok && !r.stopped) {
           patchRs(chatId, mid, (rs) => ({ ...rs, status: 'error', error: 'No model responded.', finishedAt: Date.now() }))
           const failure = log.filter((x) => x.err).map((x) => `${x.n}${x.m ? ' · ' + x.m : ''}: ${x.err}`).join('\n')
-          edit(chatId, mid, (m) => ({ ...m, sys: system, log, err: !m.t, by: m.by || 'No model responded', t: m.t || appendHint(failure, log) }))
+          edit(chatId, mid, (m) => ({ ...m, sys: system, log: [...log, ...(m.log ?? []).filter((e) => !log.includes(e))], err: !m.t, by: m.by || 'No model responded', t: m.t || appendHint(failure, log) }))
         }
         // A stopped run still spent what it spent, so its attempts are kept even
         // though the report never finished.
@@ -2930,6 +2941,7 @@ export const useS = create<S>()(
               // A playlist flow gets a turn from each of its models before the
               // recall gives up.
               for (const classifier of ces) {
+                const t0 = Date.now()
                 try {
                   const classifierPrompt = `Select relevant stored memories. Return strict JSON only: {"memory_ids":["id"]}. Use only supplied ids. ${mp.recall === 'contextual' ? 'Include somewhat relevant memories.' : 'Include only memories directly applicable to the request.'}`
                   const classifierInput = { question: um.full ?? um.t, memories: selectedMemories.map(({ id, text, category }) => ({ id, text, category })) }
@@ -2939,11 +2951,15 @@ export const useS = create<S>()(
                   if (!Array.isArray(j.memory_ids) || j.memory_ids.some((id: unknown) => typeof id !== 'string' || !selectedMemories.some((m) => m.id === id))) throw Error('Invalid memory ids')
                   const ids = new Set(j.memory_ids); selectedMemories = selectedMemories.filter((m) => ids.has(m.id))
                   routeCache.set(memKey, um.full ?? um.t, [...ids].join(','))
+                  // Record the classifier call like every other helper (F38):
+                  // its tokens were invisible next to the tokenless note below.
+                  log.push({ n: classifier.name + ' (recall)', m: classifier.model, detail: `${ids.size} of ${availableCount} entries selected.`, ms: Date.now() - t0, tin: result.tin, tout: result.tout, cacheRead: (result as any).cacheRead ?? 0, cacheWrite: (result as any).cacheWrite ?? 0, cost: (result as any).cost ?? 0, at: Date.now() })
+                  bump(result.tin, result.tout); addCost(classifier, classifier.model, result.tin, result.tout, (result as any).cost ?? 0, result)
                   memoryTrace = selectedMemories.length
                     ? `${selectedMemories.length} of ${availableCount} entries picked by ${classifier.name} · ${classifier.model}.`
                     : `Classified ${availableCount} entries with ${classifier.name} · ${classifier.model}; none matched, so none were added.`
                   break
-                } catch { selectedMemories = []; memoryTrace = 'Classifier selection failed validation or the request failed; no entries were added.' }
+                } catch (x) { log.push({ n: classifier.name + ' (recall)', m: classifier.model, ms: Date.now() - t0, err: errText(classifier, (x as Error)?.message), errCode: getErrorCode(x) ?? errCodeOf(x), at: Date.now() }); selectedMemories = []; memoryTrace = 'Classifier selection failed validation or the request failed; no entries were added.' }
               }
             }
           }
@@ -3460,8 +3476,8 @@ export const useS = create<S>()(
           else set((st) => ({ chats: st.chats.map((c) => (c.id === id ? { ...c, msgs: c.msgs.filter((m) => m.id !== mid) } : c)) }))
         } else {
           const failure = ok ? '' : log.filter((x) => x.err).map((x) => `${x.n}${x.m ? ' · ' + x.m : ''}: ${x.err}`).join('\n')
-          edit(id, mid, (m) => ok ? { ...m, sys: system, log: [...priorLog, ...log], interrupted: false }
-            : { ...m, sys: system, log: [...priorLog, ...log], err: true, interrupted: false, by: 'No model responded', t: resume && m.t?.trim() ? `${m.t}\n\n${appendHint(failure, log)}` : appendHint(failure, log) })
+          edit(id, mid, (m) => ok ? { ...m, sys: system, log: [...priorLog, ...log, ...(m.log ?? []).filter((e) => !priorLog.includes(e) && !log.includes(e))], interrupted: false }
+            : { ...m, sys: system, log: [...priorLog, ...log, ...(m.log ?? []).filter((e) => !priorLog.includes(e) && !log.includes(e))], err: true, interrupted: false, by: 'No model responded', t: resume && m.t?.trim() ? `${m.t}\n\n${appendHint(failure, log)}` : appendHint(failure, log) })
           keepUsage(id, mid, log)
           if (prev) edit(id, mid, (m) => ({ ...m, alts: [...prev, snap(m)], ai: prev.length }))
         }

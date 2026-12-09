@@ -632,6 +632,9 @@ test('helper calls are classified from their logged endpoint name', () => {
   assert.deepEqual(usageKindOf('Alpha (classifier)'), { kind: 'helper', helperLabel: 'Classifier' })
   assert.deepEqual(usageKindOf('Alpha (effort)'), { kind: 'helper', helperLabel: 'Effort' })
   assert.deepEqual(usageKindOf('Regulatory timeline (subagent)'), { kind: 'helper', helperLabel: 'Research subagent' })
+  // F38: title and recall calls record attempts under these suffixes.
+  assert.deepEqual(usageKindOf('Alpha (title)'), { kind: 'helper', helperLabel: 'Title generation' })
+  assert.deepEqual(usageKindOf('Alpha (recall)'), { kind: 'helper', helperLabel: 'Memory recall' })
   assert.deepEqual(usageKindOf('Regulatory timeline (follow-up)'), { kind: 'helper', helperLabel: 'Research follow-up' })
   assert.deepEqual(usageKindOf('Page summary'), { kind: 'helper', helperLabel: 'Page summary' })
   assert.deepEqual(usageKindOf('Context compaction'), { kind: 'helper', helperLabel: 'Context handoff' })
