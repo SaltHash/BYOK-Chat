@@ -11,6 +11,7 @@
     "cf:dev": "wrangler dev",
     "test": "node --import ./tests/register-loader.mjs --test",
     "test:worker": "node scripts/worker-smoke.mjs",
+    "bundle:budget": "node scripts/bundleBudget.mjs",
     "smoke:providers": "node --import ./tests/register-loader.mjs scripts/provider-smoke.mjs"
   },
   "dependencies": {

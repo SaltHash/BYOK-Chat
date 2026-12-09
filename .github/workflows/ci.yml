@@ -29,4 +29,7 @@ jobs:
       # come first; with them the other way round the step always failed with
       # "dist/ is missing".
       - run: npm run build
+      # F27: the entry chunk once grew 19% between audits unnoticed. Fail CI
+      # when a bundle ceiling in scripts/bundleBudget.mjs is crossed.
+      - run: npm run bundle:budget
       - run: npm run test:worker
