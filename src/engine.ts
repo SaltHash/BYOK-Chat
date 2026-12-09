@@ -1475,6 +1475,14 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
       const b = parseUsage(u)
       if (b.cacheRead > 0) cacheRead = b.cacheRead
       if (b.cacheWrite > 0) cacheWrite = b.cacheWrite
+      // One meaning for tin (audit F36): uncached prompt tokens. parseUsage
+      // already strips cached tokens for OpenAI-shaped usage and passes
+      // Anthropic input through. Only take it when this usage object actually
+      // carries input/output fields, so a cache-only update cannot zero tin.
+      const hasIn = u.prompt_tokens != null || u.input_tokens != null
+      const hasOut = u.completion_tokens != null || u.output_tokens != null
+      if (hasIn) tin = b.input
+      if (hasOut) tout = b.output
     }
     if (an) {
       // Direct Anthropic thinking is redacted by default; `thinking_delta`
@@ -1483,8 +1491,6 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
       const traceLevel = normTraceLevel(o.trace)
       if (j.type === 'content_block_delta' && traceLevel !== 'off' && j.delta?.type === 'thinking_delta' && typeof j.delta.thinking === 'string' && j.delta.thinking) onSummary(j.delta.thinking, 'summary')
       if (j.type === 'message' && traceLevel !== 'off' && Array.isArray(j.content)) for (const c of j.content) if (c?.type === 'thinking' && typeof c.thinking === 'string' && c.thinking) onSummary(c.thinking, 'summary')
-      if (j.type === 'message_start') tin = j.message?.usage?.input_tokens ?? tin
-      if (j.type === 'message_delta') tout = j.usage?.output_tokens ?? tout
       if (j.type === 'message_delta' && j.delta?.stop_reason) finish = String(j.delta.stop_reason)
       if (j.type === 'content_block_start' && j.content_block?.type === 'tool_use') { calls.set(j.index, { id: j.content_block.id, name: j.content_block.name, arguments: JSON.stringify(j.content_block.input ?? {}) }); snap() }
       if (j.type === 'content_block_delta') {
@@ -1493,10 +1499,8 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
       }
       if (j.type === 'message' && Array.isArray(j.content)) {
         j.content.forEach((c: any, i: number) => { if (c.type === 'text') add(c.text); if (c.type === 'tool_use') calls.set(i, { id: c.id, name: c.name, arguments: JSON.stringify(c.input ?? {}) }) })
-        tin = j.usage?.input_tokens ?? tin; tout = j.usage?.output_tokens ?? tout
       }
     } else {
-      if (j.usage) { tin = j.usage.prompt_tokens ?? tin; tout = j.usage.completion_tokens ?? tout }
       // Trace capture happens before anything can throw below, and is a
       // no-op when the trace is off or no reasoning field arrived.
       const traceLevel = normTraceLevel(o.trace)
@@ -1688,7 +1692,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
     // billing and usage stats). `contextTin`/`contextTout` are the final round's
     // prompt and reply, which is what the context-window meter shows: summing
     // every round made a 40k-token conversation look like 250k+.
-    contextTin = x.tin
+    contextTin = x.tin + (typeof (x as { cacheRead?: unknown }).cacheRead === 'number' && Number.isFinite((x as { cacheRead?: number }).cacheRead!) ? (x as { cacheRead: number }).cacheRead : 0) + (typeof (x as { cacheWrite?: unknown }).cacheWrite === 'number' && Number.isFinite((x as { cacheWrite?: number }).cacheWrite!) ? (x as { cacheWrite: number }).cacheWrite : 0)
     contextTout = x.tout
     if (typeof (x as { cost?: unknown }).cost === 'number' && Number.isFinite((x as { cost?: number }).cost!) && (x as { cost?: number }).cost! > 0) cost += (x as { cost?: number }).cost!
     if (typeof (x as { cacheRead?: unknown }).cacheRead === 'number' && Number.isFinite((x as { cacheRead?: number }).cacheRead!)) cacheRead += (x as { cacheRead?: number }).cacheRead!
@@ -1719,7 +1723,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
       }
       tin += w.tin; tout += w.tout
       genMs += w.genMs; outChars += w.outChars
-      contextTin = w.tin; contextTout = w.tout
+      contextTin = w.tin + (w.cacheRead || 0) + (w.cacheWrite || 0); contextTout = w.tout
       if (Number.isFinite(w.cost) && w.cost > 0) cost += w.cost
       cacheRead += w.cacheRead || 0
       cacheWrite += w.cacheWrite || 0

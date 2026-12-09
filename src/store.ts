@@ -2542,7 +2542,7 @@ export const useS = create<S>()(
             txt = txtCandidate.trim()
             if (!txt) throw Error('The model returned no report text.')
             log.push({ n: e.name, m: e.model, detail: `Deep research (${tier.label}) on “${query.slice(0, 80)}”: ${usedSearches} searches, ${usedReads} reads${delegation ? `, ${agentRoundsUsed(agentsNow())} subagent round(s)` : ''}`, ms: Date.now() - t0, tin, tout, contextTin: contextTin || tin, contextTout: contextTout || tout, cacheRead, cacheWrite, cost: usageCost, at: Date.now() })
-            edit(chatId, mid, (m) => ({ ...m, t: txt, tokens: tin + tout, tokensOut: tout, took: Date.now() - t0, effort: researchEffort, toolRounds: compactResearchRounds(liveRounds.length ? liveRounds : x.rounds, researchKeepFullRounds(tier)), toolFinal: txt, ...frozenTokens(system, liveRounds.length ? liveRounds : x.rounds, contextBudget(get(), [e]).cpt), sys: system, log, research: m.research ? { ...m.research, status: 'done', finishedAt: Date.now() } : m.research }))
+            edit(chatId, mid, (m) => ({ ...m, t: txt, tokens: tin + tout + cacheRead + cacheWrite, tokensOut: tout, took: Date.now() - t0, effort: researchEffort, toolRounds: compactResearchRounds(liveRounds.length ? liveRounds : x.rounds, researchKeepFullRounds(tier)), toolFinal: txt, ...frozenTokens(system, liveRounds.length ? liveRounds : x.rounds, contextBudget(get(), [e]).cpt), sys: system, log, research: m.research ? { ...m.research, status: 'done', finishedAt: Date.now() } : m.research }))
             celebrate(get().prefs.cues === true)
             ok = true
             break
@@ -3177,7 +3177,7 @@ export const useS = create<S>()(
               // the tool result — a newly created workspace only has an id in
               // its result).
               const workspaceIds = extractWorkspaceIds(toolRounds.flatMap((r) => r.calls))
-              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt, toolDefChars), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut, tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
+              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt, toolDefChars), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut + ((x as any).cacheRead ?? 0) + ((x as any).cacheWrite ?? 0), tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
               break
             } catch (x: any) {
               if (r.stopped) break
