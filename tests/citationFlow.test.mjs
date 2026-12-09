@@ -95,7 +95,7 @@ test('the citation rule is re-sent in every round of a grounded chat', async () 
   // One round per tool call plus the round that writes the answer.
   assert.ok(systems.length >= 4, `expected at least 4 rounds, saw ${systems.length}`)
   for (const sys of systems) {
-    assert.match(sys, /Cite every factual claim you take from that evidence inline/, 'every round carries the standing rule')
+    assert.match(sys, /cite every factual claim from web evidence inline/, 'every round carries the standing rule')
     assert.match(sys, /never invent an id/i)
   }
   // The rule is in the system prompt, not only inside a tool result.

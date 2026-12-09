@@ -15,6 +15,7 @@ import { DEFAULT_SKILL_STATE } from '../src/skills.ts'
 import { planRequest } from '../src/chatPlan.ts'
 import { toolsFor } from '../src/engine.ts'
 import { DEFAULT_TOOLS } from '../src/meta.ts'
+import { citationRule } from '../src/citations.ts'
 
 const CPT = 4
 const tok = (s) => Math.ceil(String(s).length / CPT)
@@ -92,10 +93,14 @@ const paramRestates = tools.flatMap((t) => {
     .filter((p) => p.text.length >= 40 && bag.has(p.text.replace(/\s+/g, ' ').trim()))
 })
 
+// The store appends the inline citation rule to the system prompt whenever
+// web tools are on (the default), so the real default turn pays for it too.
+const citation = `\n\n${citationRule({ inline: true })}`
 const out = {
   system: row('system prompt', sys),
   tools: row('tool schemas', toolJson),
-  perTurnBeforeConversation: tok(sys) + tok(toolJson),
+  citationRule: row('citation rule', citation),
+  perTurnBeforeConversation: tok(sys) + tok(toolJson) + tok(citation),
   toolCount: tools.length,
   sections,
   perTool,
