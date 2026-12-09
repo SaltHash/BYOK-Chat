@@ -18,6 +18,15 @@ test('the palette announces its highlighted command', () => {
   assert.match(palette, /id=\{`palette-opt-\$\{n\}`\} role="option" aria-selected=\{n === i\}/)
 })
 
+test('the composer shell rings while its textarea has focus', () => {
+  // The textarea removes its own outline (outline-none, keeping the caret),
+  // so the global :focus-visible ring never shows for the app's main input.
+  // The shell carries the FIELD pattern instead: ring on focus-within.
+  const composer = readFileSync(new URL('./components/Composer.tsx', import.meta.url), 'utf8')
+  assert.match(composer, /composer-input mention-input[^\"]*outline-none/, 'the textarea itself stays outline-free')
+  assert.match(composer, /composer-shell relative rounded-2xl focus-within:ring-2 focus-within:ring-ac\/40/, 'the shell shows the ring the textarea gave up')
+})
+
 test('SearchSelect announces its active option', () => {
   assert.match(ui, /role="combobox" aria-expanded aria-controls=\{listId\} aria-activedescendant=/)
   assert.match(ui, /id=\{listId\} role="listbox"/)
