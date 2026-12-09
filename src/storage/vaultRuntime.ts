@@ -224,12 +224,19 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let sealTask: Promise<void> | null = null
 /** True while the record is being re-sealed with new options. */
 let changing = false
+/** An edit arrived while a seal was running. It has to be sealed once that
+ *  seal finishes: the plaintext copy on disk is already blanked, so an edit
+ *  that is never sealed is gone at the next reload. */
+let editWhileSealing = false
 function sealNow(): Promise<void> {
   if (sealTask) return sealTask
   const task = resealVault(vaultSecretsFrom(useS.getState()))
     .then(() => undefined)
     .catch(() => { /* keep the previous record */ })
-    .finally(() => { sealTask = null })
+    .finally(() => {
+      sealTask = null
+      if (editWhileSealing) { editWhileSealing = false; scheduleSeal() }
+    })
   sealTask = task
   return task
 }
@@ -242,11 +249,13 @@ function flushPendingSeal(): void {
   void sealNow()
 }
 function scheduleSeal(): void {
-  if (!vaultUnlocked() || sealTask || changing) return
+  if (!vaultUnlocked() || changing) return
+  if (sealTask) { editWhileSealing = true; return }
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => {
     timer = null
-    if (!vaultUnlocked() || sealTask || changing) return
+    if (!vaultUnlocked() || changing) return
+    if (sealTask) { editWhileSealing = true; return }
     void sealNow()
   }, SEAL_DEBOUNCE_MS)
 }

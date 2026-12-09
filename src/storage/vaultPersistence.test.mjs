@@ -117,6 +117,22 @@ test('locking flushes an edit still waiting inside the reseal debounce', async (
   await unlockVault(PASS)
 })
 
+test('an edit made while a reseal is running is sealed too', async () => {
+  const withJudge = (key) => {
+    const s = useS.getState()
+    return { ...s.codeRun, sandbox: { ...s.codeRun.sandbox, judge0: { ...s.codeRun.sandbox.judge0, key } } }
+  }
+  useS.getState().patch({ codeRun: withJudge('judge-first') })
+  settle()
+  // The first edit's debounce fires at 600ms and its seal takes a while; the
+  // second edit lands inside that window and must still reach the record.
+  await new Promise((r) => setTimeout(r, 650))
+  useS.getState().patch({ codeRun: withJudge('judge-during-seal') })
+  await new Promise((r) => setTimeout(r, 2000))
+  const { secrets } = await openVault(PASS)
+  assert.equal(secrets.sandbox.judge0, 'judge-during-seal', 'the later edit is not lost')
+})
+
 test('changing security re-encrypts the record without locking', async () => {
   const before = values.get(VAULT_KEY)
   const options = { hash: 'SHA-512', iterations: 100_000, lanes: 2, memoryMiB: 0, cipher: 'AES-GCM-256', postQuantum: true }
