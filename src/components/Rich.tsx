@@ -6,10 +6,8 @@ import remarkBreaks from 'remark-breaks'
 import remarkEmoji from 'remark-emoji'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
-import rehypeHighlight from 'rehype-highlight'
 import remend from 'remend'
 import { FADE_TAIL, rehypeFade } from '../streamFade'
-import { common } from 'lowlight'
 import { Check, Copy, FileText, ImageOff } from 'lucide-react'
 import { Btn, cx, ImageLightbox, TextLightbox, ZoomableImage } from './ui'
 import { loadChunk } from '../chunkLoad'
@@ -216,11 +214,20 @@ const rehypeFixAnchors = () => (tree: any) => {
 }
 
 const REHYPE_BASE: any = [rehypeRaw, rehypeFixAnchors, [rehypeSanitize, schema]]
-/* `common` covers the everyday languages (js/ts, python, json, bash, yaml,
- * sql, html/css, …). The full `all` set is ~1.2 MB of grammars for languages
- * that essentially never show up, and unknown languages are skipped anyway
- * (`ignoreMissing` below). */
-const REHYPE_HIGHLIGHT: any = [rehypeHighlight, { detect: false, ignoreMissing: true, languages: common }]
+
+/* Syntax highlighting is a few hundred KB of grammars that most replies never
+ * use, so like KaTeX below it loads on first use: only when a reply actually
+ * contains a fenced code block. Until it arrives the code renders plain,
+ * which is readable and stable. Only rehype-highlight is imported: its own
+ * default language set is lowlight's `common` (the everyday languages), so
+ * no grammar list needs to ride in this chunk, and unknown languages are
+ * skipped anyway (`ignoreMissing`). */
+let highlightPlugins: any[] | null = null
+let highlightLoad: Promise<void> | null = null
+const loadHighlight = (): Promise<void> => (highlightLoad ??= loadChunk(() => import('rehype-highlight'))
+  .then((plugin) => { highlightPlugins = [[plugin.default, { detect: false, ignoreMissing: true }]] })
+  // A failed load must not be memoised: the next reply with code has to retry.
+  .catch((error) => { highlightLoad = null; throw error }))
 
 /* KaTeX plus its fonts is far larger than the rest of the pipeline and only
  * matters for replies that actually contain math, so the plugin and its
@@ -471,6 +478,7 @@ export default memo(function Rich({ t, bare = false, cites, blocks = false, live
     katex: false,
   }) : t), [t, live])
   const [katexReady, setKatexReady] = useState(() => katexPlugins !== null)
+  const [highlightReady, setHighlightReady] = useState(() => highlightPlugins !== null)
   // Rebuilding the ~30 element renderers on every streamed word is pure churn;
   // they only depend on the rarely-changing bare/cites props.
   const components = useMemo(() => makeC(bare, cites, live), [bare, cites, live])
@@ -481,6 +489,13 @@ export default memo(function Rich({ t, bare = false, cites, blocks = false, live
     void loadKatex().then(() => { if (live) setKatexReady(true) })
     return () => { live = false }
   }, [wantsMath, katexReady])
+  const wantsHighlight = FENCE.test(src)
+  useEffect(() => {
+    if (!wantsHighlight || highlightReady) return
+    let alive = true
+    void loadHighlight().then(() => { if (alive) setHighlightReady(true) })
+    return () => { alive = false }
+  }, [wantsHighlight, highlightReady])
   /* KaTeX renders after sanitising and before highlighting, as before. The
    * fade pass is last, so it wraps the text the sanitizer already approved and
    * the highlighted code it must leave alone. Its identity only changes when
@@ -488,11 +503,15 @@ export default memo(function Rich({ t, bare = false, cites, blocks = false, live
    * block and replay each word's animation. */
   const fadeOn = fade > 0
   const rehypePlugins = useMemo(() => {
-    const base = katexReady && katexPlugins ? [...REHYPE_BASE, ...katexPlugins, REHYPE_HIGHLIGHT] : [...REHYPE_BASE, REHYPE_HIGHLIGHT]
+    const base = [
+      ...REHYPE_BASE,
+      ...(katexReady && katexPlugins ? katexPlugins : []),
+      ...(highlightReady && highlightPlugins ? highlightPlugins : []),
+    ]
     // A rehype plugin is an attacher: this wrapper builds one for the current
     // duration window and burst start, so unified still calls it with the tree.
     return fadeOn ? [...base, () => rehypeFade(fadeTail, fadeFrom)] : base
-  }, [katexReady, fadeOn, fadeTail, fadeFrom])
+  }, [katexReady, highlightReady, fadeOn, fadeTail, fadeFrom])
   const body = (
     <ReactMarkdown
       remarkPlugins={BASE_PLUGINS}

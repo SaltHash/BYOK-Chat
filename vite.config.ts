@@ -8,10 +8,14 @@ import tailwind from '@tailwindcss/vite'
  *   markdown – the lazily loaded renderer pipeline (Rich.tsx)
  *   icons  – lucide-react (large, only ever grows)
  *   state  – zustand
- * KaTeX and `lowlight`'s grammars are already split by the dynamic import and
- * the `common` language set in Rich.tsx. */
+ * KaTeX and the syntax-highlighting grammars are split by the dynamic
+ * imports in Rich.tsx (first reply with math / with a code fence), and the
+ * highlighter keeps lowlight's `common` language set. */
 const VENDOR_CHUNKS: [RegExp, string][] = [
   [/node_modules\/(react|react-dom|scheduler)\//, 'react'],
+  // Loaded on demand by Rich.tsx (first reply that contains a code fence).
+  // Must precede the markdown rule: rehype-highlight matches `rehype-[^/]+`.
+  [/node_modules\/(rehype-highlight|lowlight|highlight\.js)\//, 'highlight'],
   [/node_modules\/(react-markdown|remark-[^/]+|rehype-[^/]+|mdast-[^/]+|hast-[^/]+|micromark[^/]*|unified|lowlight|highlight\.js|devlop|property-information|space-separated-tokens|comma-separated-tokens|stringify-entities|character-entities[^/]*|decode-named-character-reference|html-url-attributes|trim-lines|bail|trough|is-plain-obj|vfile[^/]*|unist-[^/]+|zwitch|longest-streak|ccount|escape-string-regexp|markdown-table|extend|emoji-regex)\//, 'markdown'],
   // Loaded on demand by Rich.tsx (first reply that contains math).
   [/node_modules\/(katex|rehype-katex)\//, 'katex'],
