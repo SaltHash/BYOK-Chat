@@ -9,7 +9,11 @@ import { fadeDurationLabel } from './components/settingsPrimitives.tsx'
  * otherwise the only control for this setting announces "0.3" with no unit and
  * no "off". These checks keep the spoken text and the row's readout together. */
 
-const src = readFileSync(new URL('./components/Settings.tsx', import.meta.url), 'utf8')
+// The Endpoints and Tools tabs live in their own lazy modules (F26), so the
+// slider sweep covers every settings surface, not just Settings.tsx.
+const src = ['./components/Settings.tsx', './components/settingsEndpoints.tsx', './components/settingsTools.tsx']
+  .map((p) => readFileSync(new URL(p, import.meta.url), 'utf8'))
+  .join('\n')
 
 test('the fade duration is spoken in milliseconds, and zero is off', () => {
   assert.equal(fadeDurationLabel(0), 'Off')

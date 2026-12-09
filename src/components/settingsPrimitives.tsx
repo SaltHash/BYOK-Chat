@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
-import { Plus } from 'lucide-react'
-import { useS, type Kind } from '../store'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-react'
+import { useS, useSConfig, isPlaylistRef, modelsOf, modelNameOf, splitHelperRef, type Kind } from '../store'
 import { SETTINGS_TABS, settingDomId } from '../settingsCatalog'
-import { Btn } from './ui'
+import { Btn, cx, type Ic } from './ui'
+import { SortableList, type SortHandleProps, type SortItemApi } from './dnd'
 
 /** Small layout primitives shared by Settings and the lazily loaded Extra tabs.
  *  They live apart from Settings.tsx so Extra does not statically import the
@@ -65,4 +66,96 @@ export function Panel({ id, k, n, add, addId, children }: { id: string; k?: Kind
       {children}
     </div>
   )
+}
+
+const HELPER_EFFORT_LABELS: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
+const HELPER_EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+export const helperEffortLabel = (level: string): string => HELPER_EFFORT_LABELS[level.toLowerCase()] ?? level.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase())
+export const helperEffortRank = (level: string): number => {
+  const i = HELPER_EFFORT_ORDER.indexOf(level.toLowerCase())
+  return i < 0 ? HELPER_EFFORT_ORDER.length : i
+}
+
+/* Anchors inside a collapsed card are not in the DOM, so a deep link
+ * (palette → Settings) could not reach them. `Card` collects the `Anchor` ids
+ * in its children and opens itself when one of them is requested. */
+const collectAnchors = (node: ReactNode, out: string[] = []): string[] => {
+  if (Array.isArray(node)) { for (const n of node) collectAnchors(n, out); return out }
+  if (!node || typeof node !== 'object' || !('props' in (node as object))) return out
+  const el = node as { type?: unknown; props?: { id?: unknown; children?: ReactNode } }
+  if (el.type === Anchor && typeof el.props?.id === 'string') out.push(el.props.id)
+  if (el.props?.children !== undefined) collectAnchors(el.props.children, out)
+  return out
+}
+
+export function Card({ icon: I, title, sub, right, open0, open, onOpenChange, handle, children, muted }: { icon: Ic; title: ReactNode; sub?: string; right?: ReactNode; open0?: boolean; /** Controlled open state, for a tab that opens its card from a header button. */ open?: boolean; onOpenChange?: (open: boolean) => void; handle?: SortHandleProps | null; children?: ReactNode; muted?: boolean }) {
+  const [inner, setInner] = useState(!!open0)
+  const o = open ?? inner
+  const setO = (v: boolean) => { setInner(v); onOpenChange?.(v) }
+  const hasBody = children != null && children !== false
+  const anchorKey = useMemo(() => collectAnchors(children).join('|'), [children])
+  useEffect(() => {
+    if (!anchorKey) return
+    const ids = anchorKey.split('|')
+    const onRequest = (e: Event) => {
+      const a = (e as CustomEvent<string>).detail
+      if (typeof a === 'string' && ids.includes(a)) setO(true)
+    }
+    window.addEventListener('byok:anchor', onRequest)
+    return () => window.removeEventListener('byok:anchor', onRequest)
+  }, [anchorKey])
+  return (
+    <div>
+      <div className="flex items-center gap-3 py-3">
+        {handle && <span {...handle} title="Drag to reorder" className="dnd-handle -mr-1 cursor-grab text-mu"><GripVertical size={16} /></span>}
+        <div role={hasBody ? 'button' : undefined} tabIndex={hasBody ? 0 : undefined} onClick={hasBody ? () => setO(!o) : undefined} onKeyDown={hasBody ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setO(!o) } } : undefined} className={cx('flex min-w-0 flex-1 items-center gap-2.5 text-left', hasBody && 'cursor-pointer')}>
+          <I size={16} className={cx('shrink-0', muted ? 'text-mu/60' : 'text-mu')} />
+          <span className="min-w-0"><span className="block truncate text-sm font-medium">{title}</span>{sub && <span className="block truncate text-xs text-mu">{sub}</span>}</span>
+        </div>
+        {right}
+        {hasBody && <Btn sm icon={ChevronRight} title={o ? 'Collapse' : 'Expand'} onClick={() => setO(!o)} className={cx('transition-transform', o && 'rotate-90')} />}
+      </div>
+      {hasBody && o && <div className="space-y-4 pb-4">{children}</div>}
+    </div>
+  )
+}
+
+/** Vertical reorder list for settings cards with continuous spatial reflow. */
+export function SortableCards({ k, ids, label, renderCard }: { k: Kind; ids: string[]; label: string; renderCard: (id: string, handle: SortHandleProps) => ReactNode }) {
+  const reorder = useS((s) => s.reorder)
+  return (
+    <SortableList
+      ids={ids}
+      onCommit={(from, to) => { if (from !== to) reorder(k, ids[from], ids[to]) }}
+      label={label}
+      className="space-y-3"
+      renderItem={(id, api: SortItemApi) => renderCard(id, api.handleProps(`Reorder ${label}`))}
+    />
+  )
+}
+
+export function Acts({ k, id }: { k: Kind; id: string }) {
+  const { move, del } = useSConfig()
+  return (
+    <div className="flex items-center gap-1 pt-1">
+      <Btn icon={ArrowUp} title="Move up" onClick={() => move(k, id, -1)} />
+      <Btn icon={ArrowDown} title="Move down" onClick={() => move(k, id, 1)} />
+      <span className="flex-1" />
+      <Btn v="danger" icon={Trash2} onClick={() => del(k, id)}>Remove</Btn>
+    </div>
+  )
+}
+
+/** Readable label for a helper-model ref (`<epId>::<model>` or ''). */
+export const helperLabel = (s: { eps: any[]; pls?: any[] }, ref: string, emptyLabel: string) => {
+  if (!ref) return emptyLabel
+  const [id, model] = splitHelperRef(ref)
+  if (isPlaylistRef(id)) {
+    const pl = (s.pls ?? []).find((p) => p.id === model)
+    return pl ? `Playlist: ${pl.name}` : 'Removed playlist'
+  }
+  const e = s.eps.find((x) => x.id === id)
+  if (!e) return 'Removed endpoint'
+  const m = model && modelsOf(e).includes(model) ? model : e.model
+  return `${e.name} · ${modelNameOf(e, m || model)}`
 }
