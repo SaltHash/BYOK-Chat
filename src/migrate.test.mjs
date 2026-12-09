@@ -84,6 +84,13 @@ test('saved chat prompt presets are dropped at every version', () => {
   assert.equal('pr' in atNew, false)
 })
 
+test('a saved researchRounds setting is dropped (delegation is gone)', () => {
+  const p = migratePersisted({ researchRounds: 4, eps: [ep('e9', { key: 'k' })] }, 32)
+  assert.equal('researchRounds' in p, false)
+  const old = migratePersisted({ researchRounds: 2 }, 10)
+  assert.equal('researchRounds' in old, false)
+})
+
 test('current-version state survives migration with defaults filled (v31)', () => {
   const p = migratePersisted({
     settingsScope: {}, allow: {}, fetchMode: 'direct',

@@ -179,8 +179,8 @@ export function collectMessageSources(rounds?: { calls: { name: string; argument
   return [...byUrl.values()].sort((a, b) => Number(a.citeId.slice(1)) - Number(b.citeId.slice(1)))
 }
 
-/** Merge source lists (main-round sources plus subagent sources) into one
- * deduped, id-sorted list. Subagent ids are already absolute and run-wide, so
+/** Merge source lists into one deduped, id-sorted list. Ids are already
+ * absolute and run-wide, so
  * they are preserved; only a missing id gets the next free number. */
 export function mergeSources(...lists: ({ citeId: string; title: string; url: string; snippet?: string; query?: string }[] | undefined | null)[]): CiteSource[] {
   const byId = new Map<string, CiteSource>()

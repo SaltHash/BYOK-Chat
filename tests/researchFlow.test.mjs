@@ -276,7 +276,7 @@ test('a full run is a single researcher with a larger budget', async () => {
   assert.equal(await wait(() => msgById(pick.id).research.status === 'done', 20000), true, 'run should finish')
   const done = msgById(pick.id)
   assert.equal(done.research.tier, 'full')
-  assert.equal((done.research.agents ?? []).length, 0, 'no subagents are started')
+  assert.equal(done.research.agents, undefined, 'no subagent state is carried on the run')
   const names = done.toolRounds.flatMap((r) => r.calls).map((c) => c.name)
   assert.ok(!names.includes('delegate_research') && !names.includes('ask_research_agent'), 'delegation is never offered')
   assert.ok((done.research.usage?.input ?? 0) > 0 && (done.research.usage?.output ?? 0) > 0, 'measured tokens are recorded')

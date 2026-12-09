@@ -28,17 +28,16 @@ test('tiers resolve with a safe default and budgets', () => {
   assert.equal(r.tierOf('full').maxReads, 30)
   assert.deepEqual(r.tierOf('full').minutes, [5, 60])
   assert.equal(r.tierOf('full').timeoutMs, 60 * 60_000)
-  assert.equal(r.tierOf('full').agentRounds, 0)
+  // Subagent delegation is gone: tiers carry no delegation knobs at all.
+  assert.equal('agentRounds' in r.tierOf('full'), false)
   // Retired ids keep their meaning, and an unknown id is Standard research.
   assert.equal(r.tierOf('quick').id, 'standard')
   assert.equal(r.tierOf('thorough').id, 'full')
   assert.equal(r.tierOf('nonsense').id, 'standard')
   assert.equal(r.tierOf(undefined).id, 'standard')
   // A saved subagent-rounds setting can no longer change the tier.
-  assert.equal(r.tierOf('full', 5).agentRounds, 0)
   assert.equal(r.tierOf('full', 99).maxSearches, 120)
-  assert.equal(r.normResearchAgentRounds(0), 1)
-  assert.equal(r.normResearchAgentRounds(2.4), 2)
+  assert.equal(r.normResearchAgentRounds, undefined)
   // The depth is chosen per run, so no default preference is stored.
   assert.equal(r.normResearch, undefined)
 })
@@ -77,32 +76,6 @@ test('a plan can carry a few clarifying questions', () => {
   assert.deepEqual(p.questions[0].options, ['US', 'EU'])
   assert.deepEqual(p.questions[1].options, ['2020-2025', '2026'])
   assert.equal(r.normalizePlan({ title: 'T', steps: [{ label: 'S' }] }).questions, undefined)
-})
-
-test('the subagent prompt enforces a brief, a generous budget, and a dense cited report', () => {
-  // Runs no longer delegate; the subagent prompt is still covered directly.
-  const tier = { ...r.tierOf('full'), agentRounds: 2, agentsPerRound: 3, agentSearches: 16, agentReads: 8 }
-  const note = r.agentSystemNote('fusion', tier, { label: 'Timeline', brief: 'Map milestones since 2020.', avoid: 'Costs' })
-  assert.match(note, /research subagent/)
-  assert.match(note, /Map milestones since 2020/)
-  assert.match(note, /Do not cover.*Costs/)
-  assert.match(note, /16 searches and 8 page reads/)
-  assert.match(note, /500-900 words/)
-  assert.match(note, /\[S<n>\]/)
-  assert.match(note, /thorough in the investigation/)
-  assert.match(r.agentFollowUpNote({ searches: 6, reads: 3 }, 'EARLIER EVIDENCE'), /EARLIER EVIDENCE/)
-  assert.match(r.agentFollowUpNote({ searches: 6, reads: 3 }), /6 more searches/)
-})
-
-test('agent accounting counts only waves that did real work', () => {
-  const agents = [
-    { id: 'a1', round: 1, label: 'A', brief: '', status: 'done', searches: 3, reads: 1, sources: [{ citeId: 'S2', title: 't2', url: 'https://x/2' }] },
-    { id: 'a2', round: 1, label: 'B', brief: '', status: 'error', searches: 0, reads: 0 },
-    { id: 'a3', round: 2, label: 'C', brief: '', status: 'done', searches: 2, reads: 0, sources: [{ citeId: 'S1', title: 't1', url: 'https://x/1' }] },
-  ]
-  assert.equal(r.agentRoundsUsed(agents), 2)
-  assert.equal(r.agentEvidenceSearches(agents), 5)
-  assert.deepEqual(r.agentSources(agents).map((s) => s.citeId), ['S1', 'S2'])
 })
 
 test('a full run projects more prompt tokens without projecting the guard', () => {
@@ -416,19 +389,6 @@ test('a reply that is JSON but not a plan is worth one repair pass', () => {
   assert.equal(r.planNeedsRepair(noReport), true, 'the report step is required')
   const ok = { title: 'x', intro: '', steps: [step('search', 'Find'), step('analyze', 'Compare'), step('report', 'Write')] }
   assert.equal(r.planNeedsRepair(ok), false)
-})
-
-test('subagents get an explicit depth and rounds can stop after the first', () => {
-  const tier = { ...r.tierOf('full'), agentRounds: 2, agentsPerRound: 3, agentSearches: 16, agentReads: 8 }
-  assert.equal(r.normResearchDepth('nonsense'), 'standard')
-  assert.equal(r.normResearchDepth('deep'), 'deep')
-  const note = r.agentSystemNote('fusion', tier, { label: 'Policy', brief: 'Find the rules.', depth: 'deep' })
-  assert.match(note, /Depth expected: deep/)
-  assert.match(note, /primary sources/i)
-  const team = r.researchTeamNote(tier)
-  assert.match(team, /One round can be the whole run/)
-  assert.match(team, /Round 1 is broad reconnaissance/)
-  assert.match(team, /later round is only for unresolved load-bearing claims/i)
 })
 
 test('older tool rounds compact while keeping citation ids citable', () => {

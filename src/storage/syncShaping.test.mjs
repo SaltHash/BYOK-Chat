@@ -53,9 +53,8 @@ test('research narration survives, its evidence does not', () => {
   assert.equal(a.research.note, 'NARRATION')
   assert.equal(a.research.steps[0].lead, 'NARRATION')
   assert.equal(a.toolRounds[0].calls[0].result, undefined)
-  // Delegated agents keep their source list, not their transcripts.
-  assert.deepEqual(a.research.agents[0].sources, [{ title: 'X', url: 'https://x.test' }])
-  assert.equal(a.research.agents[0].answer, undefined)
+  // Legacy subagent payloads are stripped outright: delegation is gone.
+  assert.equal(a.research.agents, undefined)
 })
 
 test('share edit tokens never travel unless credentials are opted in', () => {
