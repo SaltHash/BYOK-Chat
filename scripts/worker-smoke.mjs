@@ -186,13 +186,16 @@ try {
     const secret = 'b'.repeat(43)
     const token = `byok1-${id}-${secret}`
     const payload = { v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [], workspaces: {}, selectedRevision: {} }
-    const pushed = await postJson('/api/sync/push', { token, payload })
+    // Since F9 the server refuses unsealed pushes, so seal like a client does.
+    const sealed = { encrypted: Buffer.from(JSON.stringify(payload), 'utf8').toString('base64') }
+    const pushed = await postJson('/api/sync/push', { token, payload: sealed })
     assert(pushed.status === 200, `push status ${pushed.status}`)
     assertJson(pushed)
     const pulled = await get('/api/sync/pull', { headers: { authorization: `Bearer ${token}` } })
     assert(pulled.status === 200, `pull status ${pulled.status}`)
     const data = await pulled.json()
-    assert(data.payload?.settings?.themeMode === 'dark', 'payload did not round-trip')
+    assert(data.payload?.settings === undefined, 'sealed payload must not come back readable')
+    assert(JSON.parse(Buffer.from(data.payload?.encrypted ?? '', 'base64').toString('utf8'))?.settings?.themeMode === 'dark', 'payload did not round-trip')
     const wrong = await get('/api/sync/pull', { headers: { authorization: `Bearer byok1-${id}-${'x'.repeat(43)}` } })
     assert(wrong.status === 401, `wrong-secret status ${wrong.status}`)
     // Tokens in the URL are refused so they never reach access logs.
