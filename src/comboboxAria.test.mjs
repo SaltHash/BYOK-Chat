@@ -50,6 +50,16 @@ test('message rows get bookmark state from one parent computation', () => {
   assert.equal((chat.match(/bookmarked=\{bookmarkedIds\.has\(m\.id\)\}/g) ?? []).length, 2, 'both row render paths pass the boolean')
 })
 
+test('sidebar chat rows skip off-screen rendering', () => {
+  // F25: the sidebar mounted a DOM row for every chat with no cap. Rows now
+  // carry content-visibility:auto (the .msg-row precedent), keeping them in
+  // find-in-page, tab order and the accessibility tree while off-screen.
+  const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
+  assert.match(css, /\.side-row \{\s*content-visibility: auto;\s*contain-intrinsic-size: auto 2\.5rem;/)
+  const sidebar = readFileSync(new URL('./components/Sidebar.tsx', import.meta.url), 'utf8')
+  assert.match(sidebar, /cx\('side-row group relative flex items-center/, 'every chat row goes through RowBody and gets the class')
+})
+
 test('SearchSelect announces its active option', () => {
   assert.match(ui, /role="combobox" aria-expanded aria-controls=\{listId\} aria-activedescendant=/)
   assert.match(ui, /id=\{listId\} role="listbox"/)

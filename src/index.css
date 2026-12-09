@@ -217,6 +217,16 @@ html[data-contrast] { --mu: color-mix(in oklch, var(--mu) 45%, var(--tx)); --bor
  * gap between rows. Comfortable reproduces the original 8px / 0px. */
 .side-item { padding-top: var(--ui-side-item-py); padding-bottom: var(--ui-side-item-py); }
 .side-rows { display: flex; flex-direction: column; gap: var(--ui-side-item-gap); }
+/* Same trick as .msg-row, for the sidebar: with hundreds of chats every row
+ * cost layout and paint even far off-screen. Skipped rows stay in
+ * find-in-page, the tab order and the accessibility tree; the estimate
+ * matches a single-line row at the middle density, and `auto` remembers the
+ * measured height after a row has rendered once. */
+.side-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2.5rem;
+  contain-intrinsic-block-size: auto 2.5rem;
+}
 
 /* The search / deep-research banner fuses to the composer's edges whatever the
  * density: its negative margins mirror the composer padding token (the fixed
