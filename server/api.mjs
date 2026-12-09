@@ -198,7 +198,10 @@ export async function apiReader(req, env = process.env, opts = {}) {
   const envSuffix = provider.toUpperCase()
   const serverKey = String(env[`READER_API_KEY_${envSuffix}`] || env.READER_API_KEY || '').trim()
   const serverUrl = String(env[`READER_API_URL_${envSuffix}`] || env.READER_API_URL || '').trim()
-  const apiKey = clientKey || serverKey
+  // A server secret only ever goes to the server's own configured reader.
+  // A caller-chosen base URL without its own key runs keyless (fails for
+  // key-requiring providers with missing_key) rather than leaking the secret.
+  const apiKey = clientKey || (clientUrl ? '' : serverKey)
   const baseUrl = clientUrl || serverUrl
   const intParam = (name) => (Number.isInteger(parsed?.[name]) ? parsed[name] : undefined)
   try {

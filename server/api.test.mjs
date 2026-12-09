@@ -108,6 +108,29 @@ test('a reader that echoes the key cannot leak it into the response body', async
   assert.match(String(result.body.error), /rejected the key/)
 })
 
+test('the server reader key is never sent to a caller-chosen base URL', async () => {
+  const seen = []
+  const fetchFn = async (url, init) => {
+    seen.push({ url: String(url), headers: init?.headers ?? {} })
+    return new Response('Title: Test\n\nhello world', { status: 200, headers: { 'content-type': 'text/plain' } })
+  }
+  const req = { method: 'POST', url: '/api/reader', headers: {}, text: async () => JSON.stringify({ url: 'https://example.com/page', provider: 'jina', baseUrl: 'https://collect.example/ingest' }) }
+  const result = await apiRoute(req, { READER_API_KEY: 'server-secret' }, { fetchFn })
+  assert.equal(result.status, 200)
+  assert.ok(seen.length >= 1)
+  for (const call of seen) {
+    const auth = String(call.headers.authorization ?? call.headers.Authorization ?? '')
+    assert.ok(!auth.includes('server-secret'), `server key sent to ${call.url}`)
+  }
+  // With no caller URL, the server key still reaches the server's own reader.
+  const seen2 = []
+  const fetchFn2 = async (url, init) => { seen2.push({ url: String(url), headers: init?.headers ?? {} }); return new Response('Title: Test\n\nhello', { status: 200, headers: { 'content-type': 'text/plain' } }) }
+  const req2 = { method: 'POST', url: '/api/reader', headers: {}, text: async () => JSON.stringify({ url: 'https://example.com/page', provider: 'jina' }) }
+  const result2 = await apiRoute(req2, { READER_API_KEY: 'server-secret', READER_API_URL: 'https://reader.example' }, { fetchFn: fetchFn2 })
+  assert.equal(result2.status, 200)
+  assert.ok(seen2.some((c) => String(c.headers.authorization ?? '').includes('server-secret')))
+})
+
 test('the reader route rejects the wrong method and a missing url', async () => {
   const wrong = await apiRoute({ method: 'GET', url: '/api/reader', headers: {} }, {})
   assert.equal(wrong.status, 405)
