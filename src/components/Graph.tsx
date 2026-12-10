@@ -18,6 +18,8 @@ import {
   regionRuns,
   resolveGraphColor,
   sampleExplicit,
+  barHitAt,
+  capTipLines,
   snapTo,
   type GraphMark,
   type GraphPattern,
@@ -263,7 +265,7 @@ function MarkView({ mark, sx, sy, dark, top, bottom, left, right }: {
 }
 
 type View = { x: [number, number]; y: [number, number] }
-type HoverState = { x: number; y: number; px: number; py: number; snap: SnapHit | null }
+type HoverState = { x: number; y: number; px: number; py: number; snap: SnapHit | null; barIndex?: number }
 
 export function GraphView({ spec, dark, width = 760, height = 430, expanded = false, compact = false }: {
   spec: GraphSpec
@@ -274,12 +276,36 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
   /** Inline mode: no card chrome, full-bleed plot, and one expand control. */
   compact?: boolean
 }) {
+  // An inline figure lands in a narrow column (the reply caps a side figure at
+  // 23rem), and the drawing units then scale down with it: a fixed 760-unit
+  // viewBox printed its 11-unit tick labels at about 5 CSS pixels. Fit the
+  // units to the box the figure is given, so type stays near one CSS pixel at
+  // every width; the expanded view keeps the explicit size it is opened at.
+  const shellRef = useRef<HTMLDivElement | null>(null)
+  const autoFit = compact && !expanded
+  const [fitWidth, setFitWidth] = useState(width)
+  useEffect(() => {
+    if (!autoFit) return
+    const el = shellRef.current
+    if (!el) return
+    const measure = () => setFitWidth((prev) => {
+      const next = clamp(Math.round(el.clientWidth || 0), 300, width)
+      return Math.abs(prev - next) >= 8 ? next : prev
+    })
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [autoFit, width])
+  const viewWidth = autoFit ? fitWidth : width
+  const viewHeight = autoFit ? Math.round(clamp(viewWidth * 0.58, 220, height)) : height
   // Inline figures are narrow, so they spend as little of that width on
   // margins as the tick labels allow and skip the plot frame entirely.
   const margins = compact
     ? { left: spec.yLabel ? 46 : 32, right: 8, top: 8, bottom: spec.xLabel ? 30 : 22 }
     : { left: spec.yLabel ? 76 : 58, right: 22, top: 20, bottom: spec.xLabel ? 58 : 44 }
-  const plot = { x: margins.left, y: margins.top, w: width - margins.left - margins.right, h: height - margins.top - margins.bottom }
+  const plot = { x: margins.left, y: margins.top, w: viewWidth - margins.left - margins.right, h: viewHeight - margins.top - margins.bottom }
   const base = useMemo(() => computeGraphDomain(spec, plot.w / plot.h), [spec, plot.w, plot.h])
   const [view, setView] = useState<View>(base)
   const [hidden, setHidden] = useState<Set<string>>(() => new Set())
@@ -287,7 +313,7 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
   const [dragging, setDragging] = useState(false)
   const [full, setFull] = useState(false)
   const svgRef = useRef<SVGSVGElement | null>(null)
-  const dragRef = useRef<{ x: number; y: number; view: View } | null>(null)
+  const dragRef = useRef<{ x: number; y: number; view: View; touch?: boolean } | null>(null)
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const clipId = `graph-clip-${uid}`
   const titleId = `graph-title-${uid}`
@@ -435,7 +461,7 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
   }), [spec, view, hidden, dark, cols, rows, plot.w, plot.h])
 
   type DrawnSeries =
-    | { key: string; kind: 'bars'; d: string; labels: GraphPoint[]; color: string; width: number; opacity: number }
+    | { key: string; kind: 'bars'; bars: { d: string; point: GraphPoint; label: string; left: number; right: number; top: number; bottom: number }[]; labels: GraphPoint[]; color: string; width: number; opacity: number }
     | { key: string; kind: 'line'; line: string; area: string; labels: GraphPoint[]; color: string; width: number; pattern: GraphPattern; opacity: number }
     | { key: string; kind: 'scatter'; dots: GraphPoint[]; labels: GraphPoint[]; color: string; width: number; opacity: number }
   const drawnSeries = useMemo(() => {
@@ -452,17 +478,17 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
         const unit = series.barWidth ?? (Number.isFinite(gap) && gap > 0 ? gap * 0.7 : 0.6)
         const w = Math.max(1.5, (unit / (view.x[1] - view.x[0])) * plot.w)
         const zero = clamp(sy(0), plot.y, plot.y + plot.h)
-        let d = ''
+        const bars: { d: string; point: GraphPoint; label: string; left: number; right: number; top: number; bottom: number }[] = []
         for (const p of pts) {
           const x = sx(p.x) - w / 2
           const y = clamp(sy(p.y), plot.y, plot.y + plot.h)
           const top = Math.min(y, zero), bottom = Math.max(y, zero)
-          d += `M${px(x)} ${px(top)}h${px(w)}v${px(Math.max(0.6, bottom - top))}h${px(-w)}Z`
+          bars.push({ d: `M${px(x)} ${px(top)}h${px(w)}v${px(Math.max(0.6, bottom - top))}h${px(-w)}Z`, point: p, label: p.label || coord(p.x), left: x, right: x + w, top, bottom })
         }
         // Bars are categorical: every bar gets a tick label, using the point
         // label when one was supplied and its x value otherwise. That keeps the
         // axis readable instead of printing half-way numbers like 1.5 and 2.5.
-        out.push({ key: `series-${i}`, kind: 'bars', d, labels: pts.map((p) => ({ ...p, label: p.label || coord(p.x) })), color, width: series.width, opacity: series.opacity })
+        out.push({ key: `series-${i}`, kind: 'bars', bars, labels: pts.map((p) => ({ ...p, label: p.label || coord(p.x) })), color, width: series.width, opacity: series.opacity })
         return
       }
       const path = pts.map((p) => `${px(sx(p.x))} ${px(sy(p.y))}`)
@@ -480,7 +506,22 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
     return out
   }, [spec, view, hidden, dark, plot.w, plot.h])
 
-  const snapLines = useMemo(() => curves.flatMap((curve) => curve?.snapLines ?? []), [curves])
+  // Series segments join the curves for snapping, so hovering midway along
+  // a line reads the line instead of invented coordinates between points.
+  const seriesSnapLines: SnapLine[] = useMemo(() => {
+    const outSnap: SnapLine[] = []
+    spec.series.forEach((series, i) => {
+      if (hidden.has(`s${i}`) || (series.kind !== 'line' && series.kind !== 'area')) return
+      const pts = series.points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+      if (pts.length < 2) return
+      outSnap.push({ points: pts.map((p) => ({ x: sx(p.x), y: sy(p.y) })), ...(series.label ? { label: series.label } : {}) })
+    })
+    return outSnap
+  }, [spec, view, hidden, plot.w, plot.h])
+  const snapLines = useMemo(() => [...curves.flatMap((curve) => curve?.snapLines ?? []), ...seriesSnapLines], [curves, seriesSnapLines])
+  const barBoxes = useMemo(() => drawnSeries.flatMap((s) => s.kind === 'bars'
+    ? s.bars.map((b) => ({ x: b.point.x, y: b.point.y, label: b.label, left: b.left, right: b.right, top: b.top, bottom: b.bottom }))
+    : []), [drawnSeries])
   const snapAnchors = useMemo<SnapAnchor[]>(() => {
     const out: SnapAnchor[] = []
     for (const p of spec.points) out.push({ x: sx(p.x), y: sy(p.y), kind: 'point', ...(p.label ? { label: p.label } : {}) })
@@ -551,19 +592,66 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
   }
   const insidePlot = (p: Pt) => p.x >= plot.x && p.x <= plot.x + plot.w && p.y >= plot.y && p.y <= plot.y + plot.h
 
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>())
+  const pinchRef = useRef<{ dist: number; midX: number; midY: number; view: View } | null>(null)
   const onPointerDown = (event: ReactPointerEvent<SVGRectElement>) => {
-    if (event.button !== 0) return
+    if (event.button !== 0 && event.pointerType === 'mouse') return
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
     try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* pointer already gone */ }
-    dragRef.current = { x: event.clientX, y: event.clientY, view }
+    if (pointersRef.current.size === 2) {
+      const [a, b] = [...pointersRef.current.values()]
+      pinchRef.current = { dist: Math.hypot(b.x - a.x, b.y - a.y) || 1, midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, view }
+      dragRef.current = null
+      setDragging(false)
+      return
+    }
+    dragRef.current = { x: event.clientX, y: event.clientY, view, touch: event.pointerType !== 'mouse' }
     setDragging(true)
+    // Touch/drag must not leave a stale card behind, but a tap should read
+    // the value under the finger: the move handler below sets it again.
     setHover(null)
   }
+  const readAt = (local: Pt) => {
+    const rect = svgRef.current?.getBoundingClientRect()
+    const tolerance = 14 * (rect && rect.width ? viewWidth / rect.width : 1)
+    const bar = barBoxes.length ? barHitAt(barBoxes, local) : null
+    if (bar) {
+      setHover({ x: bar.x, y: bar.y, px: sx(bar.x), py: local.y, snap: { x: sx(bar.x), y: local.y, kind: 'point', distance: 0, ...(bar.label ? { label: bar.label } : {}) }, barIndex: bar.index })
+      return
+    }
+    const hit = snapTo(snapAnchors, snapLines, local, tolerance)
+    setHover(hit
+      ? { x: mathX(hit.x), y: mathY(hit.y), px: hit.x, py: hit.y, snap: hit }
+      : { x: mathX(local.x), y: mathY(local.y), px: local.x, py: local.y, snap: null })
+  }
   const onPointerMove = (event: ReactPointerEvent<SVGRectElement>) => {
+    if (pointersRef.current.has(event.pointerId)) pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    const pinch = pinchRef.current
+    if (pinch && pointersRef.current.size >= 2) {
+      const [a, b] = [...pointersRef.current.values()]
+      const dist = Math.hypot(b.x - a.x, b.y - a.y) || 1
+      const factor = clamp(pinch.dist / dist, 0.5, 2)
+      const local = localPoint({ clientX: pinch.midX, clientY: pinch.midY })
+      if (local) {
+        const atX = mathX(local.x), atY = mathY(local.y)
+        setView((cur) => clampView({ x: [atX - (atX - cur.x[0]) * factor, atX + (cur.x[1] - atX) * factor], y: [atY - (atY - cur.y[0]) * factor, atY + (cur.y[1] - atY) * factor] }, cur))
+      }
+      pinch.dist = dist
+      pinch.midX = (a.x + b.x) / 2; pinch.midY = (a.y + b.y) / 2
+      return
+    }
     const drag = dragRef.current
+    if (drag && drag.touch) {
+      // One finger scrubs the readout; panning stays with the mouse and with
+      // two fingers (pinch above). Tap or drag on touch reads values.
+      const local = localPoint(event)
+      if (local && insidePlot(local)) readAt(local)
+      return
+    }
     if (drag) {
       const svg = svgRef.current
       const rect = svg?.getBoundingClientRect()
-      const scale = rect && rect.width ? width / rect.width : 1
+      const scale = rect && rect.width ? viewWidth / rect.width : 1
       const dx = (event.clientX - drag.x) * scale
       const dy = (event.clientY - drag.y) * scale
       if (Math.abs(dx) + Math.abs(dy) < 1) return
@@ -580,17 +668,12 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
       if (hover) setHover(null)
       return
     }
-    // The tolerance is in CSS pixels, so it feels the same on a small inline
-    // figure as in the expanded view even though the viewBox is scaled.
-    const rect = svgRef.current?.getBoundingClientRect()
-    const tolerance = 14 * (rect && rect.width ? width / rect.width : 1)
-    const hit = snapTo(snapAnchors, snapLines, local, tolerance)
-    setHover(hit
-      ? { x: mathX(hit.x), y: mathY(hit.y), px: hit.x, py: hit.y, snap: hit }
-      : { x: mathX(local.x), y: mathY(local.y), px: local.x, py: local.y, snap: null })
+    readAt(local)
   }
   const endDrag = (event: ReactPointerEvent<SVGRectElement>) => {
-    if (!dragRef.current) return
+    pointersRef.current.delete(event.pointerId)
+    if (pointersRef.current.size < 2) pinchRef.current = null
+    if (!dragRef.current && !pinchRef.current) return
     dragRef.current = null
     setDragging(false)
     try {
@@ -611,13 +694,19 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
   // Hovering a point, bucket, or curve shows what it is and its exact
   // coordinates, on the axis names when the spec supplied them. The card
   // follows the pointer and is clamped inside the plot.
-  const tipLines = hover ? [
-    ...(hover.snap?.label ? [hover.snap.label.slice(0, 38)] : []),
-    `${spec.xLabel || 'x'} ${coord(hover.x)}`,
-    ...(guideValues.length
-      ? guideValues.map((g) => `${guideValues.length > 1 ? g.label.slice(0, 24) : spec.yLabel || 'y'} ${coord(g.value)}`)
-      : [`${spec.yLabel || 'y'} ${coord(hover.y)}`]),
-  ] : []
+  const isBarHover = hover?.barIndex != null && barBoxes[hover.barIndex] != null
+  const guideOn = guideX != null && !isBarHover && hover?.snap?.kind !== 'point'
+  const rawTipLines = hover ? (isBarHover
+    ? [`${barBoxes[hover.barIndex!].label} · ${spec.yLabel || 'y'} ${coord(hover.y)}`]
+    : [
+        ...(hover.snap?.label ? [hover.snap.label.slice(0, 38)] : []),
+        ...(guideOn ? [] : [`${spec.xLabel || 'x'} ${coord(hover.x)}`]),
+        ...(guideOn && guideValues.length
+          ? guideValues.map((g) => `${guideValues.length > 1 ? g.label.slice(0, 24) : spec.yLabel || 'y'} ${coord(g.value)}`)
+          : [`${spec.yLabel || 'y'} ${coord(hover.y)}`]),
+      ]) : []
+  const tipLines = capTipLines(rawTipLines)
+  const liveText = tipLines.length ? tipLines.join('. ') : ''
   const tipW = Math.min(plot.w - 12, Math.max(64, Math.max(0, ...tipLines.map((l) => l.length)) * 5.9 + 16))
   const tipH = tipLines.length * 13 + 8
   const tipX = hover ? clamp(hover.px + 10, plot.x + 3, Math.max(plot.x + 3, plot.x + plot.w - tipW - 3)) : 0
@@ -629,8 +718,24 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
           and hovering snaps to the nearest labeled point or curve. A card is
           the frame, so the canvas fills it edge to edge; an inline figure has
           no card of its own and frames itself. */}
-      <div className={cx('relative overflow-hidden', compact && 'rounded-lg bg-surf/40 ring-1 ring-bor/70')}>
-        <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="block w-full select-none" role="img" aria-label={aria}>
+      <div ref={shellRef} className={cx('relative overflow-hidden', compact && 'rounded-lg bg-surf/40 ring-1 ring-bor/70')}>
+        <svg ref={svgRef} viewBox={`0 0 ${viewWidth} ${viewHeight}`} className="block w-full select-none outline-none focus-visible:ring-2 focus-visible:ring-ac/60" role="img" aria-label={aria} tabIndex={0}
+          onFocus={() => { if (!hover) { const cxm = mathX(view.x[0] + spanX / 2); const cym = 0; setHover({ x: cxm, y: cym, px: sx(cxm), py: sy(cym), snap: null }) } }}
+          onKeyDown={(e) => {
+            const step = spanX / (e.shiftKey ? 10 : 80)
+            let nx = hover?.x ?? view.x[0] + spanX / 2
+            if (e.key === 'ArrowRight' || e.key === 'ArrowUp') nx += step
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') nx -= step
+            else if (e.key === 'Home') nx = view.x[0]
+            else if (e.key === 'End') nx = view.x[1]
+            else if (e.key === 'Escape') { setHover(null); return }
+            else return
+            e.preventDefault()
+            nx = clamp(nx, view.x[0], view.x[1])
+            const local: Pt = { x: sx(nx), y: hover?.py ?? sy(0) }
+            readAt(local)
+          }}>
+          <title>{graphTitle(spec)}</title>
           <defs>
             <clipPath id={clipId}><rect x={plot.x} y={plot.y} width={plot.w} height={plot.h} rx={8} /></clipPath>
           </defs>
@@ -654,9 +759,11 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
                 strokeLinecap="round" strokeLinejoin="round" strokeDasharray={DASH[curve.pattern]} />
             ))}
 
-            {drawnSeries.map((series) => series && series.kind === 'bars' && (
-              <path key={series.key} d={series.d} fill={series.color} fillOpacity={0.72 * series.opacity} stroke={series.color} strokeOpacity={series.opacity} strokeWidth={1} strokeLinejoin="round" />
-            ))}
+            {drawnSeries.map((series) => series && series.kind === 'bars' && series.bars.map((b, bi) => {
+              const globalIdx = barBoxes.findIndex((bb) => bb.label === b.label && bb.y === b.point.y && bb.x === b.point.x)
+              const hot = hover?.barIndex != null && barBoxes[hover.barIndex] === barBoxes[globalIdx]
+              return <path key={`${series.key}-${bi}`} d={b.d} fill={series.color} fillOpacity={(hot ? 0.95 : 0.72) * series.opacity} stroke={hot ? 'var(--tx)' : series.color} strokeOpacity={series.opacity} strokeWidth={hot ? 2 : 1} strokeLinejoin="round" />
+            }))}
             {drawnSeries.map((series) => series && series.kind === 'line' && (
               <g key={series.key}>
                 {series.area && <path d={series.area} fill={series.color} fillOpacity={0.13 * series.opacity} stroke="none" />}
@@ -685,7 +792,7 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
 
             {/* A single-valued function graph has exactly one y per x, so the
                 cursor becomes a vertical guide with a dot on every curve. */}
-            {guideX != null && (
+            {guideOn && guideX != null && (
               <g data-export-skip pointerEvents="none">
                 <line x1={guideScreenX} y1={plot.y} x2={guideScreenX} y2={plot.y + plot.h} stroke="var(--mu)" strokeWidth={1} strokeDasharray="4 4" opacity={0.65} />
                 {spec.curves.map((curve, i) => {
@@ -712,7 +819,7 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
               </g>
             )}
 
-            {hover && guideX == null && (
+            {hover && guideX == null && !isBarHover && (
               <g data-export-skip pointerEvents="none">
                 <line x1={hover.px} y1={plot.y} x2={hover.px} y2={plot.y + plot.h} stroke="var(--mu)" strokeWidth={1} strokeDasharray="4 4" opacity={0.75} />
                 <line x1={plot.x} y1={hover.py} x2={plot.x + plot.w} y2={hover.py} stroke="var(--mu)" strokeWidth={1} strokeDasharray="4 4" opacity={0.75} />
@@ -738,7 +845,7 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
             )}
 
             <rect x={plot.x} y={plot.y} width={plot.w} height={plot.h} fill="transparent"
-              style={{ cursor: dragging ? 'grabbing' : 'grab', touchAction: expanded ? 'none' : 'pan-y' }}
+              style={{ cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={endDrag}
@@ -768,7 +875,7 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
               keeps its title under the plot, where it cannot cover the bars. */}
           {spec.xLabel && (xAxis && xAxisY < plot.y + plot.h * 0.78
             ? <text x={plot.x + plot.w - 4} y={clamp(xAxisY - 8, plot.y + 14, plot.y + plot.h - 8)} textAnchor="end" fontSize={12} fill="var(--tx)" stroke="var(--surf)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{spec.xLabel}</text>
-            : <text x={plot.x + plot.w / 2} y={height - 12} textAnchor="middle" fontSize={12} fill="var(--tx)">{spec.xLabel}</text>)}
+            : <text x={plot.x + plot.w / 2} y={viewHeight - 12} textAnchor="middle" fontSize={12} fill="var(--tx)">{spec.xLabel}</text>)}
           {spec.yLabel && (yAxis
             ? <text x={clamp(yAxisX + 8, plot.x + 6, plot.x + plot.w - 8)} y={plot.y + 14} textAnchor="start" fontSize={12} fill="var(--tx)" stroke="var(--surf)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{spec.yLabel}</text>
             : <text x={16} y={plot.y + plot.h / 2} textAnchor="middle" fontSize={12} fill="var(--tx)" transform={`rotate(-90 16 ${plot.y + plot.h / 2})`}>{spec.yLabel}</text>)}
@@ -831,6 +938,7 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
         </div>
       )}
 
+      <p className="sr-only" role="status" aria-live="polite">{liveText}</p>
       {spec.errors.length > 0 && (
         <p role="status" className={cx('text-xs text-mu', compact ? 'px-0.5' : 'px-3')}>
           Some parts of the graph could not be drawn. {spec.errors.slice(0, 2).join(' · ')}
