@@ -735,7 +735,7 @@ export function setDynamicTools(specs: Record<string, ToolSpec>): void {
  *  the call in `executeTool`. */
 export const SKILL_BACKED_SCHEMA = { type: 'object', additionalProperties: true }
 
-export function toolsFor(enabled: Record<string, boolean>, provider: Ep['type']) {
+export function toolsFor(enabled: Record<string, boolean>, provider: Ep['type'], skills?: readonly string[]) {
   // NOTE: tools are resolved from the registries (not just the user-facing
   // TOOLS list) so model-decided capabilities like use_skill stay callable
   // without appearing in Settings → Tools.
@@ -752,7 +752,7 @@ export function toolsFor(enabled: Record<string, boolean>, provider: Ep['type'])
   return names.map((name) => {
     // Dynamic (MCP) tools live outside TOOL_REGISTRY, so look in both.
     const spec = TOOL_REGISTRY[name] ?? DYNAMIC_TOOLS[name]
-    const guide = withSkillNotes ? spec.skill : undefined
+    const guide = withSkillNotes && spec.skill && (!skills || skills.includes(spec.skill)) ? spec.skill : undefined
     const description = guide
       ? `${spec.description} Always load the "${guide}" skill with ${SKILL_TOOL_NAME} before calling this tool; it documents every field.`
       : spec.description
@@ -1311,7 +1311,7 @@ export function wire(e: Ep, msgs: Msg[]): Wire[] {
 function findLastIndex<T>(a: T[], f: (x: T) => boolean): number { for (let i = a.length - 1; i >= 0; i--) if (f(a[i])) return i; return -1 }
 function parseArgs(raw: string) { try { const v = JSON.parse(raw || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} } catch { return {} } }
 
-type O = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string; trace?: ReasoningTraceLevel; /** How long to wait for response headers before failing the attempt. */ connectTimeoutMs?: number }
+type O = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string; trace?: ReasoningTraceLevel; /** How long to wait for response headers before failing the attempt. */ connectTimeoutMs?: number; /** Ids of the skills this request may load. A tool manual that is not in the list cannot be pointed at. */ skills?: readonly string[] }
 
 /* A provider that stops sending bytes mid-reply (hung edge, dropped socket
  * with no error) must not leave the UI "thinking" forever: every read is
@@ -1712,7 +1712,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
       text += t
       on(t)
     }
-    x = await stream(e, sys, messages(rounds), onChunk, ac, o, onSummary, toolsFor(enabled, e.type), onToolDelta)
+    x = await stream(e, sys, messages(rounds), onChunk, ac, o, onSummary, toolsFor(enabled, e.type, o.skills), onToolDelta)
     tin += x.tin; tout += x.tout
     genMs += x.genMs; outChars += x.outChars
     // `tin`/`tout` are the cumulative spend across every tool round (used for

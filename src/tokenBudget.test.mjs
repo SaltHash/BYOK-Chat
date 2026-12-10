@@ -120,6 +120,18 @@ test('every tool manual is a built-in skill that is on by default', () => {
   }
 })
 
+test('a manual whose skill is off falls back to the full schema', () => {
+  // Turning Charts off in Settings → Skills must not leave the plot with an
+  // empty schema and an instruction to load a skill use_skill refuses.
+  const ids = DEFAULT_SKILL_STATE.filter((s) => s.enabled && s.id !== 'charts').map((s) => s.id)
+  const graph = toolsFor(enabled, 'openai', ids).find((t) => t.function.name === 'graph').function
+  assert.ok(JSON.stringify(graph.parameters).length > 1000, 'the field guide rides in the schema when its skill is off')
+  assert.doesNotMatch(graph.description, /use_skill/)
+  // The skills that are still on keep their pointer and save the tokens.
+  const artifact = toolsFor(enabled, 'openai', ids).find((t) => t.function.name === 'show_artifact').function
+  assert.match(artifact.description, /"artifacts" skill with use_skill/)
+})
+
 test('without use_skill the full schema comes back, so nothing is lost', () => {
   const graph = toolsFor({ graph: true }, 'openai')[0].function
   assert.ok(JSON.stringify(graph.parameters).length > 1000, 'the field guide rides in the schema when no skill can be loaded')

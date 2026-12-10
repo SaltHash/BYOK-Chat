@@ -799,10 +799,11 @@ export const fetchOptsOf = (prefs: SearchPrefs) => ({
  * params (or none when defaults are pinned), the per-model effort with a
  * saved 'auto' normalised to no level, and — for runs that surface a
  * reasoning trace — which trace to keep. */
-export const streamOptsFor = (params: { def: boolean; max: number; temp: number; topp: number }, effort: string, trace?: ReasoningTraceLevel) => ({
+export const streamOptsFor = (params: { def: boolean; max: number; temp: number; topp: number }, effort: string, trace?: ReasoningTraceLevel, skills?: readonly string[]) => ({
   ...(params.def ? {} : { max: params.max, temp: params.temp, topp: params.topp }),
   effort: effort === 'auto' ? '' : effort,
   ...(trace === undefined ? {} : { trace }),
+  ...(skills === undefined ? {} : { skills }),
 })
 /* The one search call shape (F30): a local mock endpoint answers from the
  * demo corpus, every other endpoint goes through searchWeb with the run's
@@ -2819,7 +2820,7 @@ export const useS = create<S>()(
               // The tool schemas ride with every request but are not part of the
               // system text. Measure them so the token breakdown can show them
               // as their own cost instead of inflating the system prompt.
-              toolDefChars = JSON.stringify(toolsFor(enabledTools, e.type)).length
+              toolDefChars = JSON.stringify(toolsFor(enabledTools, e.type, (p.skills ?? []).map((s) => s.id))).length
               const x = await runToolLoop(e, system, (rounds) => {
                 const partial = { id: mid, r: 'assistant' as const, t: resume?.text ?? '', toolRounds: rounds }
                 // Every provider request is rebuilt from history, so the note
@@ -2830,7 +2831,7 @@ export const useS = create<S>()(
                 txt += t
                 edit(id, mid, (m) => ({ ...m, t: txt }))
                 useLive.getState().pushChunk(mid, t)
-              }, r.ctl, streamOptsFor(q, effort, get().prefs.reasoningTrace ?? 'raw'), (summary, kind) => {
+              }, r.ctl, streamOptsFor(q, effort, get().prefs.reasoningTrace ?? 'raw', (p.skills ?? []).map((s) => s.id)), (summary, kind) => {
                 edit(id, mid, (m) => ({ ...m, reasoning: ((m.reasoning ?? '') + summary).slice(-16000), reasoningKind: m.reasoningKind === 'raw' || kind === 'raw' ? 'raw' : kind }))
               }, (rounds) => {
                 toolRounds.splice(0, toolRounds.length, ...rounds)
