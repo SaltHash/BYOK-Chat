@@ -101,7 +101,28 @@ const FUNCS: Record<string, { min: number; max: number; fn: (a: number[]) => num
 
 type Token = { t: 'num'; v: number } | { t: 'id'; v: string } | { t: 'op'; v: string }
 
-const cleanSource = (raw: string) => String(raw ?? '')
+/** Models copy LaTeX out of their own prose into an equation string. Rewrite the
+ *  handful of constructs a plotted formula actually uses into the small grammar
+ *  below, instead of failing the whole figure on a stray brace or backslash.
+ *  Unknown markup still reaches the tokenizer and still reports a parse error. */
+const fromLatex = (raw: string): string => raw
+  .replace(/^\${1,2}([\s\S]*?)\${1,2}$/, '$1')
+  .replace(/\\(?:d|t)?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/gi, '(($1)/($2))')
+  .replace(/\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}/gi, '(($2)^(1/($1)))')
+  .replace(/\\sqrt\s*\{([^{}]*)\}/gi, 'sqrt($1)')
+  .replace(/\^\s*\{([^{}]*)\}/g, '^($1)')
+  .replace(/_\s*\{[^{}]*\}/g, '')
+  .replace(/[{}]/g, (b) => (b === '{' ? '(' : ')'))
+  .replace(/\\cdot|\\times/gi, '*')
+  .replace(/\\div/gi, '/')
+  .replace(/\\leq?\b/gi, '<=')
+  .replace(/\\geq?\b/gi, '>=')
+  .replace(/\\lt\b/gi, '<')
+  .replace(/\\gt\b/gi, '>')
+  .replace(/\\pi\b/gi, 'pi')
+  .replace(/\\([a-z]+)/gi, '$1')
+
+const cleanSource = (raw: string) => fromLatex(String(raw ?? '')
   .replace(/```[a-z]*/gi, '')
   .replace(/`/g, '')
   .replace(/\\left|\\right|\\,|\\;/gi, '')
@@ -113,7 +134,7 @@ const cleanSource = (raw: string) => String(raw ?? '')
   .replace(/≥/g, '>=')
   .replace(/²/g, '^2')
   .replace(/³/g, '^3')
-  .replace(/\*\*/g, '^')
+  .replace(/\*\*/g, '^'))
   .trim()
 
 function tokenize(raw: string): Token[] {
@@ -133,7 +154,7 @@ function tokenize(raw: string): Token[] {
       i += num[0].length
       continue
     }
-    const id = /^[A-Za-z]+/.exec(s.slice(i))
+    const id = /^(?:log10|log2|[A-Za-z]+)/.exec(s.slice(i))
     if (id) { out.push({ t: 'id', v: id[0].toLowerCase() }); i += id[0].length; continue }
     const op = /^(<=|>=|==|!=|[-+*/^%=<>(),])/.exec(s.slice(i))
     if (op) { out.push({ t: 'op', v: op[1] }); i += op[1].length; continue }
@@ -612,6 +633,20 @@ const normalizeOpacity = (entry: Record<string, unknown> | null | undefined, fal
   return fallback
 }
 
+/** A data point may name its x by category ("Jan"): a bar or line axis is
+ *  ordinal anyway, so the category becomes the point's index and its label.
+ *  `parsePoint` stays strict, because a string x means nothing on a mark,
+ *  a shape, or a loose point. */
+const parseSeriesPoint = (raw: unknown, ordinal: number): GraphPoint | null => {
+  const point = parsePoint(raw)
+  if (point) return point
+  const pair = Array.isArray(raw) ? raw : null
+  const entry = pair ? null : asObject(raw)
+  const y = finite(pair ? pair[1] : entry?.y ?? entry?.[1] ?? entry?.value)
+  const name = text(pair ? pair[0] : entry?.x ?? entry?.category ?? entry?.name, 60)
+  return y != null && name && !/^[\d.+-]/.test(name) ? { x: ordinal, y, label: name } : null
+}
+
 const parsePoint = (raw: unknown): GraphPoint | null => {
   if (Array.isArray(raw) && raw.length >= 2) {
     const x = finite(raw[0]), y = finite(raw[1])
@@ -757,9 +792,10 @@ export function normalizeGraphSpec(raw: unknown): GraphSpec {
   for (const item of seriesList.slice(0, MAX_SERIES)) {
     const entry = asObject(item)
     if (!entry) continue
-    let pts = parseJsonList(entry.points ?? entry.data ?? entry.values ?? entry.coords ?? entry.xy)
-      .map(parsePoint)
-      .filter((p): p is GraphPoint => !!p)
+    const rawPointList = parseJsonList(entry.points ?? entry.data ?? entry.values ?? entry.coords ?? entry.xy)
+    let pts: (GraphPoint & { _idx?: number })[] = rawPointList
+      .map((rawItem, idx) => { const p = parseSeriesPoint(rawItem, idx); return p ? { ...p, _idx: idx } : null })
+      .filter((p): p is GraphPoint & { _idx: number } => !!p)
       .slice(0, MAX_POINTS)
     // Paired columns are a common chart shape: {x: [...], y: [...]}.
     if (!pts.length) {
@@ -769,12 +805,13 @@ export function normalizeGraphSpec(raw: unknown): GraphSpec {
       if (xs && ys) {
         pts = ys.slice(0, MAX_POINTS).flatMap((y, i) => {
           const px = finite(xs[i]), py = finite(y)
-          return px == null || py == null ? [] : [{ x: px, y: py }]
+          return px == null || py == null ? [] : [{ x: px, y: py, _idx: i }]
         })
       }
-      const labels = Array.isArray(entry.labels) ? entry.labels : []
-      if (labels.length) pts = pts.map((p, i) => p.label || typeof labels[i] !== 'string' ? p : { ...p, label: text(labels[i], 60) })
     }
+    const labels = Array.isArray(entry.labels) ? entry.labels : []
+    if (labels.length) pts = pts.map((p) => p.label || typeof labels[p._idx ?? 0] !== 'string' ? p : { ...p, label: text(labels[p._idx!], 60) })
+    pts = pts.map(({ _idx: _drop, ...p }) => p)
     if (!pts.length) continue
     const requested = text(entry.kind ?? entry.type ?? entry.mode, 12).toLowerCase()
     const kind: GraphSeries['kind'] = requested === 'bar' || requested === 'column'
@@ -783,11 +820,13 @@ export function normalizeGraphSpec(raw: unknown): GraphSpec {
         ? 'scatter'
         : requested === 'area' || requested === 'filled'
           ? 'area'
-          : requested === 'line' || entry.connect !== false
-            ? 'line'
-            : 'scatter'
+          : entry.connect === false
+            ? 'scatter'
+            : 'line'
     // A line needs at least two points to be visible; a lone point is a dot.
     const visibleKind: GraphSeries['kind'] = kind === 'line' && pts.length < 2 ? 'scatter' : kind
+    // Lines and areas join points in x order; input order would zigzag.
+    if (visibleKind === 'line' || visibleKind === 'area') pts = [...pts].sort((a, b) => a.x - b.x)
     series.push({
       points: pts,
       kind: visibleKind,
@@ -958,7 +997,14 @@ export function formatTick(value: number, step: number): string {
   if (!Number.isFinite(value)) return ''
   if (Math.abs(value) < Math.max(1e-12, Math.abs(step) * 1e-6)) return '0'
   const abs = Math.abs(value)
-  if (abs >= 1e6 || (abs > 0 && abs < 1e-4)) return value.toExponential(1).replace('e+', 'e')
+  if ((abs > 0 && abs < 1e-4) || (abs >= 1e9 && Math.abs(step) >= 1e6)) {
+    // The exponent form needs enough significant digits that neighbouring
+    // ticks never print the same label: one decimal collapses a 1e-7 step on
+    // a 1e-5 axis into six copies of "1.3e-5". The step sets the precision.
+    const size = Math.abs(step)
+    const digits = Number.isFinite(size) && size > 0 ? Math.max(1, Math.min(15, Math.ceil(Math.log10(abs / size)) + 1)) : 1
+    return value.toExponential(digits - 1).replace(/e\+?/, 'e').replace(/(\.\d*?)0+e/, '$1e').replace(/\.e/, 'e')
+  }
   const decimals = step >= 1 ? 0 : Math.min(6, Math.max(0, Math.ceil(-Math.log10(step))))
   const s = value.toFixed(decimals)
   return s === '-0' || /^-0\.0*$/.test(s) ? s.slice(1) : s
@@ -984,8 +1030,22 @@ export function computeGraphDomain(spec: GraphSpec, aspect = 1.8): { x: [number,
   const acc = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }
   for (const p of spec.points) addBounds(acc, p.x, p.y)
   for (const s of spec.series) for (const p of s.points) addBounds(acc, p.x, p.y)
+  // A bar is drawn centred on its category, so the first and last bars reach
+  // half a bar past the data. Including that half width in the automatic x
+  // bounds keeps the end bars whole instead of clipped by the plot edge.
   let hasBars = false
-  for (const s of spec.series) if (s.kind === 'bar') hasBars = true
+  let barHalf = 0
+  for (const s of spec.series) {
+    if (s.kind === 'area') hasBars = true
+    if (s.kind !== 'bar') continue
+    hasBars = true
+    const xs = [...new Set(s.points.map((p) => p.x))].sort((a, b) => a - b)
+    let gap = Infinity
+    for (let i = 1; i < xs.length; i++) gap = Math.min(gap, xs[i] - xs[i - 1])
+    const unit = s.barWidth ?? (Number.isFinite(gap) && gap > 0 ? gap * 0.7 : 0.6)
+    barHalf = Math.max(barHalf, unit / 2)
+  }
+  if (barHalf > 0 && Number.isFinite(acc.minX)) { acc.minX -= barHalf; acc.maxX += barHalf }
   for (const shape of spec.shapes) {
     if (shape.type === 'segment' || shape.type === 'vector' || shape.type === 'rect') {
       addBounds(acc, shape.from.x, shape.from.y); addBounds(acc, shape.to.x, shape.to.y)
@@ -999,12 +1059,51 @@ export function computeGraphDomain(spec: GraphSpec, aspect = 1.8): { x: [number,
 
   const implicitBounds: { minX: number; maxX: number; minY: number; maxY: number }[] = []
   for (const curve of spec.curves) {
-    if (curve.compiled.kind !== 'implicit' || curve.compiled.relation !== '=') continue
-    const segments = contourSegments(curve.compiled.residual, [-10, 10], [-10, 10], 100, 100)
-    if (!segments.length) continue
-    const b = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }
-    for (const [p, q] of segments) { addBounds(b, p.x, p.y); addBounds(b, q.x, q.y) }
-    if (Number.isFinite(b.minX)) implicitBounds.push(b)
+    if (curve.compiled.kind !== 'implicit') continue
+    // Probe expanding boxes so a far circle or line is still found; stop
+    // once segments sit strictly inside the probe (not touching its edge).
+    let found: { minX: number; maxX: number; minY: number; maxY: number } | null = null
+    for (const half of [10, 100, 1000, 1e4]) {
+      const segments = contourSegments(curve.compiled.residual, [-half, half], [-half, half], 90, 90)
+      if (!segments.length) continue
+      const b = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }
+      for (const [p, q] of segments) { addBounds(b, p.x, p.y); addBounds(b, q.x, q.y) }
+      if (!Number.isFinite(b.minX)) continue
+      const touchesEdge = b.minX <= -half * 0.98 || b.maxX >= half * 0.98 || b.minY <= -half * 0.98 || b.maxY >= half * 0.98
+      if (!touchesEdge) {
+        // A shape smaller than one probe cell is traced on that cell's edges,
+        // so its box says almost nothing about its real size. Look again in a
+        // window at least three cells wide around the trace, and repeat on the
+        // finer result while the bounds keep growing.
+        const cell = (half * 2) / 90
+        let cur = b
+        for (let pass = 0; pass < 3; pass++) {
+          const centreX = (cur.minX + cur.maxX) / 2, centreY = (cur.minY + cur.maxY) / 2
+          const halfX = Math.min(half, Math.max((cur.maxX - cur.minX) * 0.75, cell * 3))
+          const halfY = Math.min(half, Math.max((cur.maxY - cur.minY) * 0.75, cell * 3))
+          const refined = contourSegments(curve.compiled.residual, [centreX - halfX, centreX + halfX], [centreY - halfY, centreY + halfY], 150, 150)
+          if (!refined.length) break
+          const rb = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }
+          for (const [p, q] of refined) { addBounds(rb, p.x, p.y); addBounds(rb, q.x, q.y) }
+          if (!Number.isFinite(rb.minX)) break
+          const grew = rb.minX < cur.minX - 1e-12 || rb.maxX > cur.maxX + 1e-12 || rb.minY < cur.minY - 1e-12 || rb.maxY > cur.maxY + 1e-12
+          cur = rb
+          if (!grew) break
+        }
+        found = cur
+        break
+      }
+      found = b
+      if (half === 1e4) {
+        // Unbounded arm (a long line): keep the touching axis at the familiar
+        // default instead of the whole probe box.
+        if (found.minY <= -half * 0.98) found.minY = -10
+        if (found.maxY >= half * 0.98) found.maxY = 10
+        if (found.minX <= -half * 0.98) found.minX = -10
+        if (found.maxX >= half * 0.98) found.maxX = 10
+      }
+    }
+    if (found) implicitBounds.push(found)
   }
 
   const explicitCurves = spec.curves.filter((c) => c.compiled.kind === 'explicit' && c.compiled.f)
@@ -1018,7 +1117,7 @@ export function computeGraphDomain(spec: GraphSpec, aspect = 1.8): { x: [number,
   let geomMinX = Infinity, geomMaxX = -Infinity
   if (Number.isFinite(acc.minX)) { geomMinX = Math.min(geomMinX, acc.minX); geomMaxX = Math.max(geomMaxX, acc.maxX) }
   for (const b of implicitBounds) { geomMinX = Math.min(geomMinX, b.minX); geomMaxX = Math.max(geomMaxX, b.maxX) }
-  const hasGeometryX = Number.isFinite(geomMinX) && geomMinX < geomMaxX
+  const hasGeometryX = Number.isFinite(geomMinX) && Number.isFinite(geomMaxX)
   if (!xr) {
     if (hasGeometryX) xr = padRange(geomMinX, geomMaxX, 0.14)
     else if (explicitCurves.length) xr = [-10, 10]
@@ -1036,11 +1135,35 @@ export function computeGraphDomain(spec: GraphSpec, aspect = 1.8): { x: [number,
   const fnYs: number[] = []
   for (const curve of explicitCurves) {
     const f = curve.compiled.f!
+    // Two passes: coarse, then denser near the coarse extremes so a narrow
+    // peak between coarse samples still reaches the fit.
+    const coarse: { x: number; y: number }[] = []
     const n = 360
     for (let i = 0; i <= n; i++) {
       const x = xr[0] + ((xr[1] - xr[0]) * i) / n
       const y = f(x)
-      if (Number.isFinite(y) && Math.abs(y) < 1e7) fnYs.push(y)
+      if (Number.isFinite(y) && Math.abs(y) < 1e7) { fnYs.push(y); coarse.push({ x, y }) }
+    }
+    if (coarse.length > 2) {
+      const sortedByY = [...coarse].sort((a, b) => Math.abs(b.y) - Math.abs(a.y))
+      const stepX = (xr[1] - xr[0]) / n
+      // Refinement finds narrow peaks, but beside a pole it only samples
+      // ever-larger values. Skip seeds whose neighbours jump by far more
+      // than the local span (a pole), then densify around the rest.
+      const isPoleSeed = (seed: { x: number; y: number }) => {
+        const near = coarse.filter((p) => Math.abs(p.x - seed.x) <= stepX * 2).map((p) => p.y).sort((a, b) => a - b)
+        if (near.length < 2) return false
+        const jump = near[near.length - 1] - near[0]
+        return jump > 20 * Math.max(1e-9, Math.abs(seed.y)) && Math.sign(near[0]) !== Math.sign(near[near.length - 1])
+      }
+      for (const seed of sortedByY.filter((s) => !isPoleSeed(s)).slice(0, 3)) {
+        for (let k = -20; k <= 20; k++) {
+          const x = seed.x + (stepX * k) / 20
+          if (x < xr[0] || x > xr[1]) continue
+          const y = f(x)
+          if (Number.isFinite(y) && Math.abs(y) < 1e7) fnYs.push(y)
+        }
+      }
     }
   }
   if (!yr) {
@@ -1048,10 +1171,50 @@ export function computeGraphDomain(spec: GraphSpec, aspect = 1.8): { x: [number,
     let hi = hardYs.length ? Math.max(...hardYs) : -Infinity
     if (fnYs.length) {
       fnYs.sort((a, b) => a - b)
-      const pLo = fnYs[Math.floor(fnYs.length * 0.02)]
-      const pHi = fnYs[Math.floor(fnYs.length * 0.98)]
-      lo = Math.min(lo, Math.min(pLo, pHi))
-      hi = Math.max(hi, Math.max(pLo, pHi))
+      const q = (f: number) => fnYs[Math.min(fnYs.length - 1, Math.max(0, Math.floor(fnYs.length * f)))]
+      const q25 = q(0.25), q75 = q(0.75)
+      const spread = q75 - q25
+      const mid = (q25 + q75) / 2
+      let pLo = fnYs[Math.floor(fnYs.length * 0.02)]
+      let pHi = fnYs[Math.floor(fnYs.length * 0.98)]
+      // A pole still leaves a few huge samples inside the 2-98% band, so one
+      // asymptote can set the whole window (1/x fitted +-1116). Clamp them to
+      // the curve's robust spread. A narrow peak has no spread, so it is left
+      // to the percentile and the peak pass untouched.
+      if (spread > 0) {
+        pLo = Math.max(pLo, mid - 6 * spread)
+        pHi = Math.min(pHi, mid + 6 * spread)
+      }
+      const fLo = fnYs[0], fHi = fnYs[fnYs.length - 1]
+      // Percentiles resist a pole (1/x). A narrow genuine peak is not a
+      // pole: its finite range is comparable to the percentile range, so
+      // use the true min/max there and keep the peak visible.
+      const pctRange = Math.max(1e-9, pHi - pLo), fullRange = Math.max(1e-9, fHi - fLo)
+      // A pole dwarfs its percentiles; a real peak (even a narrow one found
+      // by the refinement pass) does not. The refinement pass also samples
+      // next to a pole, so when the true extremes win they must not blow
+      // the view up by orders of magnitude either.
+      if (fullRange > 1000 * pctRange) { lo = Math.min(lo, pLo); hi = Math.max(hi, pHi) }
+      else {
+        // True extremes win. A pole that slipped past the seed filter is
+        // caught here: its extremes dwarf the percentiles by >10x, so fall
+        // back to a percentile band widened modestly instead of the pole.
+        if (fHi - pHi > 10 * pctRange || pLo - fLo > 10 * pctRange) {
+          const band = Math.max(1e-9, (pHi - pLo) * 0.5)
+          lo = Math.min(lo, -band); hi = Math.max(hi, band)
+          lo = Math.min(lo, pLo); hi = Math.max(hi, pHi)
+          const cap = Math.max(Math.abs(pLo), Math.abs(pHi)) * 1.5 + band
+          lo = Math.max(lo, -cap); hi = Math.min(hi, cap)
+        } else { lo = Math.min(lo, fLo); hi = Math.max(hi, fHi) }
+      }
+    }
+    // A pole can still slip a huge fitted height through the percentile
+    // band (its samples near the pole dominate). Cap the auto height at a
+    // few view-widths so one asymptote cannot flatten the plot.
+    if (Number.isFinite(lo) && Number.isFinite(hi) && !hasBars) {
+      const xSpan = Math.max(1e-9, xr[1] - xr[0])
+      const maxH = xSpan * 4
+      if (hi - lo > maxH) { const mid = (lo + hi) / 2; lo = mid - maxH / 2; hi = mid + maxH / 2 }
     }
     yr = Number.isFinite(lo) && Number.isFinite(hi) ? padRange(lo, hi, 0.12) : [-5, 5]
   }
@@ -1081,6 +1244,8 @@ export function computeGraphDomain(spec: GraphSpec, aspect = 1.8): { x: [number,
   if (spec.aspect !== 'auto' && Number.isFinite(aspect) && aspect > 0 && (xAuto || yAuto)) {
     const spanX = xr[1] - xr[0], spanY = yr[1] - yr[0]
     if (xAuto && yAuto) {
+      // Grow only: shrinking one axis to match the other can clip content
+      // that was just fitted (a small far circle lost its top and bottom).
       if (spanX / spanY < aspect) {
         const next = spanY * aspect, mid = (xr[0] + xr[1]) / 2
         xr = [mid - next / 2, mid + next / 2]
@@ -1088,10 +1253,10 @@ export function computeGraphDomain(spec: GraphSpec, aspect = 1.8): { x: [number,
         const next = spanX / aspect, mid = (yr[0] + yr[1]) / 2
         yr = [mid - next / 2, mid + next / 2]
       }
-    } else if (xAuto) {
+    } else if (xAuto && spanX / spanY < aspect) {
       const next = spanY * aspect, mid = (xr[0] + xr[1]) / 2
       xr = [mid - next / 2, mid + next / 2]
-    } else if (yAuto) {
+    } else if (yAuto && spanX / spanY > aspect) {
       const next = spanX / aspect, mid = (yr[0] + yr[1]) / 2
       yr = [mid - next / 2, mid + next / 2]
     }
@@ -1150,7 +1315,33 @@ export function closestOnPolyline(points: Pt[], at: Pt): { x: number; y: number;
   return best
 }
 
-export type SnapAnchor = { x: number; y: number; kind?: 'point' | 'curve'; label?: string }
+export type SnapAnchor = { x: number; y: number; kind?: 'point' | 'curve'; label?: string; value?: number }
+
+/** Pure bar-chart hit test. Hovering anywhere on a bar body reads that bar;
+ *  the pointer x alone picks the nearest bar within its half-width, so the
+ *  gaps between bars stay empty instead of inventing a value. */
+export function barHitAt(
+  bars: { x: number; y: number; label?: string; left: number; right: number; top: number; bottom: number }[],
+  at: Pt,
+): { x: number; y: number; label?: string; index: number } | null {
+  let best: { x: number; y: number; label?: string; index: number } | null = null
+  let bestDist = Infinity
+  bars.forEach((b, i) => {
+    if (at.x < b.left || at.x > b.right || at.y < Math.min(b.top, b.bottom) || at.y > Math.max(b.top, b.bottom)) return
+    const dist = Math.abs(at.x - b.x)
+    if (dist < bestDist) { bestDist = dist; best = { x: b.x, y: b.y, ...(b.label ? { label: b.label } : {}), index: i } }
+  })
+  return best
+}
+
+/** Truncate tooltip lines so a long label cannot be clipped mid-word, and
+ *  cap the card height. */
+export function capTipLines(lines: string[], maxLines = 6, maxChars = 42): string[] {
+  const cut = (s: string) => s.length > maxChars ? `${s.slice(0, Math.max(1, maxChars - 1))}…` : s
+  if (lines.length <= maxLines) return lines.map(cut)
+  const head = lines.slice(0, maxLines - 1).map(cut)
+  return [...head, `+${lines.length - (maxLines - 1)} more`]
+}
 export type SnapLine = { points: Pt[]; label?: string }
 export type SnapHit = { x: number; y: number; kind: 'point' | 'curve'; label?: string; distance: number }
 
