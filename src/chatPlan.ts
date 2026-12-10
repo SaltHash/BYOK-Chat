@@ -68,7 +68,7 @@ export function requestOverhead(
     else delete enabled[SKILL_CREATE_TOOL_NAME]
     if (skills.length) enabled[SKILL_TOOL_NAME] = true
   } else delete enabled[SKILL_CREATE_TOOL_NAME]
-  const defs = toolsFor(enabled, opts.provider ?? 'openai')
+  const defs = toolsFor(enabled, opts.provider ?? 'openai', skills.map((s) => s.id))
   return {
     skillTokens: catalog ? Math.ceil(catalog.length / cpt) : 0,
     toolDefTokens: defs.length ? Math.ceil(JSON.stringify(defs).length / cpt) : 0,
