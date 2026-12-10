@@ -21,7 +21,7 @@ import { Header } from './Header'
 import { MessageActions } from './ReplyActions'
 import { loadChunk } from '../chunkLoad'
 import { ArtifactList } from './Artifact'
-import { replyBlocks, type ReplyBlock, type ReplyEmbed } from '../replyLayout'
+import { replyBlocks, roundEmbeds, type ReplyBlock, type ReplyEmbed } from '../replyLayout'
 import { PathSwitch } from './PathSwitch'
 import { Md, UserText } from './Md'
 import type { CiteMap } from './Rich'
@@ -716,6 +716,15 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
               ? md ? <LiveBlocks text={part.text} fade={fadeMs} cites={cites} fadeFrom={Math.max(0, burstFrom - wordCount(text.slice(0, Math.max(0, text.length - part.text.length))))} fadeTail={fadeTail} /> : <StreamedText text={part.text} fadeMs={fadeMs} from={paced.from - (text.length - part.text.length)} />
               : md ? <Md t={part.text} blocks cites={cites} /> : <span>{part.text}</span>)}
             {part.calls.length > 0 && <ToolTrail calls={part.calls} stateKey={`${mid}:${i}`} />}
+            {/* A figure the round already produced is drawn as soon as the round
+                commits, not when the last word lands: the prose written beside
+                it usually talks about it, and the reader used to wait for the
+                whole reply (often seconds) to see the plot the trail had
+                already reported. The figure moves into its column when the
+                stream ends and the saved-blocks layout takes over. */}
+            {part.calls.length > 0 && roundEmbeds(part.calls.map((c) => ({ ...c, arguments: c.arguments ?? '' }))).map((e) => (
+              <ReplyEmbedView key={e.key} embed={e} />
+            ))}
           </Fragment>
         )
       })}

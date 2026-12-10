@@ -304,10 +304,103 @@ test('hovering reads every curve at the pointer x, near a curve or far from it',
   assert.deepEqual(g.graphValuesAt(spec, 0), [{ label: 'y = x^2', value: 0 }, { label: 'y = 3x', value: 0 }])
 })
 
+test('F1/F3/F4/F7: single x, far implicit, narrow peak, area zero all fit', () => {
+  const one = g.normalizeGraphSpec({ points: [[100, 100]] })
+  const d1 = g.computeGraphDomain(one, 1.8)
+  assert.ok(d1.x[0] < 100 && d1.x[1] > 100)
+  assert.ok(d1.y[0] < 100 && d1.y[1] > 100)
+  const pair = g.normalizeGraphSpec({ points: [[100, 0], [100, 10]] })
+  const d2 = g.computeGraphDomain(pair, 1.8)
+  assert.ok(d2.x[0] < 100 && d2.x[1] > 100)
+  const far = g.normalizeGraphSpec({ equations: ['(x-20)^2+(y-20)^2=1'] })
+  const d3 = g.computeGraphDomain(far, 1.8)
+  assert.ok(d3.x[0] <= 19.01 && d3.x[1] >= 20.99 && d3.y[0] <= 19.01 && d3.y[1] >= 20.99, JSON.stringify(d3))
+  const vert = g.normalizeGraphSpec({ equations: ['x=100'] })
+  const d4 = g.computeGraphDomain(vert, 1.8)
+  assert.ok(d4.x[0] < 100 && d4.x[1] > 100, JSON.stringify(d4))
+  const peak = g.normalizeGraphSpec({ equations: ['y = exp(-100*x^2)'] })
+  const d5 = g.computeGraphDomain(peak, 1.8)
+  assert.ok(d5.y[1] >= 1, `peak should reach 1, got ${d5.y[1]}`)
+  const pole = g.normalizeGraphSpec({ equations: ['y = 1/x'], xRange: [-4, 4] })
+  const d6 = g.computeGraphDomain(pole, 1.8)
+  assert.ok(Number.isFinite(d6.y[0]) && Number.isFinite(d6.y[1]) && d6.y[1] - d6.y[0] < 400)
+  const area = g.normalizeGraphSpec({ series: [{ points: [[0, 100], [1, 200]], kind: 'area' }] })
+  const d7 = g.computeGraphDomain(area, 1.8)
+  assert.ok(d7.y[0] <= 0, `area domain should include 0, got ${d7.y[0]}`)
+})
+
+test('F5/F6/F7: log10 parses, labels stay put, lines sort, ticks distinct', () => {
+  close(g.compileExpression('log10(x)').evaluate(100, 0), 2)
+  close(g.compileExpression('log2(x)').evaluate(8, 0), 3)
+  assert.equal(g.compileExpression('2x').evaluate(3, 0), 6)
+  const spec = g.normalizeGraphSpec({ series: [{ x: [0, 1, 2], y: [1, 'bad', 9], labels: ['a', 'b', 'c'], kind: 'bar' }] })
+  assert.equal(spec.series[0].points.find((p) => p.x === 2).label, 'c')
+  const labelled = g.normalizeGraphSpec({ series: [{ points: [[0, 1], [1, 2]], labels: ['A', 'B'], kind: 'scatter' }] })
+  assert.deepEqual(labelled.series[0].points.map((p) => p.label), ['A', 'B'])
+  const unsorted = g.normalizeGraphSpec({ series: [{ points: [[2, 1], [0, 0], [1, 2]], kind: 'line' }] })
+  assert.deepEqual(unsorted.series[0].points.map((p) => p.x), [0, 1, 2])
+  assert.notEqual(g.formatTick(1000000, 50), g.formatTick(1000050, 50))
+})
+
+test('F1/F9 helpers: barHitAt picks the bar body, capTipLines bounds the card', () => {
+  const bars = [
+    { x: 50, y: 10, label: 'Apples', left: 40, right: 60, top: 20, bottom: 200 },
+    { x: 120, y: 30, label: 'Pears', left: 110, right: 130, top: 20, bottom: 200 },
+  ]
+  assert.equal(g.barHitAt(bars, { x: 55, y: 150 }).label, 'Apples')
+  assert.equal(g.barHitAt(bars, { x: 85, y: 150 }), null)
+  assert.equal(g.barHitAt(bars, { x: 55, y: 250 }), null)
+  const capped = g.capTipLines(Array.from({ length: 12 }, (_, i) => `curve ${i}`))
+  assert.equal(capped.length, 6)
+  assert.match(capped[5], /more/)
+  assert.ok(g.capTipLines(['x'.repeat(80)])[0].length <= 42)
+})
+
 test('marks stay visible in an automatic view and are counted in the summary', () => {
   const spec = g.normalizeGraphSpec({ equations: ['y = x^2'], marks: [{ x: 12, label: 'far' }] })
   const d = g.computeGraphDomain(spec, 1.8)
   assert.ok(d.x[1] >= 12, `mark x should fit, got ${d.x[1]}`)
   assert.ok(d.y[1] >= 144, `mark y should fit, got ${d.y[1]}`)
   assert.match(g.summarizeGraphSpec(spec), /1 marked point/)
+})
+
+test('a bar chart keeps its outer bars whole in an automatic view', () => {
+  for (const xs of [[0, 1], [0, 1, 2], [0, 1, 2, 3]]) {
+    const spec = g.normalizeGraphSpec({ series: [{ x: xs, y: xs.map((_, i) => i + 3), kind: 'bar' }] })
+    const d = g.computeGraphDomain(spec, 1.8)
+    const first = xs[0], last = xs[xs.length - 1]
+    assert.ok(d.x[0] <= first - 0.35, `${xs.length} bars: left edge ${d.x[0]} should reach ${first - 0.35}`)
+    assert.ok(d.x[1] >= last + 0.35, `${xs.length} bars: right edge ${d.x[1]} should reach ${last + 0.35}`)
+  }
+  const wide = g.normalizeGraphSpec({ series: [{ points: [[0, 1], [1, 2], [2, 3]], kind: 'bar', barWidth: 1.6 }] })
+  const d = g.computeGraphDomain(wide, 1.8)
+  assert.ok(d.x[0] <= -0.8 && d.x[1] >= 2.8, `explicit barWidth must fit too, got [${d.x[0]}, ${d.x[1]}]`)
+})
+
+test('connect:false draws dots even when kind:line is also set', () => {
+  const dots = g.normalizeGraphSpec({ series: [{ points: [[1, 1], [2, 2]], kind: 'line', connect: false }] })
+  assert.equal(dots.series[0].kind, 'scatter')
+  const line = g.normalizeGraphSpec({ series: [{ points: [[1, 1], [2, 2]], kind: 'line' }] })
+  assert.equal(line.series[0].kind, 'line')
+  const bare = g.normalizeGraphSpec({ series: [{ points: [[1, 1], [2, 2]], connect: false }] })
+  assert.equal(bare.series[0].kind, 'scatter')
+})
+
+test('a small-magnitude axis prints a distinct label for every tick', () => {
+  const { ticks, step } = g.niceTicks(0.00001234, 0.00001291, 6)
+  const labels = ticks.map((t) => g.formatTick(t, step))
+  assert.equal(new Set(labels).size, labels.length, labels.join(', '))
+  assert.equal(g.formatTick(1.2e-5, 1e-6), '1.2e-5')
+  assert.equal(g.formatTick(1e9, 1e6).includes('e'), true)
+  assert.equal(g.formatTick(0, 0.5), '0')
+})
+
+test('a pole does not set the whole y window', () => {
+  const spec = g.normalizeGraphSpec({ equations: ['y = 1/x'], xRange: [-4, 4] })
+  const d = g.computeGraphDomain(spec, 1.8)
+  assert.ok(d.y[1] - d.y[0] < 400, `1/x y span ${d.y[1] - d.y[0]}`)
+  const tan = g.computeGraphDomain(g.normalizeGraphSpec({ equations: ['y = tan(x)'], xRange: [-4, 4] }), 1.8)
+  assert.ok(tan.y[1] - tan.y[0] < 400, `tan y span ${tan.y[1] - tan.y[0]}`)
+  const peak = g.computeGraphDomain(g.normalizeGraphSpec({ equations: ['y = exp(-100*x^2)'] }), 1.8)
+  assert.ok(peak.y[1] >= 1, `peak top ${peak.y[1]}`)
 })
