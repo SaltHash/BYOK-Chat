@@ -652,7 +652,7 @@ function LiveBlocks({ text, fade, cites, fadeFrom = 0, fadeTail = FADE_TAIL }: {
  * same paced text is only cut where a committed round ends it, and a cut takes
  * effect once the paced text has reached it. A finished piece keeps its place
  * (it is plain, settled text), and only the piece still being written fades. */
-function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: string[]; rounds?: { text?: string; calls: TrailCall[] }[]; cites?: CiteMap; busy: boolean }) {
+function LiveReply({ mid, chunks, rounds, cites, busy, finalReasoning = '' }: { mid: string; chunks: string[]; rounds?: { text?: string; calls: TrailCall[]; reasoning?: string }[]; cites?: CiteMap; busy: boolean; finalReasoning?: string }) {
   const prefs = useS((s) => s.prefs)
   const full = useMemo(() => chunks.join(''), [chunks])
   const latch = useRef<{ md: boolean; pace: boolean; fadeMs: number; resume: boolean } | null>(null)
@@ -716,6 +716,10 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
               ? md ? <LiveBlocks text={part.text} fade={fadeMs} cites={cites} fadeFrom={Math.max(0, burstFrom - wordCount(text.slice(0, Math.max(0, text.length - part.text.length))))} fadeTail={fadeTail} /> : <StreamedText text={part.text} fadeMs={fadeMs} from={paced.from - (text.length - part.text.length)} />
               : md ? <Md t={part.text} blocks cites={cites} /> : <span>{part.text}</span>)}
             {part.calls.length > 0 && <ToolTrail calls={part.calls} stateKey={`${mid}:${i}`} />}
+            {/* The round's reasoning sits under its tool calls, the way the
+                rounds are committed to the body. Live marks every quote as
+                still arriving, so its newest words fade like the prose. */}
+            {part.reasoning && <ReasoningQuote text={part.reasoning} fadeMs={fadeMs} live defaultOpen={prefs.reasoningOpen !== false} />}
             {/* A figure the round already produced is drawn as soon as the round
                 commits, not when the last word lands: the prose written beside
                 it usually talks about it, and the reader used to wait for the
@@ -728,6 +732,7 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
           </Fragment>
         )
       })}
+      {finalReasoning.trim() && <ReasoningQuote text={finalReasoning} fadeMs={fadeMs} live defaultOpen={prefs.reasoningOpen !== false} />}
     </div>
   )
 }
@@ -1019,11 +1024,13 @@ const isSideGraph = (embed: ReplyEmbed) => embed.kind === 'graph' && (embed.call
  * follows its call and top-aligned with it. Floats put a second figure under
  * the first one's bottom, so a figure drifted away from the text it was called
  * to show; one row per figure keeps each one where it belongs. */
-function ReplyBlockView({ blocks, cites, sources, citeOff }: {
+function ReplyBlockView({ blocks, cites, sources, citeOff, fadeMs = 0, reasoningOpen = true }: {
   blocks: ReplyBlock[]
   cites?: CiteMap
   sources: CiteSource[]
   citeOff: boolean
+  fadeMs?: number
+  reasoningOpen?: boolean
 }) {
   const md = (t: string) => <Md t={citeOff ? stripCitations(t) : linkifyCitations(t, sources)} cites={cites} />
   const render = (i: number): { node: ReactNode; next: number } => {
@@ -1034,6 +1041,7 @@ function ReplyBlockView({ blocks, cites, sources, citeOff }: {
       <>
         {b.text && md(b.text)}
         {rest.map((e) => <ReplyEmbedView key={e.key} embed={e} />)}
+        {b.reasoning && <ReasoningQuote text={b.reasoning} fadeMs={fadeMs} defaultOpen={reasoningOpen} />}
       </>
     )
     if (!side.length) return { node: <div key={`block-${i}`}>{head}</div>, next: i + 1 }
@@ -1093,6 +1101,54 @@ function reasoningLines(text: string): string[] {
   return out.filter(Boolean)
 }
 
+/* Reasoning, inline: the same faded colour and word fade as the reply text,
+ * set as a block quote under the tool calls it belongs to. One line per
+ * reasoning entry, so a summary reads as the steps it took rather than one
+ * paragraph. `fadeMs` is the reply's own fade (live or arrival), so the
+ * quote settles with the words around it. */
+function ReasoningQuote({ text, fadeMs = 0, live = false, defaultOpen = true }: { text: string; fadeMs?: number; live?: boolean; defaultOpen?: boolean }) {
+  const lines = reasoningLines(text)
+  const [open, setOpen] = useState(defaultOpen)
+  /* The switch is the starting state of every quote; changing it later
+   * unfolds or folds them all, the way the old box did. */
+  useEffect(() => { setOpen(defaultOpen) }, [defaultOpen])
+  if (!lines.length) return null
+  // Every line except the last is settled by the time a new one starts, so it
+  // renders plain; only the newest line (and, live, the one still arriving)
+  // carries the fading spans the reply text uses.
+  return (
+    <div className="my-2" data-reasoning-trace>
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="inline-flex items-center gap-1.5 text-xs text-mu transition-colors hover:text-tx focus-visible:text-tx">
+        <ChevronRight size={12} className={cx('shrink-0 transition-transform', open && 'rotate-90')} aria-hidden="true" />
+        <span>Reasoning</span>
+      </button>
+      {open && (
+        <div className="mt-1.5 space-y-1 border-l-2 border-ac/40 pl-2.5">
+      {lines.map((entry, i) => {
+        const fresh = live || i === lines.length - 1
+        const units = splitFadeUnits(entry)
+        const cutoff = fresh && fadeMs > 0 ? fadeCutoff(units.length) : units.length
+        return (
+          <p key={i} className="reason-line whitespace-pre-wrap break-words text-xs leading-relaxed text-mu">
+            {units.map((unit, j) => {
+              if (!unit.fade || j < cutoff) return unit.t
+              const { word, gap } = splitWordGap(unit)
+              return (
+                <Fragment key={j}>
+                  <span className="sd-fade" style={{ '--sd-fade-delay': `${fadeDelay(j, cutoff, units.length - cutoff)}ms` } as CSSProperties}>{word}</span>
+                  {gap}
+                </Fragment>
+              )
+            })}
+          </p>
+        )
+      })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; bookmarked: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
   // Granular subscriptions: a streamed chunk only changes `chats`, so these
   // slices stay referentially stable and this message does not re-render
@@ -1102,8 +1158,6 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
   const logDetail = prefs.logDetail ?? 'standard'
   const logTiming = prefs.logTiming !== false
   const logModels = prefs.logModels !== false
-  // Older saved profiles have no value here; they start open, like a new one.
-  const reasoningOpen = prefs.reasoningOpen !== false
   const busy = useS((s) => s.busyChats?.[s.chat] === true)
   const advanced = useS((s) => s.advanced)
   const features = useS((s) => s.features)
@@ -1272,12 +1326,20 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
   const bodyBlocks = useMemo(() => (liveChunks?.length ? null : replyBlocks(displayText, m.toolRounds)), [liveChunks, displayText, m.toolRounds])
   const bodySegments = useMemo(() => (bodyBlocks ? null : splitToolTrail(displayText, m.toolRounds)), [bodyBlocks, displayText, m.toolRounds])
   const bodyHasTrail = !!bodySegments?.some((s) => s.calls.length)
+  /* Where reasoning sits now that it is inline: each round's under its tool
+   * calls, the final round's at the end of the reply. Older replies kept one
+   * blob for the whole reply, so that blob shows under the last tool run (or
+   * alone, when there were no tools) instead of disappearing. */
+  const hasRoundReasoning = (m.toolRounds ?? []).some((r) => r.reasoning?.trim())
+  const finalReasoningText = (m.finalReasoning ?? '').trim() ? m.finalReasoning ?? '' : hasRoundReasoning ? '' : (m.reasoning ?? '')
+  const showFinalReasoning = !!finalReasoningText.trim()
+  const showLegacyReasoning = !hasRoundReasoning && !showFinalReasoning && !!(m.reasoning ?? '').trim()
   /* A reply that finished before a single fading word reached the page — a
    * fast endpoint, or one whose whole answer landed in one frame — fades in as
    * staggered text rather than as one opaque block. Long replies keep the
    * single container fade: thousands of spans would cost more than the effect
    * is worth. */
-  const arrivalSpans = arrivalFade > 0 && !bodyBlocks && !bodyHasTrail && wordCount(citedText) <= FADE_MAX_TAIL
+  const arrivalSpans = arrivalFade > 0 && !bodyBlocks && !bodyHasTrail && !showFinalReasoning && wordCount(citedText) <= FADE_MAX_TAIL
   /* The post-message row waits for the reveal too: a reply that arrived in one
    * frame is finished, but its words are still settling, and "Worked for …"
    * popping in over fading text reads as a second, competing event. */
@@ -1407,14 +1469,15 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
               {(m.t || hasTrail || !!(liveChunks && liveChunks.length) || !!(blocks && blocks.length)) && (
                 <div ref={contentRef} className={cx('inline', arrivalFade > 0 && !arrivalSpans && 'sd-fade-body')} style={arrivalFade > 0 ? ({ '--sd-fade-ms': `${arrivalFade}ms` } as CSSProperties) : undefined}>
                   {liveChunks && liveChunks.length ? (
-                    <LiveReply mid={m.id} chunks={liveChunks} rounds={m.toolRounds} cites={cites} busy={busy} />
+                    <LiveReply mid={m.id} chunks={liveChunks} rounds={m.toolRounds} cites={cites} busy={busy} finalReasoning={(m.finalReasoning ?? '').trim() ? m.finalReasoning : showFinalReasoning ? '' : (m.reasoning ?? '')} />
                   ) : blocks ? (
-                    <ReplyBlockView blocks={blocks} cites={cites} sources={sources} citeOff={searchPrefs?.citeStyle === 'off'} />
+                    <ReplyBlockView blocks={blocks} cites={cites} sources={sources} citeOff={searchPrefs?.citeStyle === 'off'} fadeMs={arrivalFade} reasoningOpen={prefs.reasoningOpen !== false} />
                   ) : hasTrail ? (
                     segments!.map((seg, i) => (
                       <div key={`seg-${i}`} className={i ? 'mt-3' : undefined}>
                         {seg.text && <Md t={searchPrefs?.citeStyle === 'off' ? stripCitations(seg.text) : linkifyCitations(seg.text, sources)} cites={cites} />}
                         {seg.calls.length > 0 && <ToolTrail calls={seg.calls} stateKey={`${m.id}:${i}`} />}
+                        {seg.reasoning && <ReasoningQuote text={seg.reasoning} fadeMs={arrivalFade} defaultOpen={prefs.reasoningOpen !== false} />}
                       </div>
                     ))
                   ) : (
@@ -1435,23 +1498,11 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
         })()}
         {!m.err && <div className="clear-both" aria-hidden="true" />}
       </div>
-      {!m.err && (m.reasoning ?? '').trim() && (
-        <details
-          className="rounded-xl border border-bor/60 bg-bg/40 px-3 py-2"
-          data-reasoning-trace
-          open={reasoningOpen}
-        >
-          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-mu hover:text-tx">
-            {m.reasoningKind === 'raw' ? 'Reasoning trace' : 'Reasoning summary'}
-          </summary>
-          <div className="mt-1.5 max-h-96 overflow-y-auto">
-            <div className="space-y-1 border-l-2 border-ac/40 pl-2.5">
-              {reasoningLines(m.reasoning ?? '').map((entry, i) => (
-                <p key={i} className="reason-line whitespace-pre-wrap break-words text-xs leading-relaxed text-mu">{entry}</p>
-              ))}
-            </div>
-          </div>
-        </details>
+      {!m.err && showFinalReasoning && (
+        <ReasoningQuote text={finalReasoningText} fadeMs={arrivalFade} defaultOpen={prefs.reasoningOpen !== false} />
+      )}
+      {!m.err && showLegacyReasoning && (
+        <ReasoningQuote text={m.reasoning ?? ''} fadeMs={arrivalFade} defaultOpen={prefs.reasoningOpen !== false} />
       )}
       {!m.err && !afterHidden && <GeneratedImages rounds={m.toolRounds} />}
       {!m.err && !afterHidden && <GeneratedFiles rounds={m.toolRounds} />}

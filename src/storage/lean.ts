@@ -27,6 +27,8 @@ export type LeanMessageOptions = {
   toolArgChars?: number
   /** Chars kept from the reasoning summary. 0 drops it. */
   reasoningChars?: number
+  /** Chars kept from each round's reasoning. Falls back to reasoningChars. */
+  roundReasoningChars?: number
   /** Chars kept from research narration fields (note, steer, lead). */
   researchChars?: number
   /** Keep retry alternatives. Off by default: they duplicate reply text. */
@@ -147,20 +149,31 @@ export function leanMessage(value: unknown, opts: LeanMessageOptions = {}): unkn
     else out.toolFinal = clip(out.toolFinal, 600_000)
   }
   const reasoningChars = Math.max(0, Number(opts.reasoningChars ?? 4000) || 0)
+  const roundReasoningChars = opts.roundReasoningChars !== undefined ? Math.max(0, Number(opts.roundReasoningChars) || 0) : reasoningChars
   if (typeof out.reasoning === 'string') {
     if (reasoningChars === 0) delete out.reasoning
     else out.reasoning = clip(out.reasoning, reasoningChars)
   }
+  if (typeof out.finalReasoning === 'string') {
+    if (reasoningChars === 0) delete out.finalReasoning
+    else out.finalReasoning = clip(out.finalReasoning, reasoningChars)
+  }
   if (Array.isArray(out.att)) out.att = (out.att as unknown[]).map(leanAttachment).filter(Boolean)
   if (Array.isArray(out.toolRounds)) {
     const textChars = Math.max(0, Number(opts.toolTextChars ?? 4000) || 0)
-    out.toolRounds = (out.toolRounds as unknown[]).slice(0, 64).map((round) => isObj(round)
-      ? {
+    out.toolRounds = (out.toolRounds as unknown[]).slice(0, 64).map((round) => {
+      if (!isObj(round)) return round
+      const shaped: Obj = {
         ...round,
         text: typeof round.text === 'string' ? clip(round.text, textChars) : round.text,
         calls: arr(round.calls).map((call) => leanCall(call, opts)).filter(Boolean),
       }
-      : round)
+      if (typeof round.reasoning === 'string') {
+        if (roundReasoningChars === 0) delete shaped.reasoning
+        else shaped.reasoning = clip(round.reasoning, roundReasoningChars)
+      }
+      return shaped
+    })
   }
   if (isObj(out.research)) out.research = leanResearch(out.research, opts)
   if (Array.isArray(out.alts)) {

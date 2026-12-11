@@ -84,9 +84,9 @@ export type Attempt = { n: string; m: string; detail?: string; ms?: number; err?
 export type Try = Attempt
 export type Attachment = { name: string; kind: 'img' | 'pdf' | 'txt' | 'media'; size: string; mime?: string; data?: string; text?: string; source?: string; pages?: number; /** Original extracted character count, before the per-file budget. */ chars?: number; /** The text in the prompt is a head/tail excerpt, not the whole file. */ truncated?: boolean; /** Neutral name shown to the model instead of the real file name. */ modelName?: string }
 export type Att = Attachment
-export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; reasoning?: string; /** Whether `reasoning` is the fullest trace the provider supplied or its summary. */ reasoningKind?: 'raw' | 'summary'; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; /** System-prompt, skill-catalog, tool-definition and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; skillTokens?: number; toolDefTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Sent in bare bones mode: only this message, with no system prompt, skill catalog, tool definitions or earlier turns. */ bare?: boolean; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
+export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; reasoning?: string; /** Whether `reasoning` is the fullest trace the provider supplied or its summary. Kept for older replies whose reasoning was not split by round. */ reasoningKind?: 'raw' | 'summary'; /** Reasoning from the final, tool-free round, shown after the last tool run. */ finalReasoning?: string; finalReasoningKind?: 'raw' | 'summary'; toolRounds?: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[]; toolFinal?: string; sys?: string; /** System-prompt, skill-catalog, tool-definition and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; skillTokens?: number; toolDefTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Sent in bare bones mode: only this message, with no system prompt, skill catalog, tool definitions or earlier turns. */ bare?: boolean; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
 export type Msg = Message
-export type Snap = { t: string; by?: string; epName?: string; model?: string; modelLabel?: string; effort?: string; tokens?: number; tokensOut?: number; took?: number; tps?: number; log?: Try[]; err?: boolean; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; workspaceIds?: string[] }
+export type Snap = { t: string; by?: string; epName?: string; model?: string; modelLabel?: string; effort?: string; tokens?: number; tokensOut?: number; took?: number; tps?: number; log?: Try[]; err?: boolean; reasoning?: string; reasoningKind?: 'raw' | 'summary'; finalReasoning?: string; finalReasoningKind?: 'raw' | 'summary'; toolRounds?: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[]; toolFinal?: string; workspaceIds?: string[] }
 /** How much of a model's reasoning a reply asks the provider to return and shows: the fullest trace it actually supplies (`raw`), its summary only (`summarized`), or nothing (`off`). This controls visibility only; the per-model reasoning effort still decides how much the model thinks. */
 export type ReasoningTraceLevel = 'raw' | 'summarized' | 'off'
 export type ReplyMetric = 'tps' | 'tokens' | 'time' | 'cost'
@@ -1081,7 +1081,7 @@ export const errText = (e: Ep, message: unknown) => {
   return verbose ? s.split(e.key || '\u0000').join('•••') : redact(e, s)
 }
 
-const snap = (m: Msg): Snap => ({ t: m.t, by: m.by, epName: m.epName, model: m.model, modelLabel: m.modelLabel, effort: m.effort, tokens: m.tokens, tokensOut: m.tokensOut, took: m.took, tps: m.tps, log: m.log, err: m.err, toolRounds: m.toolRounds, toolFinal: m.toolFinal, workspaceIds: m.workspaceIds })
+const snap = (m: Msg): Snap => ({ t: m.t, by: m.by, epName: m.epName, model: m.model, modelLabel: m.modelLabel, effort: m.effort, tokens: m.tokens, tokensOut: m.tokensOut, took: m.took, tps: m.tps, log: m.log, err: m.err, reasoning: m.reasoning, reasoningKind: m.reasoningKind, finalReasoning: m.finalReasoning, finalReasoningKind: m.finalReasoningKind, toolRounds: m.toolRounds, toolFinal: m.toolFinal, workspaceIds: m.workspaceIds })
 
 function plan(s: S, um: Msg) {
   return planRequest(s, um, DEFAULT_FEATURES)
@@ -2781,7 +2781,8 @@ export const useS = create<S>()(
             useLive.getState().clear(mid)
             await maybeCompact(e)
             if (r.stopped) break
-            const toolRounds: { text: string; calls: ToolResult[] }[] = []
+            const toolRounds: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[] = []
+            let liveReasoning = { text: '', kind: 'summary' as 'raw' | 'summary' }
             // Files this reply has read (or written) already. Workspace edits
             // are refused for anything else, so the model cannot patch text it
             // has never seen in this conversation turn.
@@ -2832,7 +2833,11 @@ export const useS = create<S>()(
                 edit(id, mid, (m) => ({ ...m, t: txt }))
                 useLive.getState().pushChunk(mid, t)
               }, r.ctl, streamOptsFor(q, effort, get().prefs.reasoningTrace ?? 'raw', (p.skills ?? []).map((s) => s.id)), (summary, kind) => {
-                edit(id, mid, (m) => ({ ...m, reasoning: ((m.reasoning ?? '') + summary).slice(-16000), reasoningKind: m.reasoningKind === 'raw' || kind === 'raw' ? 'raw' : kind }))
+                // Draft only: the finished reply stores reasoning per round
+                // (and the final round's separately), so the stream callback
+                // keeps the visible blob to text that has no round yet.
+                liveReasoning = { text: (liveReasoning.text + summary).slice(-16000), kind: liveReasoning.kind === 'raw' || kind === 'raw' ? 'raw' : kind }
+                edit(id, mid, (m) => ({ ...m, reasoning: liveReasoning.text, reasoningKind: liveReasoning.kind }))
               }, (rounds) => {
                 toolRounds.splice(0, toolRounds.length, ...rounds)
                 edit(id, mid, (m) => ({ ...m, toolRounds: [...rounds] }))
@@ -3129,7 +3134,7 @@ export const useS = create<S>()(
               // the tool result — a newly created workspace only has an id in
               // its result).
               const workspaceIds = extractWorkspaceIds(toolRounds.flatMap((r) => r.calls))
-              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt, toolDefChars), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut + ((x as any).cacheRead ?? 0) + ((x as any).cacheWrite ?? 0), tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
+              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt, toolDefChars), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut + ((x as any).cacheRead ?? 0) + ((x as any).cacheWrite ?? 0), tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finalReasoning ? { finalReasoning: x.finalReasoning, finalReasoningKind: x.finalReasoningKind } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
               break
             } catch (x: any) {
               if (r.stopped) break

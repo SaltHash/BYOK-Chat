@@ -13,7 +13,7 @@ export type ToolClause = { kind: ToolKind; text: string; count: number }
  *  rather than a list of tool names. */
 export type ToolSummary = { title: string; clauses: ToolClause[] }
 
-export type TrailSegment = { text: string; calls: TrailCall[] }
+export type TrailSegment = { text: string; calls: TrailCall[]; reasoning?: string }
 
 const argsOf = (raw?: string): Record<string, unknown> => {
   try {
@@ -213,7 +213,7 @@ function failedPhrase(call: TrailCall): string {
  *  into the previous run. Returns null when the saved rounds do not line up
  *  with the text (older replies, resumed text), so callers keep the plain
  *  rendering instead of guessing at a boundary. */
-export function splitToolTrail(text: string, rounds?: { text?: string; calls: TrailCall[] }[]): TrailSegment[] | null {
+export function splitToolTrail(text: string, rounds?: { text?: string; calls: TrailCall[]; reasoning?: string }[]): TrailSegment[] | null {
   if (!rounds?.length) return null
   const out: TrailSegment[] = []
   let rest = text
@@ -226,9 +226,13 @@ export function splitToolTrail(text: string, rounds?: { text?: string; calls: Tr
       if (rest.slice(0, at).trim()) return null
     }
     rest = rest.slice(at + own.length)
-    if (own.trim()) out.push({ text: own.trim(), calls: [...round.calls] })
-    else if (out.length) out[out.length - 1].calls.push(...round.calls)
-    else out.push({ text: '', calls: [...round.calls] })
+    const reason = round.reasoning ?? ''
+    if (own.trim()) out.push({ text: own.trim(), calls: [...round.calls], ...(reason ? { reasoning: reason } : {}) })
+    else if (out.length) {
+      out[out.length - 1].calls.push(...round.calls)
+      if (reason) out[out.length - 1].reasoning = `${out[out.length - 1].reasoning ?? ''}${reason}`
+    }
+    else out.push({ text: '', calls: [...round.calls], ...(reason ? { reasoning: reason } : {}) })
   }
   if (rest.trim()) out.push({ text: rest.trim(), calls: [] })
   return out.some((s) => s.calls.length) ? out : null
@@ -237,7 +241,7 @@ export function splitToolTrail(text: string, rounds?: { text?: string; calls: Tr
 /** One place a committed tool round ends the prose before it. `end` is an
  *  offset into the reply text, so the caller can cut the text it is allowed to
  *  show (the paced prefix) at exactly the same place. */
-export type TrailCut = { end: number; calls: TrailCall[] }
+export type TrailCut = { end: number; calls: TrailCall[]; reasoning?: string }
 
 /** Where each saved round's prose ends, with the calls made at that point.
  *
@@ -247,7 +251,7 @@ export type TrailCut = { end: number; calls: TrailCall[] }
  *  trail may only appear once the prose before it has actually been shown.
  *  Returns null when the saved rounds do not line up with the text (older
  *  replies, resumed text), exactly like `splitToolTrail`. */
-export function trailCuts(text: string, rounds?: { text?: string; calls: TrailCall[] }[]): TrailCut[] | null {
+export function trailCuts(text: string, rounds?: { text?: string; calls: TrailCall[]; reasoning?: string }[]): TrailCut[] | null {
   if (!rounds?.length) return null
   const cuts: TrailCut[] = []
   let at = 0
@@ -260,12 +264,13 @@ export function trailCuts(text: string, rounds?: { text?: string; calls: TrailCa
       // the newline the loop inserted between two rounds, never real prose.
       if (text.slice(at, found).trim()) return null
       at = found + own.length
-      cuts.push({ end: at, calls: [...round.calls] })
+      cuts.push({ end: at, calls: [...round.calls], ...(round.reasoning ? { reasoning: round.reasoning } : {}) })
     } else if (cuts.length) {
       // A round that wrote nothing belongs to the run before it.
       cuts[cuts.length - 1].calls.push(...round.calls)
+      if (round.reasoning) cuts[cuts.length - 1].reasoning = `${cuts[cuts.length - 1].reasoning ?? ''}${round.reasoning}`
     } else {
-      cuts.push({ end: at, calls: [...round.calls] })
+      cuts.push({ end: at, calls: [...round.calls], ...(round.reasoning ? { reasoning: round.reasoning } : {}) })
     }
   }
   return cuts.some((cut) => cut.calls.length) ? cuts : null
@@ -280,12 +285,12 @@ export function trailCuts(text: string, rounds?: { text?: string; calls: TrailCa
  *  unpaced copy of itself at the first tool round. Every piece but the last is
  *  finished writing; the last one is still growing and is the only one that
  *  fades. */
-export function liveTrailParts(raw: string, paced: string, rounds?: { text?: string; calls: TrailCall[] }[]): TrailSegment[] {
+export function liveTrailParts(raw: string, paced: string, rounds?: { text?: string; calls: TrailCall[]; reasoning?: string }[]): TrailSegment[] {
   const parts: TrailSegment[] = []
   let from = 0
   for (const cut of trailCuts(raw, rounds) ?? []) {
     if (cut.end > paced.length) break
-    parts.push({ text: paced.slice(from, cut.end).trim(), calls: cut.calls })
+    parts.push({ text: paced.slice(from, cut.end).trim(), calls: cut.calls, ...(cut.reasoning ? { reasoning: cut.reasoning } : {}) })
     from = cut.end
   }
   // The newline between two rounds is the loop's separator, not prose.

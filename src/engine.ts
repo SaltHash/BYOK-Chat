@@ -86,7 +86,7 @@ export function reasoningPiecesOf(choice: any, root: any, trace: ReasoningTraceL
 
 /** Fold captured pieces into one bounded trace. Once any raw text has landed
  * the trace is raw; summaries only fill in when no raw text arrived. */
-export function foldReasoningPieces(pieces: ReasoningPiece[], existing = '', existingKind: 'raw' | 'summary' | undefined, cap = REASONING_STREAM_CHARS): { text: string; kind: 'raw' | 'summary' } {
+export function foldReasoningPieces(pieces: ReasoningPiece[], existing = '', existingKind?: 'raw' | 'summary', cap = REASONING_STREAM_CHARS): { text: string; kind: 'raw' | 'summary' } {
   let text = existing.slice(-cap)
   let kind: 'raw' | 'summary' = existingKind ?? 'summary'
   for (const p of pieces) {
@@ -1678,10 +1678,11 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
  * it to answer is better than discarding a nearly finished reply. */
 export const TOOL_BUDGET_NOTE = 'The tool budget for this reply is used up, so no further tool calls can run. Answer now from the results already gathered. State what the evidence supports, and name anything that is still unverified instead of guessing or asking for another search.'
 
-export type ToolLoopSeed = { rounds?: { text: string; calls: ToolResult[] }[]; text?: string; roundCount?: number }
+export type ToolLoopSeed = { rounds?: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[]; text?: string; roundCount?: number; finalReasoning?: string; finalReasoningKind?: 'raw' | 'summary' }
 
 export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text: string; calls: ToolResult[] }[]) => Wire[], enabled: Record<string, boolean>, on: (text: string) => void, ac: AbortController, o: O = {}, onSummary: (text: string, kind: 'raw' | 'summary') => void = () => {}, onRound: (rounds: { text: string; calls: ToolResult[] }[]) => void = () => {}, maxRounds = 8, handlers: Record<string, (args: any) => unknown | Promise<unknown>> = {}, onToolDelta: (calls: ToolCall[]) => void = () => {}, execTools: { serialize?: string[]; maxParallel?: number; approve?: (call: ToolCall) => boolean | Promise<boolean> } = {}, seed: ToolLoopSeed = {}) {
-  const rounds: { text: string; calls: ToolResult[] }[] = seed.rounds ? seed.rounds.map((r) => ({ text: r.text, calls: [...r.calls] })) : []
+  const rounds: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[] = seed.rounds ? seed.rounds.map((r) => ({ text: r.text, calls: [...r.calls], ...(r.reasoning ? { reasoning: r.reasoning } : {}), ...(r.reasoningKind ? { reasoningKind: r.reasoningKind } : {}) })) : []
+  let finalReasoning = seed.finalReasoning ? foldReasoningPieces([{ text: seed.finalReasoning, kind: seed.finalReasoningKind ?? 'summary' }]) : null
   let text = seed.text ?? '', finalText = '', tin = 0, tout = 0, contextTin = 0, contextTout = 0, cost = 0, cacheRead = 0, cacheWrite = 0, roundCount = seed.roundCount ?? 0
   /* True when the round cap was reached and the reply had to be written from
    * the results already gathered (surfaced to the user as a partial answer). */
@@ -1699,7 +1700,18 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
   // needs a blank line before its first characters so the two do not run
   // together in the reply.
   let pendingSep = false
+  // Pieces that arrived during the stream currently being read. They belong
+  // to that stream: when it ends in a tool call they travel with that round,
+  // when it ends in an answer they are the final reasoning. Folding them per
+  // stream (instead of into one blob for the whole reply) is what lets
+  // each round keep the thinking that produced its own calls.
+  let streamPieces: ReasoningPiece[] = []
+  const onPiece = (text: string, kind: 'raw' | 'summary') => {
+    onSummary(text, kind)
+    if (text) streamPieces.push({ text, kind })
+  }
   for (;;) {
+    streamPieces = []
     let x
     let sepDone = !pendingSep
     const onChunk = (t: string) => {
@@ -1712,7 +1724,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
       text += t
       on(t)
     }
-    x = await stream(e, sys, messages(rounds), onChunk, ac, o, onSummary, toolsFor(enabled, e.type, o.skills), onToolDelta)
+    x = await stream(e, sys, messages(rounds), onChunk, ac, o, onPiece, toolsFor(enabled, e.type, o.skills), onToolDelta)
     tin += x.tin; tout += x.tout
     genMs += x.genMs; outChars += x.outChars
     // `tin`/`tout` are the cumulative spend across every tool round (used for
@@ -1724,7 +1736,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
     if (typeof (x as { cost?: unknown }).cost === 'number' && Number.isFinite((x as { cost?: number }).cost!) && (x as { cost?: number }).cost! > 0) cost += (x as { cost?: number }).cost!
     if (typeof (x as { cacheRead?: unknown }).cacheRead === 'number' && Number.isFinite((x as { cacheRead?: number }).cacheRead!)) cacheRead += (x as { cacheRead?: number }).cacheRead!
     if (typeof (x as { cacheWrite?: unknown }).cacheWrite === 'number' && Number.isFinite((x as { cacheWrite?: number }).cacheWrite!)) cacheWrite += (x as { cacheWrite?: number }).cacheWrite!
-    if (!x.toolCalls.length) { finalText = x.text; finish = (x as { finish?: string | null }).finish ?? null; break }
+    if (!x.toolCalls.length) { finalText = x.text; finish = (x as { finish?: string | null }).finish ?? null; if (streamPieces.length) finalReasoning = foldReasoningPieces(streamPieces, finalReasoning?.text ?? '', finalReasoning?.kind); break }
     const limited = Number.isFinite(maxRounds) && maxRounds > 0
     if (limited && roundCount >= maxRounds) {
       // The cap is a stopping condition, not a crash: make one last call with
@@ -1743,8 +1755,10 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
         on(t)
       }
       let w: Awaited<ReturnType<typeof stream>>
+      const savedPieces = streamPieces
       try {
-        w = await stream(e, `${sys}${sys ? '\n\n' : ''}${TOOL_BUDGET_NOTE}`, messages(rounds), onWrap, ac, o, onSummary, [], onToolDelta)
+        streamPieces = []
+        w = await stream(e, `${sys}${sys ? '\n\n' : ''}${TOOL_BUDGET_NOTE}`, messages(rounds), onWrap, ac, o, onPiece, [], onToolDelta)
       } catch {
         throw withCode(`Tool execution limit reached (${maxRounds} rounds).`, 'tool_limit')
       }
@@ -1755,13 +1769,16 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
       cacheRead += w.cacheRead || 0
       cacheWrite += w.cacheWrite || 0
       if (w.toolCalls.length) throw withCode(`Tool execution limit reached (${maxRounds} rounds).`, 'tool_limit')
+      if (savedPieces.length) finalReasoning = foldReasoningPieces(savedPieces, finalReasoning?.text ?? '', finalReasoning?.kind)
+      if (streamPieces.length) finalReasoning = foldReasoningPieces(streamPieces, finalReasoning?.text ?? '', finalReasoning?.kind)
       finalText = w.text
       finish = w.finish ?? finish
       break
     }
     roundCount++
     const calls = await executeToolCalls(x.toolCalls, enabled, handlers, execTools)
-    rounds.push({ text: x.text, calls })
+    const folded = streamPieces.length ? foldReasoningPieces(streamPieces) : null
+    rounds.push({ text: x.text, calls, ...(folded ? { reasoning: folded.text, reasoningKind: folded.kind } : {}) })
     onRound(rounds)
     pendingSep = true
     // Render-only widgets (follow-up chips, question cards) produce a fixed
@@ -1772,10 +1789,12 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
     if (x.text.trim() && calls.every((c) => (c.name === 'prompt_chip' || c.name === 'inline_poll') && !c.error)) {
       finalText = x.text
       finish = (x as { finish?: string | null }).finish ?? null
+      const round = rounds[rounds.length - 1]
+      if (round?.reasoning) { finalReasoning = foldReasoningPieces([{ text: round.reasoning, kind: round.reasoningKind ?? 'summary' }], finalReasoning?.text ?? '', finalReasoning?.kind); delete round.reasoning; delete round.reasoningKind }
       break
     }
   }
-  return { text, finalText, rounds, tin, tout, contextTin, contextTout, genMs, outChars, cost, cacheRead, cacheWrite, finish, capped }
+  return { text, finalText, rounds, tin, tout, contextTin, contextTout, genMs, outChars, cost, cacheRead, cacheWrite, finish, capped, finalReasoning: finalReasoning?.text ?? '', finalReasoningKind: finalReasoning?.kind }
 }
 
 export async function testEp(e: Ep) {

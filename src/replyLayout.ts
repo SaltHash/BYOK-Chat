@@ -15,7 +15,7 @@ import { parseArtifactArgs, type ArtifactSpec } from './artifacts'
 import { graphItemCount, normalizeGraphSpec, type GraphPlacement } from './graph'
 
 export type LayoutCall = { id?: string; name: string; arguments: string; error?: boolean }
-export type LayoutRound = { text?: string; calls: LayoutCall[] }
+export type LayoutRound = { text?: string; calls: LayoutCall[]; reasoning?: string }
 
 /** A graph call as the renderer needs it: the raw arguments stay the source of
  *  truth (the plot is redrawn from them, never stored as pixels). */
@@ -27,7 +27,7 @@ export type ReplyEmbed =
 
 /** A piece of the reply: text and, right after it, whatever the model placed
  *  there. `text` is empty on a block that is only embeds. */
-export type ReplyBlock = { text?: string; embeds: ReplyEmbed[] }
+export type ReplyBlock = { text?: string; embeds: ReplyEmbed[]; reasoning?: string }
 
 const argsOf = (raw: string): Record<string, unknown> => {
   try {
@@ -68,8 +68,8 @@ export function replyBlocks(text: string, rounds?: LayoutRound[]): ReplyBlock[] 
   const deferred: ReplyEmbed[] = []
   let cursor = 0
   let buf = ''
-  const cut = (embeds: ReplyEmbed[]) => {
-    if (buf.trim()) out.push({ text: buf, embeds: [] })
+  const cut = (embeds: ReplyEmbed[], reasoning: string) => {
+    if (buf.trim() || reasoning) out.push({ text: buf, embeds: [], ...(reasoning ? { reasoning } : {}) })
     if (embeds.length) out.push({ embeds })
     buf = ''
   }
@@ -84,12 +84,13 @@ export function replyBlocks(text: string, rounds?: LayoutRound[]): ReplyBlock[] 
       }
     }
     const embeds = roundEmbeds(round.calls)
-    if (!embeds.length) continue
+    const reasoning = String(round.reasoning ?? '')
+    if (!embeds.length && !reasoning) continue
     // A round that wrote no text produced its embed at this point in the
     // reply: place it at the cursor, not at the end. A round whose text is not
     // part of this reply at all (a research run writes its report separately)
     // cannot be placed exactly; keep those at the end rather than guessing.
-    if (!t || found >= 0) cut(embeds)
+    if (!t || found >= 0) cut(embeds, reasoning)
     else deferred.push(...embeds)
   }
   buf += source.slice(cursor)

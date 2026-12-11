@@ -1510,3 +1510,44 @@ test('PDF capability no longer changes the wire: the file is not sent', () => {
     assert.match(w[0].content, /no readable text layer/)
   }
 })
+
+test('tool loop keeps each round reasoning with its round and the final reasoning apart', async () => {
+  const originalFetch = globalThis.fetch, originalRaf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
+  const sse = (chunks) => new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
+  let n = 0
+  globalThis.fetch = async () => {
+    n++
+    if (n === 1) return sse([
+      { choices: [{ delta: { reasoning: 'I need the time. ' } }] },
+      { choices: [{ delta: { reasoning_content: 'Checking the clock now.' } }] },
+      { choices: [{ delta: { content: 'Looking it up.' } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'time-1', type: 'function', function: { name: 'time', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] },
+    ])
+    return sse([
+      { choices: [{ delta: { reasoning_summary: 'Got the time. ' } }] },
+      { choices: [{ delta: { reasoning_summary: 'Now I can answer.' } }] },
+      { choices: [{ delta: { content: 'It is noon.' } }] },
+    ])
+  }
+  try {
+    const seen = []
+    const result = await runToolLoop(openai, '', (rounds) => wire(openai, [
+      { id: 'u', r: 'user', t: 'What time is it?' },
+      { id: 'a', r: 'assistant', t: '', toolRounds: rounds },
+    ]), { time: true }, () => {}, new AbortController(), { trace: 'raw' }, (t, kind) => seen.push([t, kind]))
+    assert.equal(result.text, 'Looking it up.\n\nIt is noon.')
+    assert.equal(result.rounds.length, 1)
+    assert.equal(result.rounds[0].reasoning, 'I need the time. Checking the clock now.')
+    assert.equal(result.rounds[0].reasoningKind, 'raw')
+    assert.equal(result.finalReasoning, 'Got the time. Now I can answer.')
+    assert.equal(result.finalReasoningKind, 'summary')
+    // The stream callback still fires for every piece, in order.
+    assert.deepEqual(seen, [
+      ['I need the time. ', 'raw'],
+      ['Checking the clock now.', 'raw'],
+      ['Got the time. ', 'summary'],
+      ['Now I can answer.', 'summary'],
+    ])
+  } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
+})
