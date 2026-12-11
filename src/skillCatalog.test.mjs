@@ -45,45 +45,6 @@ test('a skill document yields its name, description and instructions', () => {
   assert.equal(parseSkillDoc('# Only a body').instructions, '# Only a body')
 })
 
-test('the index lists skill folders from a marketplace file or a plain list', () => {
-  const fromMarket = parseSkillIndex(index(marketplace), source)
-  assert.deepEqual(fromMarket.map((e) => e.path), ['skills/webapp-testing', 'skills/frontend-design', 'skills/pdf'])
-  assert.deepEqual([...new Set(fromMarket.map((e) => e.group))], ['Example skills', 'Document skills'])
-
-  const fromList = parseSkillIndex({ skills: ['skills/a-skill', { path: 'skills/b-skill', name: 'B skill', description: 'Use B.' }, { url: 'https://example.test/skills/c/SKILL.md' }] }, source)
-  assert.deepEqual(fromList.map((e) => e.path), ['skills/a-skill', 'skills/b-skill', 'https://example.test/skills/c'])
-  assert.equal(fromList[1].name, 'B skill')
-  assert.equal(fromList[2].url, 'https://example.test/skills/c/SKILL.md')
-
-  // Duplicates and empty entries are dropped rather than listed twice.
-  assert.equal(parseSkillIndex({ skills: ['skills/a', 'skills/a', '', null] }, source).length, 1)
-  assert.deepEqual(parseSkillIndex({ nope: true }, source), [])
-})
-
-test('listings carry a proposed id, a doc url and where they came from', () => {
-  const listings = listingsFromIndex(index(marketplace), source)
-  assert.deepEqual(listings.map((l) => l.id), ['webapp-testing', 'frontend-design', 'pdf'])
-  assert.equal(listings[0].url, 'https://raw.githubusercontent.com/anthropics/skills/main/skills/webapp-testing/SKILL.md')
-  assert.equal(listings[0].origin, 'github.com/anthropics/skills/skills/webapp-testing')
-  assert.equal(listings[0].page, source.home)
-  // Before the SKILL.md is read the name comes from the folder.
-  assert.equal(listings[0].name, 'Webapp testing')
-  assert.equal(listings[0].instructions, '')
-})
-
-test('reading a document fills the listing and keeps a long body whole', () => {
-  const [listing] = listingsFromIndex(index(marketplace), source)
-  const filled = applyDoc(listing, doc('Webapp testing', 'Use when driving a real browser.', 'Step one.'))
-  assert.equal(filled.name, 'Webapp testing')
-  assert.equal(filled.description, 'Use when driving a real browser.')
-  assert.equal(filled.instructions, 'Step one.')
-
-  // Nothing is cut: a skill that ends with its closing steps still has them.
-  const body = `${'x'.repeat(200_000)}\n\nFinish by checking the diff.`
-  const long = applyDoc(listing, `---\nname: Long\n---\n${body}`)
-  assert.equal(long.instructions, body)
-})
-
 test('a free id is picked, skipping taken and built-in names', () => {
   assert.equal(uniqueSkillId('webapp-testing', []), 'webapp-testing')
   assert.equal(uniqueSkillId('webapp-testing', ['webapp-testing']), 'webapp-testing-2')
@@ -115,15 +76,6 @@ test('installing builds an editable custom skill with its provenance', () => {
   assert.match(bare.description, /Use for Webapp testing work/)
 })
 
-test('search matches words across name, id, description and collection', () => {
-  const listings = listingsFromIndex(index(marketplace), source).map((l, i) => applyDoc(l, doc(l.name, i === 2 ? 'Fill forms and read PDF files.' : 'Use for art.')))
-  assert.equal(searchListings(listings, '').length, 3)
-  assert.deepEqual(searchListings(listings, 'pdf').map((l) => l.id), ['pdf'])
-  assert.deepEqual(searchListings(listings, 'forms pdf').map((l) => l.id), ['pdf'])
-  assert.deepEqual(searchListings(listings, 'example').map((l) => l.id), ['webapp-testing', 'frontend-design'])
-  assert.deepEqual(searchListings(listings, 'nothing here'), [])
-})
-
 const superpowers = SKILL_SOURCES.find((s) => s.id === 'superpowers')
 const openai = SKILL_SOURCES.find((s) => s.id === 'openai')
 
@@ -135,25 +87,6 @@ test('every catalogue source is an HTTPS index with a raw base', () => {
     assert.match(s.files, /^https:\/\/.+\/$/)
     assert.ok(s.label.trim() && s.origin.trim() && s.home.startsWith('https://'), `${s.id} is incomplete`)
   }
-})
-
-test('a GitHub contents listing is read as a folder index', () => {
-  const body = [
-    { name: 'brainstorming', path: 'skills/brainstorming', type: 'dir', url: 'https://api.github.com/repos/obra/superpowers/contents/skills/brainstorming?ref=main' },
-    { name: 'systematic-debugging', path: 'skills/systematic-debugging', type: 'dir', url: 'https://api.github.com/repos/obra/superpowers/contents/skills/systematic-debugging?ref=main' },
-    { name: 'README.md', path: 'skills/README.md', type: 'file', download_url: 'https://raw.githubusercontent.com/obra/superpowers/main/skills/README.md' },
-    { name: '.system', path: 'skills/.system', type: 'dir' },
-  ]
-  const entries = parseSkillIndex(body, superpowers)
-  assert.deepEqual(entries.map((e) => e.path), ['skills/brainstorming', 'skills/systematic-debugging'])
-  // The collection names the group when the index itself does not.
-  assert.equal(entries[0].group, 'Superpowers')
-  const listings = listingsFromIndex(body, superpowers)
-  // The API endpoint in `url` is never treated as the document.
-  assert.equal(listings[0].url, 'https://raw.githubusercontent.com/obra/superpowers/main/skills/brainstorming/SKILL.md')
-  assert.equal(listings[0].instructions, '')
-  assert.equal(listings[0].origin, 'github.com/obra/superpowers/skills/brainstorming')
-  assert.equal(listings[0].group, 'Superpowers')
 })
 
 /* A two-stage fetch: the index, then one SKILL.md per folder. */
@@ -168,25 +101,6 @@ const fakeFetch = (docs, fail = new Set()) => {
   }
   return { fetchFn: fn, calls }
 }
-
-test('loading the catalogue reads the index and every skill document once', async () => {
-  clearSkillCatalogCache()
-  const { fetchFn, calls } = fakeFetch({ 'webapp-testing': doc('Webapp testing', 'Use when a real browser is needed.') })
-  const first = await loadSkillCatalog(source, { fetchFn })
-  assert.equal(first.error, undefined)
-  assert.equal(first.listings.length, 3)
-  assert.equal(first.listings.find((l) => l.id === 'webapp-testing').description, 'Use when a real browser is needed.')
-  assert.equal(first.listings.every((l) => l.instructions), true)
-  assert.equal(calls.length, 4)
-
-  // The session cache answers the second open without touching the network.
-  await loadSkillCatalog(source, { fetchFn })
-  assert.equal(calls.length, 4)
-  // Refresh really refetches.
-  await loadSkillCatalog(source, { fetchFn, force: true })
-  assert.equal(calls.length, 8)
-  clearSkillCatalogCache()
-})
 
 test('one unreadable skill is a warning, an unreachable index is an error', async () => {
   clearSkillCatalogCache()

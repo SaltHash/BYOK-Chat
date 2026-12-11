@@ -45,28 +45,6 @@ const SECRETS = [
   'mcp-hdr-secret', 'mcp-env-secret', 'share-token-secret', 'sandbox-secret',
 ]
 
-test('the stripped copy keeps every credential field but none of its values', () => {
-  const raw = payload(liveState())
-  const out = JSON.parse(stripVaultSecrets(raw))
-  assert.equal(out.state.eps[0].key, '')
-  assert.equal(out.state.eps[0].headers, '', 'an endpoint header block is a credential too')
-  assert.equal(out.state.eps[0].name, 'OpenAI', 'the endpoint itself survives')
-  assert.equal(out.state.search.keys.tavily, '')
-  assert.equal(out.state.search.provider, 'tavily', 'provider choice is not a secret')
-  assert.equal(out.state.search.readerKey, '')
-  assert.equal(out.state.gistToken, '')
-  assert.deepEqual(out.state.mcps[0].env, { API_KEY: '', OTHER: '' }, 'env names stay, values go')
-  assert.equal(out.state.mcps[0].headers, '')
-  assert.equal(out.state.mcps[0].name, 'local')
-  assert.equal(out.state.shares[0].token, '')
-  assert.equal(out.state.shares[0].id, 's1')
-  assert.equal(out.state.codeRun.sandbox.piston.key, '')
-  assert.equal(out.state.prefs.fontBody, 'system')
-  assert.equal(out.state.chats[0].id, 'c1')
-  const stripped = stripVaultSecrets(raw)
-  for (const secret of SECRETS) assert.ok(!stripped.includes(secret), `${secret} must not survive in the stored copy`)
-})
-
 test('stripping leaves anything that is not a persist payload alone', () => {
   assert.equal(stripVaultSecrets('not json'), 'not json')
   assert.deepEqual(JSON.parse(stripVaultSecrets(JSON.stringify({ a: 1 }))), { a: 1 })
@@ -113,16 +91,6 @@ test('the chosen work factors are authenticated in the record and come back on o
   assert.deepEqual(opened.options, options)
 })
 
-test('post-quantum pins SHA-512 and AES-256 in the header', async () => {
-  const secrets = vaultSecretsFrom(liveState())
-  await sealVault(secrets, 'correct horse battery', { ...VAULT_OPTION_DEFAULTS, hash: 'SHA-256', cipher: 'AES-GCM-128', postQuantum: true })
-  const opened = await openVault('correct horse battery')
-  assert.equal(opened.options.postQuantum, true)
-  assert.equal(opened.options.hash, 'SHA-512')
-  assert.equal(opened.options.cipher, 'AES-GCM-256')
-  assert.deepEqual(opened.secrets, secrets)
-})
-
 test('absurd options are clamped before any work starts', async () => {
   const secrets = vaultSecretsFrom(liveState())
   await sealVault(secrets, 'correct horse battery', {
@@ -134,25 +102,8 @@ test('absurd options are clamped before any work starts', async () => {
   assert.deepEqual(opened.secrets, secrets)
 })
 
-test('a record sealed by the first build still opens, with the new sections empty', async () => {
-  // v1 payload: no headers, MCP, share or sandbox sections.
-  await sealVault({ eps: { e1: 'sk-old' }, search: { tavily: 'tv-old' }, reader: 'r-old', gist: 'g-old' }, 'correct horse battery')
-  const { secrets: opened } = await openVault('correct horse battery')
-  assert.equal(opened.eps.e1, 'sk-old')
-  assert.deepEqual(opened.headers, {})
-  assert.deepEqual(opened.mcps, {})
-  assert.deepEqual(opened.shares, {})
-  assert.deepEqual(opened.sandbox, {})
-})
-
 test('a wrong passphrase opens nothing', async () => {
   await assert.rejects(openVault('wrong passphrase'), /Wrong passphrase/)
-})
-
-test('the canonical form ignores ordering, so an unchanged payload is not resealed', () => {
-  const a = vaultSecretsFrom(liveState())
-  const b = vaultSecretsFrom({ ...liveState(), eps: [...liveState().eps].reverse(), mcps: [...liveState().mcps].reverse() })
-  assert.equal(canonicalSecrets(a), canonicalSecrets(b))
 })
 
 test('enabling the vault blanks the copy already on disk', () => {

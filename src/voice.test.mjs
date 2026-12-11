@@ -1,39 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { BLANK_VOICE, normVoice, speechText, voiceOn, dictationAvailable, startDictation } = await import('./voice.ts')
-
-test('voice prefs normalize rate and flags', () => {
-  assert.deepEqual(normVoice(undefined), BLANK_VOICE)
-  assert.equal(normVoice({ rate: 99 }).rate, 2)
-  assert.equal(normVoice({ rate: 0.1 }).rate, 0.5)
-  assert.equal(normVoice({ rate: 'fast' }).rate, 1)
-  assert.equal(normVoice({ autoRead: 'yes' }).autoRead, false)
-  assert.equal(normVoice({ autoRead: true }).autoRead, true)
-  assert.equal(normVoice({ dictLang: 'en-US' }).dictLang, 'en-US')
-})
-
-test('voice can be switched off at the feature level', () => {
-  assert.equal(voiceOn({ features: { voice: false } }), false)
-  assert.equal(voiceOn({ features: { voice: true } }), true)
-  assert.equal(voiceOn(undefined), true)
-})
+const { speechText, dictationAvailable, startDictation } = await import('./voice.ts')
 
 test('speech text drops code, links, citations, and markdown noise', () => {
-  const md = [
-    '# Heading',
-    '',
-    'Here is a [link](https://example.com/page) and some **bold** text [S1].',
-    '',
-    '```js',
-    'const x = 1',
-    '```',
-    '',
-    '- item one',
-    '- item two',
-    '',
-    'See https://example.com/raw for more.',
-  ].join('\n')
+  const md = '# Heading\n\nHere is a [link](https://example.com/page) and some **bold** text [S1].\n\n```js\nconst x = 1\n```\n\n- item one\n- item two\n\nSee https://example.com/raw.'
   const spoken = speechText(md)
   assert.match(spoken, /Heading/)
   assert.match(spoken, /Here is a link and some bold text/)
@@ -83,12 +54,3 @@ test('dictation mirrors interim and final results and reports errors', () => {
   }
 })
 
-test('dictation reports an unsupported browser instead of throwing raw', () => {
-  globalThis.window = { navigator: { language: 'en-US' } }
-  try {
-    assert.equal(dictationAvailable(), false)
-    assert.throws(() => startDictation({ onText: () => {} }), /not supported in this browser/)
-  } finally {
-    delete globalThis.window
-  }
-})

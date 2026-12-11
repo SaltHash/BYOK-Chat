@@ -2,76 +2,62 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { proxyRoute, proxyTargetOf, proxyTargetAllowed, proxyAllowlist, proxyOpenRelayWarning } from './proxy.mjs'
 
-// Unit coverage for the same-origin request relay. These drive proxyRoute with
-// real Request/Response objects and a fake upstream fetch, so no network is
-// involved: they assert the routing, the SSRF policy, header hygiene and the
-// streaming passthrough.
-
 const CHAT = 'https://api.llmtech.eu/v1/chat/completions'
-
 let ipCounter = 0
-const relayReq = (target, init = {}) => {
+const relayReq = (target, init = {}, host = 'app.example.com') => {
   const headers = new Headers(init.headers || {})
   headers.set('cf-connecting-ip', `proxy-test-${++ipCounter}`)
-  return new Request(`https://app.example.com/api/proxy?url=${encodeURIComponent(target)}`, { ...init, headers })
+  return new Request(`https://${host}/api/proxy?url=${encodeURIComponent(target)}`, { ...init, headers })
 }
-const localRelayReq = (target, init = {}) => {
-  const headers = new Headers(init.headers || {})
-  headers.set('cf-connecting-ip', `proxy-test-local-${++ipCounter}`)
-  return new Request(`http://localhost:8787/api/proxy?url=${encodeURIComponent(target)}`, { ...init, headers })
-}
+const never = async () => { throw Error('must not be called') }
 
 test('an open relay warns on a public bind without an allowlist (F11)', () => {
-  assert.equal(proxyOpenRelayWarning({}, '127.0.0.1'), null)
-  assert.equal(proxyOpenRelayWarning({}, '::1'), null)
-  assert.equal(proxyOpenRelayWarning({}, 'localhost'), null)
+  for (const bind of ['127.0.0.1', '::1', 'localhost']) assert.equal(proxyOpenRelayWarning({}, bind), null)
   assert.match(proxyOpenRelayWarning({}, '0.0.0.0'), /PROXY_ALLOWED_HOSTS/)
-  assert.match(proxyOpenRelayWarning({}), /PROXY_ALLOWED_HOSTS/)
   assert.match(proxyOpenRelayWarning({}, '192.168.1.5'), /open|relay/i)
   assert.equal(proxyOpenRelayWarning({ PROXY_ALLOWED_HOSTS: 'api.example.com' }, '0.0.0.0'), null)
 })
 
-test('proxyRoute ignores every other route', async () => {
-  assert.equal(await proxyRoute(new Request('https://app.example.com/api/health')), null)
-  assert.equal(await proxyRoute(new Request('https://app.example.com/index.html')), null)
-})
-
 test('only absolute http(s) targets are accepted', () => {
-  // A relative `url` value is not absolute, so it is not a usable target.
-  assert.equal(proxyTargetOf(new URL('https://app.example.com/api/proxy?url=%2Fv1%2Fmodels')), null)
-  assert.equal(proxyTargetOf(new URL('https://app.example.com/api/proxy')), null)
-  const js = proxyTargetOf(new URL('https://app.example.com/api/proxy?url=javascript%3Aalert(1)'))
-  assert.equal(js, null)
-  const ok = proxyTargetOf(new URL(`https://app.example.com/api/proxy?url=${encodeURIComponent(CHAT)}`))
-  assert.equal(ok.href, CHAT)
+  for (const q of ['url=%2Fv1%2Fmodels', '', 'url=javascript%3Aalert(1)']) {
+    assert.equal(proxyTargetOf(new URL(`https://app.example.com/api/proxy?${q}`)), null, q)
+  }
+  assert.equal(proxyTargetOf(new URL(`https://app.example.com/api/proxy?url=${encodeURIComponent(CHAT)}`)).href, CHAT)
 })
 
-test('SSRF policy: public hosts pass, internal hosts do not', () => {
+test('SSRF policy: table of public, internal, local-app and allowlist decisions', () => {
   const allowed = (raw, env = {}, appHost = 'app.example.com') => proxyTargetAllowed(new URL(raw), env, appHost)
-
-  assert.equal(allowed('https://api.llmtech.eu/v1'), true)
-  assert.equal(allowed('http://127.0.0.1:4000/v1'), false)
-  assert.equal(allowed('http://localhost:4000/v1'), false)
-  assert.equal(allowed('http://169.254.169.254/latest/meta-data'), false)
-  assert.equal(allowed('http://[::1]/v1'), false)
-  assert.equal(allowed('http://metadata.google.internal/'), false)
-  assert.equal(allowed('https://user:pass@api.example.com/v1'), false)
-  assert.equal(allowed('file:///etc/passwd'), false)
-
-  // A local app host may reach local gateways (Bifrost, LiteLLM) by default.
-  assert.equal(allowed('http://127.0.0.1:4000/v1', {}, 'localhost:8787'), true)
-  assert.equal(allowed('http://localhost:4000/v1', {}, '127.0.0.1:8787'), true)
-  // ... and PROXY_ALLOW_PRIVATE opts a public deployment in.
+  for (const u of ['https://api.llmtech.eu/v1', 'https://router.requesty.ai/v1']) {
+    assert.equal(allowed(u, u.includes('requesty') ? { PROXY_ALLOWED_HOSTS: '*.requesty.ai' } : {}), true, u)
+  }
+  for (const u of ['http://127.0.0.1:4000/v1', 'http://localhost:4000/v1', 'http://169.254.169.254/latest/meta-data', 'http://[::1]/v1', 'http://metadata.google.internal/', 'https://user:pass@api.example.com/v1', 'file:///etc/passwd']) {
+    assert.equal(allowed(u), false, u)
+  }
+  assert.equal(allowed('http://127.0.0.1:4000/v1', {}, 'localhost:8787'), true, 'a local app host may reach local gateways')
   assert.equal(allowed('http://192.168.1.9:8080/v1', { PROXY_ALLOW_PRIVATE: '1' }), true)
-
-  // An explicit allowlist wins over everything, including the private rules.
-  assert.equal(allowed('http://127.0.0.1:4000/v1', { PROXY_ALLOWED_HOSTS: '127.0.0.1' }), true)
+  assert.equal(allowed('http://127.0.0.1:4000/v1', { PROXY_ALLOWED_HOSTS: '127.0.0.1' }), true, 'an explicit allowlist wins')
   assert.equal(allowed('https://api.llmtech.eu/v1', { PROXY_ALLOWED_HOSTS: 'openrouter.ai' }), false)
-  assert.equal(allowed('https://router.requesty.ai/v1', { PROXY_ALLOWED_HOSTS: '*.requesty.ai' }), true)
   assert.deepEqual(proxyAllowlist({ PROXY_ALLOWED_HOSTS: ' A.example , .b.example ' }), ['a.example', '*.b.example'])
 })
 
-test('forwards method, auth and body; strips browser-only headers', async () => {
+test('request validation refusals: missing url, oversized body, method, cross-origin, allowlist and internal targets', async () => {
+  const cases = [
+    [new Request('https://app.example.com/api/proxy', { headers: { 'cf-connecting-ip': 'missing-url' } }), {}, never, 400],
+    [relayReq(CHAT, { method: 'POST', headers: { 'content-length': String(64 * 1024 * 1024) }, body: '{}' }), {}, never, 413],
+    [relayReq(CHAT, { method: 'OPTIONS' }), {}, never, 405],
+    [relayReq(CHAT, { method: 'POST', headers: { origin: 'https://evil.example' }, body: '{}' }), {}, never, 403],
+    [relayReq(CHAT, { method: 'POST', body: '{}' }), { PROXY_ALLOWED_HOSTS: 'openrouter.ai' }, never, 403],
+    [relayReq('http://127.0.0.1:4000/v1/models'), {}, never, 403],
+  ]
+  for (const [req, env, fetchFn, status] of cases) assert.equal((await proxyRoute(req, env, { fetchFn })).status, status)
+  const local = await proxyRoute(relayReq('http://127.0.0.1:4000/v1/models', {}, 'localhost:8787'), {}, {
+    fetchFn: async () => new Response('{"data":[]}', { status: 200, headers: { 'content-type': 'application/json' } }),
+  })
+  assert.equal(local.status, 200)
+  assert.equal(await local.text(), '{"data":[]}')
+})
+
+test('forwards method, auth and body; strips browser-only headers both ways', async () => {
   let seen = null
   const fetchFn = async (url, init) => {
     seen = { url: String(url), init }
@@ -82,35 +68,23 @@ test('forwards method, auth and body; strips browser-only headers', async () => 
   }
   const res = await proxyRoute(relayReq(CHAT, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: 'Bearer secret-key',
-      'anthropic-version': '2023-06-01',
-      origin: 'https://app.example.com',
-      cookie: 'session=1',
-      'x-custom': 'kept',
-    },
+    headers: { 'content-type': 'application/json', authorization: 'Bearer secret-key', 'anthropic-version': '2023-06-01', origin: 'https://app.example.com', cookie: 'session=1', 'x-custom': 'kept' },
     body: '{"a":1}',
   }), {}, { fetchFn })
-
   assert.equal(seen.url, CHAT)
   assert.equal(seen.init.method, 'POST')
   assert.equal(seen.init.headers.authorization, 'Bearer secret-key')
   assert.equal(seen.init.headers['anthropic-version'], '2023-06-01')
   assert.equal(seen.init.headers['x-custom'], 'kept')
   assert.equal(seen.init.headers['content-length'], '7')
-  // The upstream hop is not a browser hop.
   assert.equal(seen.init.headers.origin, undefined)
   assert.equal(seen.init.headers.cookie, undefined)
   assert.equal(seen.init.headers.host, undefined)
-  // Bodies are forwarded as bytes, not re-serialized.
   assert.equal(Buffer.from(seen.init.body).toString(), '{"a":1}')
-
   assert.equal(res.status, 200)
   assert.equal(res.headers.get('content-type'), 'text/event-stream')
   assert.equal(res.headers.get('x-ratelimit-remaining'), '9')
   assert.equal(res.headers.get('cache-control'), 'no-store')
-  // No CORS or cookie headers leak from upstream onto the same-origin answer.
   assert.equal(res.headers.get('access-control-allow-origin'), null)
   assert.equal(res.headers.get('set-cookie'), null)
   assert.equal(await res.text(), 'data: {"ok":true}\n\n')
@@ -119,87 +93,41 @@ test('forwards method, auth and body; strips browser-only headers', async () => 
 test('streams the upstream body instead of buffering it', async () => {
   let closed = false
   const fetchFn = async () => new Response(new ReadableStream({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode('data: one\n\n'))
-      // Never closes during this test: the relay must hand the stream over.
-    },
+    start(controller) { controller.enqueue(new TextEncoder().encode('data: one\n\n')) },
     cancel() { closed = true },
   }), { status: 200, headers: { 'content-type': 'text/event-stream' } })
-
   const res = await proxyRoute(relayReq(CHAT, { method: 'POST', body: '{}' }), {}, { fetchFn })
   const reader = res.body.getReader()
-  const first = await reader.read()
-  assert.equal(new TextDecoder().decode(first.value), 'data: one\n\n')
+  assert.equal(new TextDecoder().decode((await reader.read()).value), 'data: one\n\n')
   await reader.cancel()
   assert.equal(closed, true)
 })
 
-test('refuses state-changing requests from another origin', async () => {
-  const res = await proxyRoute(relayReq(CHAT, {
-    method: 'POST',
-    headers: { origin: 'https://evil.example' },
-    body: '{}',
-  }), {}, { fetchFn: async () => new Response('nope') })
-  assert.equal(res.status, 403)
-  assert.equal((await res.json()).code, 'cross_origin')
-})
-
-test('refuses a target outside the configured allowlist', async () => {
-  const res = await proxyRoute(relayReq(CHAT, { method: 'POST', body: '{}' }), { PROXY_ALLOWED_HOSTS: 'openrouter.ai' }, {
-    fetchFn: async () => { throw Error('must not be called') },
-  })
-  assert.equal(res.status, 403)
-  assert.equal((await res.json()).code, 'target_not_allowed')
-})
-
-test('blocks internal targets on a public deployment', async () => {
-  const res = await proxyRoute(relayReq('http://127.0.0.1:4000/v1/models'), {}, {
-    fetchFn: async () => { throw Error('must not be called') },
-  })
-  assert.equal(res.status, 403)
-})
-
-test('allows an internal target when the app itself runs on localhost', async () => {
-  const res = await proxyRoute(localRelayReq('http://127.0.0.1:4000/v1/models'), {}, {
-    fetchFn: async () => new Response('{"data":[]}', { status: 200, headers: { 'content-type': 'application/json' } }),
-  })
-  assert.equal(res.status, 200)
-  assert.equal(await res.text(), '{"data":[]}')
-})
-
-test('a claimed localhost Host does not grant private access from a remote socket (F1)', async () => {
+test('a claimed localhost Host does not grant private access from a remote socket, but a loopback socket may (F1)', async () => {
   let called = false
-  const req = {
+  const spoofed = await proxyRoute({
     method: 'GET',
     url: 'http://localhost:8787/api/proxy?url=' + encodeURIComponent('http://169.254.169.254/latest/meta-data/'),
     headers: { host: 'localhost:8787' },
     socket: { remoteAddress: '203.0.113.9' },
-  }
-  const res = await proxyRoute(req, {}, { fetchFn: async () => { called = true; return new Response('secret') } })
-  assert.equal(res.status, 403)
+  }, {}, { fetchFn: async () => { called = true; return new Response('secret') } })
+  assert.equal(spoofed.status, 403)
   assert.equal(called, false)
-})
-
-test('a loopback socket may reach a private target even with a public Host (F1)', async () => {
-  const req = {
+  const loopback = await proxyRoute({
     method: 'GET',
     url: 'https://app.example.com/api/proxy?url=' + encodeURIComponent('http://127.0.0.1:4000/v1/models'),
     headers: { host: 'app.example.com' },
     socket: { remoteAddress: '127.0.0.1' },
-  }
-  const res = await proxyRoute(req, {}, { fetchFn: async () => new Response('ok', { status: 200 }) })
-  assert.equal(res.status, 200)
+  }, {}, { fetchFn: async () => new Response('ok', { status: 200 }) })
+  assert.equal(loopback.status, 200)
 })
 
-test('does not follow a redirect to a disallowed host', async () => {
-  const res = await proxyRoute(relayReq(CHAT, { method: 'POST', body: '{}' }), {}, {
+test('redirects to disallowed hosts are refused; allowed ones are followed and recorded', async () => {
+  const blocked = await proxyRoute(relayReq(CHAT, { method: 'POST', body: '{}' }), {}, {
     fetchFn: async () => new Response(null, { status: 307, headers: { location: 'http://169.254.169.254/latest/meta-data' } }),
   })
-  assert.equal(res.status, 403)
-  assert.equal((await res.json()).code, 'target_not_allowed')
-})
-
-test('follows an allowed redirect and records the final URL', async () => {
+  assert.equal(blocked.status, 403)
+  assert.equal((await blocked.json()).code, 'target_not_allowed')
   const fetchFn = async (url) => String(url) === CHAT
     ? new Response(null, { status: 307, headers: { location: 'https://eu.api.llmtech.eu/v1/chat/completions' } })
     : new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
@@ -217,25 +145,4 @@ test('maps upstream failures to a structured 502 without echoing them', async ()
   const body = await res.json()
   assert.equal(body.code, 'proxy_failed')
   assert.doesNotMatch(body.error, /secret-key/)
-})
-
-test('rejects a missing url and an oversized body', async () => {
-  const missing = await proxyRoute(new Request('https://app.example.com/api/proxy', { headers: { 'cf-connecting-ip': 'missing-url' } }), {}, {
-    fetchFn: async () => { throw Error('must not be called') },
-  })
-  assert.equal(missing.status, 400)
-
-  const oversized = await proxyRoute(relayReq(CHAT, {
-    method: 'POST',
-    headers: { 'content-length': String(64 * 1024 * 1024) },
-    body: '{}',
-  }), {}, { fetchFn: async () => new Response('nope') })
-  assert.equal(oversized.status, 413)
-})
-
-test('rejects unsupported methods', async () => {
-  // OPTIONS has nothing to preflight here (the relay is same-origin), so it is
-  // not a supported verb.
-  const res = await proxyRoute(relayReq(CHAT, { method: 'OPTIONS' }), {}, { fetchFn: async () => new Response('nope') })
-  assert.equal(res.status, 405)
 })

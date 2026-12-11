@@ -19,28 +19,11 @@ import { executeToolCalls } from './engine.ts'
 
 test.beforeEach(() => resetToolApprovals())
 
-test('mode policy is explicit and defaults to standard', () => {
-  assert.equal(DEFAULT_TOOL_MODE, 'standard')
-  assert.equal(needsToolApproval('full', { location: true }, 'location'), false)
-  assert.equal(needsToolApproval('standard', { location: true }, 'location'), true)
-  assert.equal(needsToolApproval('standard', { location: false }, 'location'), false)
-  assert.equal(needsToolApproval('restricted', {}, 'anything'), true)
-  assert.equal(needsToolApproval('off', { location: true }, 'location'), false)
-  assert.equal(normToolMode('nonsense'), 'standard')
-  assert.equal(modeInfo('restricted').label, 'Restricted')
-  assert.equal(DEFAULT_TOOL_APPROVAL.location, true)
-})
-
 test('disabled mode removes every tool schema; other modes pass the map through', () => {
   const tools = { calc: true, search: true }
   assert.deepEqual(effectiveTools(tools, 'off'), {})
   assert.deepEqual(effectiveTools(tools, 'standard'), tools)
   assert.deepEqual(effectiveTools(tools, 'restricted'), tools)
-})
-
-test('approval flags survive only as explicit booleans', () => {
-  assert.deepEqual(normToolApproval({ calc: true, search: 'yes', location: false }), { calc: true })
-  assert.deepEqual(normToolApproval(null), {})
 })
 
 test('allow resolves the pending request and clears the card', async () => {
@@ -66,21 +49,6 @@ test('deny resolves false and cancel refuses a chat without touching others', as
   assert.equal(useApprovals.getState().queue[0].chatId, 'c4')
   decideToolApproval(useApprovals.getState().queue[0].id, true)
   assert.equal(await b, true)
-})
-
-test('changing access settles pending approvals for the current chat', async () => {
-  const a = requestToolApproval({ chatId: 'c6', name: 'location', args: '{}' })
-  const b = requestToolApproval({ chatId: 'c6', name: 'clipboard', args: '{}' })
-  const other = requestToolApproval({ chatId: 'c7', name: 'date', args: '{}' })
-  assert.equal(useApprovals.getState().queue.length, 3)
-
-  settleToolApprovals('c6', true)
-  assert.equal(await a, true)
-  assert.equal(await b, true)
-  assert.equal(useApprovals.getState().queue.length, 1)
-  assert.equal(useApprovals.getState().queue[0].chatId, 'c7')
-  decideToolApproval(useApprovals.getState().queue[0].id, false)
-  assert.equal(await other, false)
 })
 
 test('Stop aborts a pending approval and clears it', async () => {

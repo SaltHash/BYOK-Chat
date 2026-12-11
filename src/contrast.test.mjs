@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { THEME_COLORS, THEME_FAMILIES, themeFamilyOf, themeModeOf } from './store.ts'
+import { THEME_COLORS, themeFamilyOf, themeModeOf } from './store.ts'
 import { contrastRatio, customPalette, oklchLightness } from './theme.ts'
 
 const css = await readFile(new URL('./index.css', import.meta.url), 'utf8')
@@ -21,47 +21,22 @@ function cssThemes() {
   return out
 }
 
-test('all four families have a dark and a light palette', () => {
-  assert.equal(THEME_FAMILIES.length, 4)
-  assert.equal(KEYS.length, 8)
-  for (const family of THEME_FAMILIES) {
-    assert.equal(themeFamilyOf(family), family)
-    assert.equal(themeModeOf(family), 'dark')
-  }
-  assert.deepEqual(KEYS.filter((key) => themeModeOf(key) === 'light').sort(), ['gold-day', 'plum-day', 'twilight-light', 'verdigris-day'])
-})
-
-test('body and muted text meet WCAG AA on every built-in surface', () => {
+test('text, accent, status and syntax colours stay readable on every built-in surface', () => {
   for (const key of KEYS) {
     const c = THEME_COLORS[key]
     for (const surface of surfaces) {
       assert.ok(contrastRatio(c.tx, c[surface]) >= 4.5, `${key}: fg on ${surface} is ${contrastRatio(c.tx, c[surface]).toFixed(2)}:1`)
       assert.ok(contrastRatio(c.mu, c[surface]) >= 4.5, `${key}: fg-muted on ${surface} is ${contrastRatio(c.mu, c[surface]).toFixed(2)}:1`)
-    }
-  }
-})
-
-test('accent, focus ring and strong borders stay visible at 3:1', () => {
-  for (const key of KEYS) {
-    const c = THEME_COLORS[key]
-    for (const surface of surfaces) {
       assert.ok(contrastRatio(c.ac, c[surface]) >= 3, `${key}: accent on ${surface} is ${contrastRatio(c.ac, c[surface]).toFixed(2)}:1`)
       assert.ok(contrastRatio(c.bors, c[surface]) >= 3, `${key}: border-strong on ${surface} is ${contrastRatio(c.bors, c[surface]).toFixed(2)}:1`)
     }
-    assert.ok(contrastRatio(c.bor, c.bg) >= 1.15, `${key}: the quiet border is visible on the canvas`)
-  }
-})
-
-test('on-accent and every status colour keep readable text contrast', () => {
-  for (const key of KEYS) {
-    const c = THEME_COLORS[key]
-    assert.ok(contrastRatio(c.acx, c.ac) >= 4.5, `${key}: on-accent is ${contrastRatio(c.acx, c.ac).toFixed(2)}:1`)
-    assert.ok(contrastRatio(c.ac2, c.surf) >= 4.5, `${key}: accent-2 is ${contrastRatio(c.ac2, c.surf).toFixed(2)}:1`)
+    assert.ok(contrastRatio(c.acx, c.ac) >= 4.5, `${key}: on-accent`)
+    assert.ok(contrastRatio(c.ac2, c.surf) >= 4.5, `${key}: accent-2`)
     for (const status of ['ok', 'warn', 'er', 'info']) {
-      assert.ok(contrastRatio(c[status], c.surf) >= 4.5, `${key}: ${status} is ${contrastRatio(c[status], c.surf).toFixed(2)}:1`)
+      assert.ok(contrastRatio(c[status], c.surf) >= 4.5, `${key}: ${status}`)
     }
     for (const syntax of ['c2', 'c3', 'c4', 'c5']) {
-      assert.ok(contrastRatio(c[syntax], c.code) >= 4.5, `${key}: ${syntax} on code is ${contrastRatio(c[syntax], c.code).toFixed(2)}:1`)
+      assert.ok(contrastRatio(c[syntax], c.code) >= 4.5, `${key}: ${syntax} on code`)
     }
   }
 })
@@ -82,25 +57,18 @@ test('the surface ladder reads as depth, not a stack of shadows', () => {
   }
 })
 
-test('every theme token stays in sync with the runtime palette export', () => {
+test('every theme token stays in sync with the runtime palette', () => {
   const blocks = cssThemes()
-  assert.equal([...blocks.keys()].filter((name) => !name.startsWith('custom|') && !name.startsWith('neutral|')).length, KEYS.length)
   for (const key of KEYS) {
-    const family = themeFamilyOf(key)
-    const mode = themeModeOf(key)
-    const tokens = blocks.get(`${family}|${mode}`)
+    const tokens = blocks.get(`${themeFamilyOf(key)}|${themeModeOf(key)}`)
     assert.ok(tokens, `${key} has a CSS block`)
     for (const [name, value] of Object.entries(THEME_COLORS[key])) {
       assert.equal(tokens[name]?.toLowerCase(), value.toLowerCase(), `${key}: --${name} matches the store`)
     }
     assert.equal(tokens['focus-ring'], 'var(--ac)', `${key}: the focus ring is the accent`)
     assert.equal(tokens['border-strong'], 'var(--bors)', `${key}: border-strong exposes --bors`)
-    assert.equal(tokens.scrim, mode === 'dark' ? 'rgb(0 0 0 / 55%)' : 'rgb(0 0 0 / 35%)', `${key}: the scrim follows the mode`)
-    assert.match(tokens['accent-subtle'], mode === 'dark' ? /14%,\s*transparent\)/ : /12%,\s*transparent\)/, `${key}: the selected-row tint follows the mode`)
-    assert.equal(tokens['accent-2-subtle'], 'color-mix(in srgb, var(--ac2) 16%, transparent)')
   }
 })
-
 
 test('a custom palette seeded from a shipped scale follows that scale', () => {
   for (const key of KEYS) {

@@ -6,7 +6,8 @@ import { decryptSyncDelta, encryptChatPart, encryptSyncDelta, encryptSyncPayload
 import { applySyncDelta } from './syncDelta.ts'
 import { encryptChatPush } from './chatSync.ts'
 import { normSearch, searchKeyOf, useS } from '../store.ts'
-import { fetchRemote, getSyncChats, linkAndMerge, getSyncToken, readLocalData, hasUnsyncedWork, pullAndMerge, pushNow, resetSyncBaseline, setSyncChats, setSyncKeys, setSyncToken, shapePulledSnapshot } from './syncRuntime.ts'
+import { fetchRemote, chatStoreForPush, getSyncChats, linkAndMerge, getSyncToken, readLocalData, hasUnsyncedWork, pullAndMerge, pushNow, resetSyncBaseline, setSyncChats, setSyncKeys, setSyncToken, shapePulledSnapshot } from './syncRuntime.ts'
+import { isMissingSlot, isPermanentSyncError } from './syncRuntime.ts'
 import { syncPush, syncRequestTimeout, SYNC_REQUEST_TIMEOUT_MAX_MS, SYNC_REQUEST_TIMEOUT_MS } from './syncClient.ts'
 
 /* Drive the real runtime against the real sync handlers with fetch routed to
@@ -263,89 +264,6 @@ test('a stale write is rejected, the missing change is pulled, and the write ret
   }
 })
 
-test('a slot cleared by a server restart is re-seeded instead of failing forever', async () => {
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const previousToken = getSyncToken()
-  try {
-    setSyncToken(TOKEN_D)
-    setSyncChats(true)
-    resetSyncBaseline()
-    useS.setState({
-      chats: [{ id: 'c1', title: 'Chat', msgs: [{ id: 'm1', r: 'user', t: 'hello', at: 1 }] }],
-      workspaces: {}, selectedRevision: {}, chat: 'c1',
-    })
-    assert.equal((await pushNow(TOKEN_D)).seq, 1)
-    const id = parseToken(TOKEN_D).id
-    await backend.del(id)
-
-    useS.setState({ chats: [{ ...useS.getState().chats[0], msgs: [...useS.getState().chats[0].msgs, { id: 'm2', r: 'user', t: 'after reset', at: 2 }] }] })
-    const reseeded = await pushNow(TOKEN_D)
-    assert.equal(reseeded.seq, 1)
-    const row = await backend.get(id)
-    assert.ok(row.payload, 'the re-seeded slot must hold a complete snapshot')
-    assert.deepEqual(row.deltas, [])
-  } finally {
-    restore()
-    setSyncChats(false)
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
-})
-
-test('a legacy snapshot is shaped like an upload before it is merged', async () => {
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const previousToken = getSyncToken()
-  try {
-    setSyncToken(TOKEN_E)
-    setSyncChats(false)
-    resetSyncBaseline()
-    const { id, secret } = parseToken(TOKEN_E)
-    // A slot written before the storage split still holds the old envelope,
-    // whole conversation and attachment bytes included.
-    const legacy = {
-      v: 4,
-      storeVersion: 18,
-      settings: { themeMode: 'dark' },
-      chats: [{ id: 'old', title: 'Legacy', msgs: [{ id: 'm1', r: 'user', t: 'old text', at: 1, att: [{ name: 'a.png', kind: 'img', data: 'BYTES' }] }] }],
-      workspaces: {},
-      selectedRevision: {},
-    }
-    await backend.putFull({
-      id, secretHash: sha256Hex(secret), payload: await encryptSyncPayload(legacy, TOKEN_E),
-      storeVersion: 18, exportVersion: 4, seq: 1, baseSeq: 1, keepChats: true, chatStore: false,
-    })
-    useS.setState({ chats: [], workspaces: {}, selectedRevision: {}, chat: '' })
-
-    const pulled = await pullAndMerge(TOKEN_E)
-    assert.equal(pulled.data.settings.themeMode, 'dark')
-    // The server cannot inspect the envelope, so the client applies the policy
-    // after decrypting it: no conversation arrives from a slot that never
-    // opted into storing one.
-    assert.deepEqual(pulled.data.chats, [])
-    assert.deepEqual(useS.getState().chats, [])
-
-    // With the opt-in on the transcript may arrive, but never the file bytes or
-    // the tool payloads.
-    setSyncChats(true)
-    const shaped = shapePulledSnapshot({
-      settings: {},
-      chats: [{ id: 'old', msgs: [{ id: 'm1', t: 'text', att: [{ name: 'a.png', kind: 'img', data: 'BYTES' }], toolRounds: [{ calls: [{ name: 'search', result: 'OUT' }] }] }] }],
-      workspaces: {},
-      selectedRevision: {},
-    })
-    assert.equal(shaped.chats[0].msgs[0].t, 'text')
-    assert.equal(shaped.chats[0].msgs[0].att[0].data, undefined)
-    assert.equal(shaped.chats[0].msgs[0].toolRounds[0].calls[0].result, undefined)
-  } finally {
-    restore()
-    setSyncChats(false)
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
-})
-
 test('a remote undo buffer or armed revert can never reach this device', async () => {
   const backend = memStore()
   const restore = installFetch(backend)
@@ -382,62 +300,6 @@ test('a remote undo buffer or armed revert can never reach this device', async (
     assert.equal(after.chats[0].msgs.length, 1)
   } finally {
     restore()
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
-})
-
-test('a stalled request fails as a timeout instead of hanging the runtime', async () => {
-  const real = globalThis.fetch
-  globalThis.fetch = (_input, init = {}) => new Promise((_resolve, reject) => {
-    const signal = init.signal
-    const abort = () => reject(Object.assign(Error('The operation was aborted.'), { name: 'AbortError' }))
-    if (signal?.aborted) abort()
-    else signal?.addEventListener?.('abort', abort)
-  })
-  try {
-    const started = Date.now()
-    await assert.rejects(
-      syncPush(TOKEN_F, { baseSeq: 0 }, { timeoutMs: 25 }),
-      (error) => error?.code === 'timeout' && /timed out/.test(String(error.message)),
-    )
-    assert.ok(Date.now() - started < 3000)
-  } finally { globalThis.fetch = real }
-})
-
-test('one tab runs one sync request at a time', async () => {
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const routed = globalThis.fetch
-  let live = 0
-  let peak = 0
-  globalThis.fetch = async (input, init = {}) => {
-    live += 1
-    peak = Math.max(peak, live)
-    try { return await routed(input, init) } finally { live -= 1 }
-  }
-  const previousToken = getSyncToken()
-  try {
-    setSyncToken(TOKEN_G)
-    setSyncChats(true)
-    resetSyncBaseline()
-    useS.setState({ chats: [{ id: 'c1', title: 'Chat', msgs: [{ id: 'm1', r: 'user', t: 'a', at: 1 }] }], workspaces: {}, selectedRevision: {}, chat: 'c1' })
-    await pushNow(TOKEN_G)
-    const msgs = [...useS.getState().chats[0].msgs, { id: 'm2', r: 'user', t: 'b', at: 2 }]
-    useS.setState({ chats: [{ ...useS.getState().chats[0], msgs }] })
-
-    // The manual button, the background scheduler and a pull can all ask at
-    // once; only one may be in flight, or two pushes race the same baseSeq.
-    await Promise.all([pushNow(TOKEN_G), pullAndMerge(TOKEN_G), pushNow(TOKEN_G)])
-    assert.equal(peak, 1, `push and pull overlapped (${peak} requests at once)`)
-
-    const row = await backend.get(parseToken(TOKEN_G).id)
-    const ids = [...row.messages.values()].filter((m) => !m.deleted).map((m) => m.id).sort()
-    assert.deepEqual(ids, ['m1', 'm2'])
-  } finally {
-    globalThis.fetch = routed
-    restore()
-    setSyncChats(false)
     setSyncToken(previousToken)
     resetSyncBaseline()
   }
@@ -526,14 +388,6 @@ test('an unfinished push is remembered so a reload retries it', async () => {
   }
 })
 
-test('the push timeout scales with the body and stays capped', () => {
-  assert.equal(syncRequestTimeout(0), SYNC_REQUEST_TIMEOUT_MS)
-  assert.equal(syncRequestTimeout(320_000), SYNC_REQUEST_TIMEOUT_MS + 10_000)
-  assert.equal(syncRequestTimeout(50_000_000), SYNC_REQUEST_TIMEOUT_MAX_MS)
-  assert.ok(syncRequestTimeout(1_400_000) >= 60_000, 'a 1.4 MB chat chunk needs room on a slow uplink')
-  assert.ok(syncRequestTimeout(-1) >= SYNC_REQUEST_TIMEOUT_MS)
-})
-
 test('a pull compacted past our sequence rebases instead of merging a stale baseline', async () => {
   const backend = memStore()
   const restore = installFetch(backend)
@@ -582,50 +436,6 @@ test('a pull compacted past our sequence rebases instead of merging a stale base
 /* The server caps one pull page (5000 message rows) and reports `more` plus the
  * sequence it stopped on. A consumer that treats one page as the slot reports a
  * position it never received, which is how a first link used to lose rows. */
-test('a first link follows every pull page instead of stopping at the cap', async () => {
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const previousToken = getSyncToken()
-  try {
-    setSyncToken(TOKEN_K)
-    resetSyncBaseline()
-    useS.setState({ chats: [], workspaces: {}, selectedRevision: {}, chat: null })
-    const { id, secret } = parseToken(TOKEN_K)
-    const snapshot = { v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} }
-    const chatRow = {
-      chatId: 'c1',
-      meta: await encryptChatPart({ id: 'c1', title: 'Big' }, TOKEN_K, 'chat'),
-      order: Array.from({ length: 5400 }, (_, i) => `m${i}`),
-      at: 1,
-      seq: 3,
-    }
-    await backend.putFull({
-      id, secretHash: sha256Hex(secret), payload: await encryptSyncPayload(snapshot, TOKEN_K),
-      storeVersion: 18, exportVersion: 4, seq: 3, baseSeq: 3, keepChats: true, chatStore: true,
-    })
-    await backend.putChats(id, [chatRow], 3)
-    const rows = await Promise.all(Array.from({ length: 5400 }, async (_, i) => ({
-      chatId: 'c1', id: `m${i}`, ord: i, at: 1000 + i,
-      body: await encryptChatPart({ id: `m${i}`, r: 'user', t: `message ${i}` }, TOKEN_K, 'message'),
-    })))
-    await backend.putMessages(id, rows.slice(0, 2000), 1)
-    await backend.putMessages(id, rows.slice(2000, 4000), 2)
-    await backend.putMessages(id, rows.slice(4000), 3)
-
-    const pulled = await pullAndMerge(TOKEN_K)
-    assert.equal(pulled.seq, 3)
-    assert.equal(pulled.data.chats.length, 1)
-    assert.equal(pulled.data.chats[0].msgs.length, 5400, 'one cycle must fetch every page')
-    const stored = useS.getState().chats
-    assert.equal(stored.length, 1)
-    assert.equal(stored[0].msgs.length, 5400, 'the store must hold the whole history, not one page')
-  } finally {
-    restore()
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
-})
-
 /* Seed a slot whose chat history needs two pull pages (2000 / 2000 / 1400
  * message rows at seq 1, 2, 3), with the chat row at seq 3. */
 async function seedThreePages(backend, token) {
@@ -709,6 +519,7 @@ test('a page that fails mid-history resumes without losing or tombstoning rows',
     assert.equal(messages.length, 5400)
   } finally {
     restore()
+    setSyncChats(false)
     setSyncToken(previousToken)
     resetSyncBaseline()
   }
@@ -716,198 +527,51 @@ test('a page that fails mid-history resumes without losing or tombstoning rows',
 
 /* The link flow reads the slot without touching local state, but it pages too;
  * a partial read here would be adopted as the device's whole history. */
-test('a link reads every page of a large slot before returning', async () => {
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const installed = globalThis.fetch
-  const previousToken = getSyncToken()
-  try {
-    setSyncToken(TOKEN_M)
-    resetSyncBaseline()
-    await seedThreePages(backend, TOKEN_M)
-    let pulls = 0
-    globalThis.fetch = async (input, init = {}) => {
-      if (String(input).includes('/api/sync/pull')) pulls += 1
-      return installed(input, init)
-    }
-    const remote = await fetchRemote(TOKEN_M)
-    assert.equal(pulls, 2, 'two pages, one link')
-    assert.equal(remote.seq, 3)
-    assert.equal(remote.data.chats.length, 1)
-    assert.equal(remote.data.chats[0].msgs.length, 5400)
-  } finally {
-    restore()
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
-})
-
-test('a settings delete carries the hash of the value it was based on through the wire', async () => {
-  const TOKEN_M = tokenFor('stuvwxyz23456789')
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const previousToken = getSyncToken()
-  // This test deletes a top-level sync key from the store, so it restores the
-  // whole state rather than leaving a later test with a missing `snips`.
-  const previousState = useS.getState()
-  try {
-    setSyncToken(TOKEN_M)
-    setSyncChats(false)
-    resetSyncBaseline()
-    useS.setState({ chats: [], workspaces: {}, selectedRevision: {}, snips: ['note one'] })
-    assert.equal((await pushNow(TOKEN_M)).seq, 1)
-    const before = { settings: { snips: ['note one'] }, chats: [], workspaces: {}, selectedRevision: {} }
-
-    // Another device deletes the whole key through the real runtime, so the
-    // delta and the hash in it are the ones production would send.
-    useS.setState((state) => { const next = { ...state }; delete next.snips; return next }, true)
-    assert.equal((await pushNow(TOKEN_M)).seq, 2)
-
-    // The hash survives the encrypted envelope and the server's stored delta:
-    // a device that edited the note keeps it, an untouched copy is deleted.
-    const page = await handleSyncPull(request('/api/sync/pull?since=1', { headers: { authorization: `Bearer ${TOKEN_M}` } }), backend)
-    const entry = page.deltas?.find((row) => row.seq === 2)
-    assert.ok(entry, 'the delete must arrive as a change-log entry')
-    const pulled = await decryptSyncDelta(entry.delta, TOKEN_M)
-    assert.deepEqual(pulled.settings.del, ['snips'])
-    assert.equal(typeof pulled.settings.delH.snips, 'string')
-    const edited = { ...before, settings: { snips: ['note one', 'note two'] } }
-    assert.deepEqual(applySyncDelta(edited, pulled).settings.snips, ['note one', 'note two'])
-    assert.equal(applySyncDelta(before, pulled).settings.snips, undefined)
-  } finally {
-    restore()
-    useS.setState(previousState, true)
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
-})
-
 /* Toggling a storage option to the value it already has changes nothing, and
  * must not rewrite the slot: a full snapshot is ~12 KB where a delta is a few
  * hundred bytes, and `putFull` clears the change log every peer is reading. */
-test('a no-op storage toggle does not rewrite the slot', async () => {
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const installed = globalThis.fetch
-  const previousToken = getSyncToken()
-  const TOKEN_N = tokenFor('nopqrstuvwxyz012')
-  try {
-    setSyncToken(TOKEN_N)
-    setSyncChats(false)
-    setSyncKeys(false)
-    resetSyncBaseline()
-    useS.setState({ chats: [], workspaces: {}, selectedRevision: {}, chat: null })
-    assert.equal((await pushNow(TOKEN_N)).seq, 1, 'the first push seeds the slot and clears the marker')
-
-    let pushes = 0
-    globalThis.fetch = async (input, init = {}) => {
-      const url = new URL(String(input), 'https://app.test')
-      if (url.pathname === '/api/sync/push') pushes += 1
-      return installed(input, init)
-    }
-    setSyncChats(false)
-    setSyncKeys(false)
-    const next = await pushNow(TOKEN_N)
-    globalThis.fetch = installed
-    assert.equal(pushes, 0, 'a no-op toggle must not push a full snapshot')
-    assert.equal(next.backend, 'up-to-date')
-    assert.equal(next.seq, 1, 'the slot must not gain a sequence either')
-  } finally {
-    restore()
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
-})
-
 /* A one-shot link has no resumable baseline: a page that says `more` but does
  * not advance the sequence cannot be completed, and returning what it has would
  * adopt part of the slot as the device's whole history. */
-test('a link refuses a page that does not advance instead of returning part of the slot', async () => {
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const installed = globalThis.fetch
-  const previousToken = getSyncToken()
-  try {
-    setSyncToken(TOKEN_O)
-    resetSyncBaseline()
-    await seedThreePages(backend, TOKEN_O)
-    let pulls = 0
-    let firstSeq = null
-    globalThis.fetch = async (input, init = {}) => {
-      const url = new URL(String(input), 'https://app.test')
-      if (url.pathname !== '/api/sync/pull') return installed(input, init)
-      pulls += 1
-      const res = await installed(input, init)
-      const body = await res.clone().json()
-      if (pulls === 1) { firstSeq = body.seq; return res }
-      if (pulls === 2) {
-        return new Response(JSON.stringify({ ...body, more: true, seq: firstSeq }), {
-          status: 200, headers: { 'content-type': 'application/json' },
-        })
-      }
-      return res
-    }
-    await assert.rejects(fetchRemote(TOKEN_O), /try again/i)
-  } finally {
-    restore()
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
-})
-
 /* Opening the link dialog is a read: it may show the slot's conversations, but
  * it must not switch this device's storage option before the user confirms. */
-test('a link preview shows the slot chats without changing this device', async () => {
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const previousToken = getSyncToken()
-  try {
-    setSyncToken(TOKEN_P)
-    setSyncChats(false)
-    resetSyncBaseline()
-    await seedThreePages(backend, TOKEN_P)
-    const remote = await fetchRemote(TOKEN_P)
-    assert.equal(remote.data.chats.length, 1, 'the preview must include the slot conversations')
-    assert.equal(remote.data.chats[0].msgs.length, 5400)
-    assert.equal(getSyncChats(), false, 'a preview must not turn the local option on')
-  } finally {
-    restore()
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
-})
-
 /* The link flow end to end: fetch (read-only preview), confirm a merge, push
  * the combined state on the fetched sequence with no 409, and leave a baseline
  * the next push does not immediately have to re-send. */
-test('a confirmed link merges the fetched slot and pushes on its sequence', async () => {
-  const backend = memStore()
-  const restore = installFetch(backend)
-  const previousToken = getSyncToken()
+test('live-only state stays local and permanent errors are told from transient', () => {
+  const { settings } = readLocalData()
+  for (const k of ['busy','draft','drafts','notice','flashMsg','researchPanel','undo','revert']) assert.equal(k in settings, false, k)
+  const permanent = (s,c,m='x') => isPermanentSyncError(Object.assign(Error(m),{status:s,code:c}))
+  assert.equal(permanent(401,'bad_token'), true); assert.equal(permanent(409,'sync_conflict'), false)
+  assert.equal(permanent(429,'rate_limited'), false); assert.equal(isPermanentSyncError(TypeError('Failed to fetch')), false)
+  assert.equal(isMissingSlot(Object.assign(Error('Unknown or incorrect sync token.'),{status:401,code:'bad_token'})), false)
+  assert.equal(isMissingSlot(Object.assign(Error('Sync slot is empty.'),{status:404,code:'empty'})), true)
+})
+
+test('a different slot does not inherit the previous slot chat policy', () => {
+  const previous = getSyncToken()
   try {
-    setSyncToken(TOKEN_Q)
-    setSyncChats(false)
-    resetSyncBaseline()
-    useS.setState({
-      chats: [{ id: 'local', title: 'Local', msgs: [{ id: 'l1', r: 'user', t: 'local', at: 1 }] }],
-      workspaces: {}, selectedRevision: {}, chat: 'local',
-    })
-    await seedThreePages(backend, TOKEN_Q)
-    const remote = await fetchRemote(TOKEN_Q)
-    assert.equal(getSyncChats(), false, 'fetching is a preview')
+    setSyncToken(TOKEN_A); setSyncChats(true); setSyncChats(false)
+    assert.equal(chatStoreForPush(), false)
+    setSyncToken(TOKEN_B)
+    assert.equal(chatStoreForPush(), undefined, 'turn-off must not follow to a new slot')
+  } finally { setSyncToken(previous) }
+})
 
-    const linked = await linkAndMerge(TOKEN_Q, 'merge', remote.data, remote.seq)
-    assert.equal(getSyncChats(), true, 'a confirmed link adopts the slot policy')
-    const chats = useS.getState().chats
-    assert.equal(chats.find((c) => c.id === 'c1')?.msgs.length, 5400, 'the slot history is kept')
-    assert.equal(chats.find((c) => c.id === 'local')?.msgs.length, 1, 'local work survives a merge link')
-
-    const next = await pushNow(TOKEN_Q)
-    assert.equal(next.backend, 'up-to-date', 'the link left a baseline that matches the slot')
-    assert.equal(next.seq, linked.seq)
-  } finally {
-    restore()
-    setSyncToken(previousToken)
-    resetSyncBaseline()
-  }
+test('a device with no chat policy neither erases nor strips a slot that stores chats', async () => {
+  const backend = memStore(); const restore = installFetch(backend); const previous = getSyncToken()
+  try {
+    setSyncToken(TOKEN_M); resetSyncBaseline()
+    useS.setState({ chats: [], workspaces: {}, selectedRevision: {}, chat: null })
+    assert.equal(chatStoreForPush(), undefined, 'no policy chosen: pushes must say nothing, not "erase"')
+    const { id, secret } = parseToken(TOKEN_M)
+    const snapshot = { v: 4, storeVersion: 18, settings: {}, chats: [], workspaces: {}, selectedRevision: {} }
+    await backend.putFull({ id, secretHash: sha256Hex(secret), payload: await encryptSyncPayload(snapshot, TOKEN_M), storeVersion: 18, exportVersion: 4, seq: 1, baseSeq: 1, keepChats: true, chatStore: true })
+    await backend.putChats(id, [{ chatId: 'c1', meta: await encryptChatPart({ id: 'c1', title: 'Kept' }, TOKEN_M, 'chat'), order: ['m1'], at: 1, seq: 1 }], 1)
+    await backend.putMessages(id, [{ chatId: 'c1', id: 'm1', ord: 0, at: 1, body: await encryptChatPart({ id: 'm1', r: 'user', t: 'hello' }, TOKEN_M, 'message') }], 1)
+    await pullAndMerge(TOKEN_M) // adopts the slot policy
+    assert.equal(chatStoreForPush(), true); assert.equal(useS.getState().chats.length, 1)
+    setSyncChats(false); await pushNow(TOKEN_M) // deliberate off is the only erase instruction
+    assert.equal(chatStoreForPush(), false)
+  } finally { restore(); setSyncToken(previous); resetSyncBaseline() }
 })

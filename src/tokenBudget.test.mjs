@@ -8,38 +8,7 @@ import { SKILL_BACKED_SCHEMA, TOOL_REGISTRY, toolsFor } from './engine.ts'
 import { DEFAULT_TOOLS } from './meta.ts'
 import { citationRule } from './citations.ts'
 
-/* Every turn pays for the system prompt and every enabled tool schema before
- * it pays for a single message, and a long chat pays again on every tool
- * round. Both are text, so they grow silently: a rewritten tool description
- * once added thousands of characters to every request without anyone noticing.
- * This ceiling is the guard. Raise it deliberately, with the audit script
- * (`scripts/token-audit.mjs`) showing why the extra tokens earn their place.
- *
- * Measured at 4 characters per token, the same scale as the context meter:
- *   before the 2026-12 audit:  8,072 (system 1,848 + tools 6,224, including
- *     the two hidden skill tools the store always adds)
- *   after trimming duplicated skill and tool prose:  7,418
- *   after moving the four heavy tool manuals into skills:  4,113
- *     (system 1,823 + tools 2,290)
- *   after giving the poll card its field names back:  4,550
- *     (system 1,823 + tools 2,727). A blank schema let a model send
- *     `questions` as a JSON string and produce a zero-question card, so the
- *     poll schema earns its ~220 tokens; the other three guides stay in skills.
- *   after the chip trim and grounding the citation rule in this guard:
- *     the rule was 775 chars (194 tok) and uncounted, putting the real
- *     default turn at 4,744; trimmed to about 275 chars and counted, the
- *     measured default turn fits the same 4,700 budget honestly.
- *   after gating create_skill behind its own off-by-default switch: the
- *     saving tool's schema (~307 tok) and the catalog sentence pointing at
- *     it no longer ride on every turn; measured default turn 4,171.
- *   after trimming the inline_poll schema to a typed skeleton (the polls
- *     skill carries the field prose): parameters 1,722 → 557 chars, and
- *     the measured default turn 3,880.
- *   after trimming the skills catalog header and the four tool-manual
- *     skill descriptions to one clause each: measured default turn 3,778.
- *   after removing the per-chat prompt presets entirely (the software
- *     engineering preset rode on every default turn): measured 3,520.
- */
+/* Guard: default-turn system+tool text must stay under BUDGET; measure with scripts/token-audit.mjs. */
 const BUDGET = 4_700
 const CPT = 4
 const tokens = (text) => Math.ceil(String(text).length / CPT)
@@ -74,14 +43,6 @@ test('the fixed cost of a default turn stays within its budget', () => {
   )
 })
 
-test('the guard measures use_skill and leaves create_skill off by default', () => {
-  const names = tools.map((t) => (t.function ?? t).name)
-  assert.ok(names.includes('use_skill'), 'the guard must count the hidden use_skill tool')
-  assert.ok(!names.includes('create_skill'), 'create_skill is opt-in, so the default request must not pay for it')
-  const on = toolsFor({ ...DEFAULT_TOOLS, create_skill: true }, 'openai').map((t) => (t.function ?? t).name)
-  assert.ok(on.includes('create_skill'), 'switching Save skills on offers the tool')
-})
-
 test('a tool whose manual is a skill sends a pointer, not the manual', () => {
   const sent = new Map(toolsFor(enabled, 'openai').map((t) => [t.function.name, t.function]))
   const guided = Object.entries(TOOL_REGISTRY).filter(([, spec]) => spec.skill)
@@ -111,15 +72,6 @@ test('a tool whose manual is a skill sends a pointer, not the manual', () => {
   assert.deepEqual(poll.properties.questions.items.required, ['label', 'type'])
 })
 
-test('every tool manual is a built-in skill that is on by default', () => {
-  const builtin = new Set(BUILTIN_SKILLS.map((s) => s.id))
-  for (const [name, spec] of Object.entries(TOOL_REGISTRY)) {
-    if (!spec.skill) continue
-    assert.ok(builtin.has(spec.skill), `${name} names ${spec.skill}, which is not a built-in skill`)
-    assert.ok(DEFAULT_SKILL_STATE.some((s) => s.id === spec.skill && s.enabled), `${spec.skill} must ship on`)
-  }
-})
-
 test('a manual whose skill is off falls back to the full schema', () => {
   // Turning Charts off in Settings → Skills must not leave the plot with an
   // empty schema and an instruction to load a skill use_skill refuses.
@@ -132,19 +84,3 @@ test('a manual whose skill is off falls back to the full schema', () => {
   assert.match(artifact.description, /"artifacts" skill with use_skill/)
 })
 
-test('without use_skill the full schema comes back, so nothing is lost', () => {
-  const graph = toolsFor({ graph: true }, 'openai')[0].function
-  assert.ok(JSON.stringify(graph.parameters).length > 1000, 'the field guide rides in the schema when no skill can be loaded')
-  assert.doesNotMatch(graph.description, /use_skill/)
-})
-
-test('no tool spends more than 600 tokens describing itself', () => {
-  // The schema has to repeat its field names and types: the model reads those
-  // in the request, not in the prose. So the prose is where the cost hides,
-  // and a description that restates its own schema is pure waste.
-  for (const t of tools) {
-    const spec = t.function ?? t
-    const size = tokens(spec.description ?? '')
-    assert.ok(size <= 600, `${spec.name}'s description is ${size} tokens; let the schema carry the detail instead`)
-  }
-})

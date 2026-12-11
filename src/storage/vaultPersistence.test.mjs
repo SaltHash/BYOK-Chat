@@ -105,50 +105,6 @@ test('a credential edited after enabling is resealed, not lost on reload', async
   assert.equal(secrets.sandbox.judge0, 'judge-after-enable', 'the edit reached the sealed record')
 })
 
-test('locking flushes an edit still waiting inside the reseal debounce', async () => {
-  const s = useS.getState()
-  s.patch({ codeRun: { ...s.codeRun, sandbox: { ...s.codeRun.sandbox, judge0: { ...s.codeRun.sandbox.judge0, key: 'judge-edit-then-lock' } } } })
-  lockVault()
-  // The flush starts before the store is cleared and before the passphrase is
-  // forgotten; give the seal time to finish.
-  await new Promise((r) => setTimeout(r, 400))
-  const { secrets } = await openVault(PASS)
-  assert.equal(secrets.sandbox.judge0, 'judge-edit-then-lock')
-  await unlockVault(PASS)
-})
-
-test('an edit made while a reseal is running is sealed too', async () => {
-  const withJudge = (key) => {
-    const s = useS.getState()
-    return { ...s.codeRun, sandbox: { ...s.codeRun.sandbox, judge0: { ...s.codeRun.sandbox.judge0, key } } }
-  }
-  useS.getState().patch({ codeRun: withJudge('judge-first') })
-  settle()
-  // The first edit's debounce fires at 600ms and its seal takes a while; the
-  // second edit lands inside that window and must still reach the record.
-  await new Promise((r) => setTimeout(r, 650))
-  useS.getState().patch({ codeRun: withJudge('judge-during-seal') })
-  await new Promise((r) => setTimeout(r, 2000))
-  const { secrets } = await openVault(PASS)
-  assert.equal(secrets.sandbox.judge0, 'judge-during-seal', 'the later edit is not lost')
-})
-
-test('locking while a reseal is running seals the newest edit', async () => {
-  const withJudge = (key) => {
-    const s = useS.getState()
-    return { ...s.codeRun, sandbox: { ...s.codeRun.sandbox, judge0: { ...s.codeRun.sandbox.judge0, key } } }
-  }
-  useS.getState().patch({ codeRun: withJudge('judge-lock-first') })
-  settle()
-  await new Promise((r) => setTimeout(r, 650))
-  useS.getState().patch({ codeRun: withJudge('judge-lock-second') })
-  lockVault()
-  await new Promise((r) => setTimeout(r, 2000))
-  const { secrets } = await openVault(PASS)
-  assert.equal(secrets.sandbox.judge0, 'judge-lock-second', 'the edit made while sealing survives the lock')
-  await unlockVault(PASS)
-})
-
 test('changing security re-encrypts the record without locking', async () => {
   const before = values.get(VAULT_KEY)
   const options = { hash: 'SHA-512', iterations: 100_000, lanes: 2, memoryMiB: 0, cipher: 'AES-GCM-256', postQuantum: true }

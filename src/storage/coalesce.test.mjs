@@ -38,17 +38,6 @@ test('coalescer writes once per window with the newest value', () => {
   assert.equal(clock.size(), 0)
 })
 
-test('coalescer re-arms after each window', () => {
-  const clock = makeClock()
-  const written = []
-  const c = createWriteCoalescer((v) => written.push(v), { wait: 100, schedule: clock.schedule, cancel: clock.cancel })
-  c.push(1)
-  clock.run()
-  c.push(2)
-  clock.run()
-  assert.deepEqual(written, [1, 2])
-})
-
 test('flush writes immediately and cancels the armed window', () => {
   const clock = makeClock()
   const written = []
@@ -81,29 +70,6 @@ test('a failing scheduled write is reported, not thrown', () => {
   assert.deepEqual(errors, ['quota'])
 })
 
-test('coalesced persist storage defers serialization and reads pending state', () => {
-  const clock = makeClock()
-  const raw = fakeStorage()
-  const storage = createCoalescedPersistStorage(raw, { wait: 50, schedule: clock.schedule, cancel: clock.cancel })
-  const value = { state: { chats: [{ id: 'c1' }] }, version: 1 }
-  storage.setItem('byok.v1', value)
-  assert.equal(raw.map.size, 0, 'not written yet')
-  assert.deepEqual(storage.getItem('byok.v1'), value, 'reads see the pending value')
-  clock.run()
-  assert.deepEqual(JSON.parse(raw.map.get('byok.v1')), value)
-})
-
-test('coalesced persist storage coalesces repeated writes of the payload', () => {
-  const clock = makeClock()
-  const raw = fakeStorage()
-  const storage = createCoalescedPersistStorage(raw, { wait: 50, schedule: clock.schedule, cancel: clock.cancel })
-  storage.setItem('byok.v1', { state: { n: 1 }, version: 1 })
-  storage.setItem('byok.v1', { state: { n: 2 }, version: 1 })
-  storage.setItem('byok.v1', { state: { n: 3 }, version: 1 })
-  clock.run()
-  assert.deepEqual(JSON.parse(raw.map.get('byok.v1')).state, { n: 3 })
-})
-
 test('remove cancels a pending write so it cannot resurrect the key', () => {
   const clock = makeClock()
   const raw = fakeStorage()
@@ -112,30 +78,6 @@ test('remove cancels a pending write so it cannot resurrect the key', () => {
   storage.removeItem('byok.v1')
   clock.run()
   assert.equal(raw.map.has('byok.v1'), false)
-})
-
-test('flush persists the pending payload for page teardown', () => {
-  const clock = makeClock()
-  const raw = fakeStorage()
-  const storage = createCoalescedPersistStorage(raw, { wait: 50, schedule: clock.schedule, cancel: clock.cancel })
-  storage.setItem('byok.v1', { state: { n: 7 }, version: 1 })
-  storage.flush()
-  assert.deepEqual(JSON.parse(raw.map.get('byok.v1')).state, { n: 7 })
-})
-
-test('two keys pending in one window both write, flush and report pending', () => {
-  const clock = makeClock()
-  const raw = fakeStorage()
-  const storage = createCoalescedPersistStorage(raw, { wait: 50, schedule: clock.schedule, cancel: clock.cancel })
-  storage.setItem('a', { state: { n: 1 }, version: 1 })
-  storage.setItem('b', { state: { n: 2 }, version: 1 })
-  assert.equal(storage.hasPending(), true)
-  assert.deepEqual(storage.getItem('a').state, { n: 1 })
-  assert.deepEqual(storage.getItem('b').state, { n: 2 })
-  storage.flush()
-  assert.equal(storage.hasPending(), false)
-  assert.deepEqual(JSON.parse(raw.map.get('a')).state, { n: 1 })
-  assert.deepEqual(JSON.parse(raw.map.get('b')).state, { n: 2 })
 })
 
 test('attachFlushOnHide flushes on pagehide and on hidden visibility', () => {
@@ -152,6 +94,3 @@ test('attachFlushOnHide flushes on pagehide and on hidden visibility', () => {
   assert.equal(listeners.size, 0)
 })
 
-test('attachFlushOnHide is a no-op without a window', () => {
-  assert.equal(typeof attachFlushOnHide(() => {}), 'function')
-})

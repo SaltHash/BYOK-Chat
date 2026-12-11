@@ -32,4 +32,7 @@ jobs:
       # F27: the entry chunk once grew 19% between audits unnoticed. Fail CI
       # when a bundle ceiling in scripts/bundleBudget.mjs is crossed.
       - run: npm run bundle:budget
+      # Browser smoke against the built app and the local test model. The
+      # runner already ships Chromium; the script skips cleanly if it does not.
+      - run: npm run smoke:app
       - run: npm run test:worker

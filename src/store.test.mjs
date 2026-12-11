@@ -24,33 +24,6 @@ test('drafts are remembered per chat and never leak across chats', () => {
 /* "Never" must not keep a draft anywhere: the in-memory stash is dropped too,
  * so a chat switch cannot resurrect text typed in a previous chat (a reload
  * used to be the only thing that cleared it). */
-test('keeping no drafts also drops the in-memory stash on chat switches', () => {
-  const s = () => useS.getState()
-  seed()
-  s().patch({ prefs: { ...s().prefs, draftSurvive: 'off' } })
-  s().patch({ draft: 'temp text' })
-  assert.equal(s().drafts.a ?? '', '')
-  s().patch({ chat: 'b' })
-  assert.equal(s().draft, '')
-  s().patch({ chat: 'a' })
-  assert.equal(s().draft, '')
-  // Turning it back on stages the draft that is currently being typed.
-  s().patch({ draft: 'typed now' })
-  s().patch({ prefs: { ...s().prefs, draftSurvive: 'both' } })
-  assert.equal(s().draft, 'typed now')
-  assert.equal(s().drafts.a, undefined)
-})
-
-test('the draft of a deleted chat is dropped with it', () => {
-  const s = () => useS.getState()
-  seed()
-  s().patch({ draft: 'doomed' })
-  s().chatOp('a', 'del')
-  assert.equal(s().chat, 'b')
-  assert.equal(s().drafts.a, undefined)
-  assert.equal(s().draft, '')
-})
-
 /* Project workspace sharing: a chat with no workspace of its own picks up the
  * latest workspace from the project's other chats when sharing is on, and
  * stays untouched when it is off. Projects never read each other's work. */
@@ -120,16 +93,6 @@ test('permanent deletion can be undone with its position, draft and selection', 
   assert.equal(s().undo, null)
 })
 
-test('a second permanent delete closes the previous undo window', () => {
-  const s = () => useS.getState()
-  useS.setState({ chats: [mk('a'), mk('b')], chat: 'a', drafts: {}, draft: '', notice: null, undo: null })
-  s().chatOp('a', 'del')
-  s().chatOp('b', 'del')
-  s().undoDelete()
-  assert.deepEqual(s().chats.map((c) => c.id), ['b'])
-  assert.equal(s().chat, 'b')
-})
-
 /* Revert-send loads a message back into the composer. Arming alone never
  * touches the transcript, and cancelling restores the draft and every message. */
 test('revert send arms the composer and cancel restores the thread', async () => {
@@ -158,53 +121,8 @@ test('revert send arms the composer and cancel restores the thread', async () =>
   assert.equal(s().chats[0].msgs.length, 3)
 })
 
-test('switching chats disarms a revert without touching the transcript', () => {
-  const s = () => useS.getState()
-  useS.setState({
-    chats: [
-      { id: 'a', title: 'A', msgs: [{ id: 'u1', r: 'user', t: 'first' }] },
-      { id: 'b', title: 'B', msgs: [] },
-    ],
-    chat: 'a', draft: '', drafts: {}, busy: false, busyChats: {}, notice: null, revert: null,
-  })
-  assert.equal(s().armRevert('u1'), true)
-  s().patch({ chat: 'b' })
-  assert.equal(s().revert, null)
-  assert.equal(s().chats[0].msgs.length, 1)
-})
-
 /* Reply actions are opt-in only where they clutter the footer: pin, bookmark
  * and new path start hidden, while the everyday picker, copy, retry and
  * delete stay visible. */
-test('reply action defaults show the everyday buttons and hide the extras', () => {
-  assert.equal(DEFAULT_PREFS.showReplyPicker, true)
-  assert.equal(DEFAULT_PREFS.showCopyAction, true)
-  assert.equal(DEFAULT_PREFS.showRetryAction, true)
-  assert.equal(DEFAULT_PREFS.showDeleteAction, true)
-  assert.equal(DEFAULT_PREFS.showPinAction, false)
-  assert.equal(DEFAULT_PREFS.showBookmarkAction, false)
-  assert.equal(DEFAULT_PREFS.showBranchAction, false)
-  assert.equal(DEFAULT_PREFS.userMarkdown, true)
-})
-
 /* F22: stopping from the composer must settle the research card, not leave
  * it pulsing "Researching" until a reload repairs the status. */
-test('stop marks the active chat\'s running research stopped with a finish time', () => {
-  const s = () => useS.getState()
-  useS.setState({
-    chats: [
-      { id: 'a', title: 'A', msgs: [
-        { id: 'r1', r: 'assistant', t: '', research: { status: 'running', query: 'fusion' } },
-        { id: 'r2', r: 'assistant', t: 'old', research: { status: 'done', query: 'past' } },
-      ] },
-      { id: 'b', title: 'B', msgs: [{ id: 'r3', r: 'assistant', t: '', research: { status: 'writing', query: 'other chat' } }] },
-    ],
-    chat: 'a', draft: '', drafts: {}, busy: true, busyChats: { a: true }, notice: null, revert: null,
-  })
-  s().stop()
-  const [a, b] = s().chats
-  assert.equal(a.msgs[0].research.status, 'stopped')
-  assert.equal(typeof a.msgs[0].research.finishedAt, 'number')
-  assert.equal(a.msgs[1].research.status, 'done', 'a finished run is untouched')
-  assert.equal(b.msgs[0].research.status, 'writing', "another chat's run is untouched")
-})

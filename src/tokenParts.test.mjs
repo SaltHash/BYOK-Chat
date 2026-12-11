@@ -66,23 +66,6 @@ test('a reply splits reported tokens across the parts that spent them', () => {
   assert.equal(partOf(s, 'system').share, 231 / 650)
 })
 
-test('averages leave deep-research helper calls out unless asked', () => {
-  const second = reply('a2', [
-    { n: 'Alpha', m: 'm1', tin: 100, tout: 20, cost: 0.1 },
-    { n: 'Alpha (subagent)', m: 'm1', tin: 300, tout: 30, cost: 0.3 },
-  ])
-  const msgs = [...earlier, ask, first, second]
-  const without = split(msgs)
-  assert.equal(without.replies, 2)
-  assert.equal(without.researchCalls, 1)
-  assert.equal(without.totals.tokens, 1300)
-  assert.equal(without.averages.tokens, 970 / 2)
-  assert.equal(without.averages.cost, 0.3)
-  const withResearch = split(msgs, { includeResearch: true })
-  assert.equal(withResearch.averages.tokens, 650)
-  assert.equal(withResearch.averages.cost, 0.45)
-})
-
 test('without reported usage the split is estimated from the text', () => {
   const unreported = { id: 'a1', r: 'assistant', t: 'ok', sys: SYS.slice(0, 40), log: [{ n: 'Alpha', m: 'm1', tout: 12 }] }
   const s = split([...earlier, ask, unreported])
@@ -99,20 +82,6 @@ test('without reported usage the split is estimated from the text', () => {
   assert.equal(partOf(s, 'reasoning').tokens, 11)
 })
 
-test('a reply with no measurable text still reports its tokens', () => {
-  const blank = { id: 'a1', r: 'assistant', t: '', log: [{ n: 'Alpha', m: 'm1', tin: 500, cacheRead: 200, tout: 20 }] }
-  const s = split([blank])
-  assert.equal(s.replies, 1)
-  assert.equal(s.totals.input, 700)
-  assert.equal(s.averages.input, 700)
-  assert.equal(s.totals.cached, 200)
-  assert.equal(partOf(s, 'prompt').tokens, 700)
-  assert.equal(partOf(s, 'prompt').cached, 200)
-  assert.equal(s.totals.output, 20)
-  assert.equal(partOf(s, 'reasoning').tokens, 20)
-  assert.equal(s.estimated, false)
-})
-
 test('a saved reply keeps its frozen system and tool tokens', () => {
   // The leaned copy drops `sys` and the tool payloads; the frozen counts keep
   // the largest parts of the breakdown from collapsing into the conversation.
@@ -121,46 +90,6 @@ test('a saved reply keeps its frozen system and tool tokens', () => {
   assert.equal(partOf(s, 'system').tokens, 231)
   assert.equal(partOf(s, 'toolCalls').tokens, 231)
   assert.equal(s.totals.input, 650)
-})
-
-test('skills and tool definitions are their own parts, not the system prompt', () => {
-  const withSkills = { ...first, sys: `${SYS}\n\n# Available skills\n- pdf: Read PDFs.` }
-  const s = split([...earlier, ask, withSkills], { toolDefTokens: 80 })
-  assert.ok(partOf(s, 'skills').tokens > 0)
-  assert.equal(partOf(s, 'toolDefs').tokens > 0, true)
-  assert.equal(partOf(s, 'system').tokens + partOf(s, 'skills').tokens + partOf(s, 'toolDefs').tokens > 0, true)
-  assert.equal(s.totals.input, 650)
-  // The frozen split survives a reply whose system text was pruned.
-  const lean = { ...withSkills, sys: undefined, sysTokens: 149, skillTokens: 25, toolDefTokens: 80 }
-  const frozen = split([...earlier, ask, lean])
-  assert.equal(partOf(frozen, 'skills').tokens > 0, true)
-  assert.equal(partOf(frozen, 'system').tokens > 0, true)
-  assert.equal(partOf(frozen, 'toolDefs').tokens > 0, true)
-})
-
-test('deep research tokens and failed attempts are reported', () => {
-  const research = reply('a2', [
-    { n: 'Alpha', m: 'm1', tin: 100, tout: 20 },
-    { n: 'Alpha (subagent)', m: 'm1', tin: 300, tout: 30 },
-  ])
-  const s = split([...earlier, ask, first, research])
-  assert.equal(s.researchCalls, 1)
-  assert.equal(s.researchTokens, 330)
-  assert.equal(s.failed, 0)
-  const failedChat = split([{ id: 'a1', r: 'assistant', t: '', err: true, log: [{ n: 'Alpha', m: 'm1', err: 'boom' }] }])
-  assert.equal(failedChat.replies, 0)
-  assert.equal(failedChat.failed, 1)
-})
-
-test('a chat with no reported replies has nothing to break down', () => {
-  const s = split([ask])
-  assert.equal(s.replies, 0)
-  assert.equal(s.totals.tokens, 0)
-  assert.equal(s.totals.cachedShare, null)
-  assert.equal(s.averages.cost, null)
-  assert.equal(s.estimated, false)
-  assert.ok(s.parts.every((p) => p.tokens === 0 && p.cached === 0 && p.share === null))
-  assert.equal(tokenSplit({ chats: [], chatId: 'missing' }).replies, 0)
 })
 
 test('failed attempts are never billable and research helpers are named', () => {

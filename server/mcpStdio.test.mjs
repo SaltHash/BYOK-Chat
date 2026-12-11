@@ -15,45 +15,25 @@ test('a local server never inherits the host secrets', () => {
   assert.equal(env.OPENAI_API_KEY, undefined)
 })
 
-test('a relative working directory is refused', () => {
-  assert.match(safeCwd('project').error, /absolute/)
-})
-
-test('traversal is refused before it is resolved', () => {
-  assert.match(safeCwd('/home/you/project/../../etc').error, /\.\./)
-})
-
-test('a missing folder is refused', () => {
-  assert.match(safeCwd(join(tmpdir(), 'byok-does-not-exist-xyz')).error, /does not exist/)
-})
-
-test('a filesystem root is refused', () => {
-  assert.match(safeCwd('/').error, /filesystem root/)
-})
-
-test('a real project folder is accepted and resolved', () => {
+test('working-directory validation refuses bad folders and accepts a real one', () => {
   const dir = mkdtempSync(join(tmpdir(), 'byok-mcp-'))
-  const ok = safeCwd(dir)
-  assert.equal(ok.error, undefined)
-  assert.equal(ok.cwd, dir)
-})
-
-test('a file is not a working directory', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'byok-mcp-file-'))
   const file = join(dir, 'server.mjs')
   writeFileSync(file, '//')
-  assert.match(safeCwd(file).error, /not a folder/)
+  for (const [cwd, pattern] of [
+    ['project', /absolute/],
+    ['/home/you/project/../../etc', /\.\./],
+    [join(tmpdir(), 'byok-does-not-exist-xyz'), /does not exist/],
+    ['/', /filesystem root/],
+    [file, /not a folder/],
+  ]) assert.match(safeCwd(cwd).error, pattern, cwd)
+  assert.equal(safeCwd(dir).cwd, dir)
 })
 
-test('the server spec carries the resolved folder and its own environment', () => {
+test('the server spec carries the resolved folder and refuses a bad one instead of spawning', () => {
   const dir = mkdtempSync(join(tmpdir(), 'byok-mcp-spec-'))
   const spec = stdioServerSpec({ command: 'node', args: ['server.js'], env: { TOKEN: 'x' }, cwd: dir })
   assert.equal(spec.error, undefined)
   assert.equal(spec.server.cwd, dir)
   assert.deepEqual(spec.server.env, { TOKEN: 'x' })
-})
-
-test('the server spec refuses a bad folder instead of spawning anyway', () => {
-  const spec = stdioServerSpec({ command: 'node', cwd: '/etc/../..' })
-  assert.match(spec.error, /\.\./)
+  assert.match(stdioServerSpec({ command: 'node', cwd: '/etc/../..' }).error, /\.\./)
 })

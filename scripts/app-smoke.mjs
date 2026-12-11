@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+/* Browser smoke test: serves the built app (dist/) plus the real Node host,
+ * opens it in Chromium, and sends a message to the local test model
+ * (mock-demo, no key, no network). The demo streams text, calls two real
+ * local tools, then continues from their results, so one round trip covers
+ * page boot, sending, streaming, the tool loop and plain-text rendering.
+ *
+ * Run with `npm run smoke:app` (needs a prior `npm run build`). Skips with a
+ * clear message when no browser is installed; playwright-core is an optional
+ * install, so `npm test` never depends on it. One browser, one page, ~seconds.
+ */
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
+if (!existsSync(join(root, 'dist', 'index.html'))) {
+  console.error('dist/ is missing. Run `npm run build` first.')
+  process.exit(1)
+}
+
+const freePort = () => new Promise((res, rej) => {
+  const s = createServer()
+  s.once('error', rej)
+  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)) })
+})
+
+let chromium
+try { ({ chromium } = await import('playwright-core')) } catch {
+  console.log('SKIP app smoke: playwright-core is not installed (npm i -D playwright-core).')
+  process.exit(0)
+}
+const candidates = [process.env.CHROMIUM_PATH, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome']
+  .filter((p, i, a) => p && a.indexOf(p) === i && existsSync(p))
+
+const port = await freePort()
+const base = `http://127.0.0.1:${port}`
+const server = spawn(process.execPath, ['server.mjs'], {
+  cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
+})
+let serverLog = ''
+server.stderr.on('data', (d) => { serverLog += d })
+const stopServer = () => { if (server.exitCode === null) server.kill() }
+const fail = async (msg) => { stopServer(); console.error(`FAIL app smoke: ${msg}\n${serverLog.slice(-800)}`); process.exit(1) }
+
+try {
+  // Wait for the host to answer before opening the page.
+  const deadline = Date.now() + 15_000
+  for (;;) {
+    try { const r = await fetch(`${base}/api/mock/models`); if (r.ok) break } catch { /* not up yet */ }
+    if (Date.now() > deadline) await fail('server did not start')
+    if (server.exitCode !== null) await fail('server exited during startup')
+    await new Promise((r) => setTimeout(r, 150))
+  }
+
+  let browser = null
+  for (const executablePath of candidates) {
+    try { browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] }); break } catch { /* try next */ }
+  }
+  if (!browser) {
+    try { browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] }) } catch { /* no bundled browser either */ }
+  }
+  if (!browser) { stopServer(); console.log('SKIP app smoke: no Chromium found (set CHROMIUM_PATH).'); process.exit(0) }
+
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    page.on('pageerror', (e) => errors.push(String(e?.message || e)))
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+    await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 20_000 })
+
+    // A first visit shows the setup dialog over the composer. Dismiss it the
+    // short way; that also proves the dialog opens and closes cleanly.
+    const skip = page.getByRole('button', { name: 'Skip setup' })
+    if (await skip.isVisible().catch(() => false)) await skip.click()
+    await page.waitForTimeout(300)
+
+    // First run on localhost seeds the local test endpoint and selects it.
+    const composer = page.locator('[aria-label="Message"]')
+    await composer.waitFor({ timeout: 20_000 })
+    await composer.click()
+    await composer.fill('Say hello from the smoke test')
+    await page.getByTitle('Send', { exact: true }).click()
+
+    // The demo calls real local tools mid-reply, then writes the follow-up.
+    // A tool card plus the closing line prove the whole loop ran in the UI.
+    await page.getByText('Tools returned', { exact: false }).first()
+      .waitFor({ timeout: 30_000 })
+    await page.getByText('nothing left the machine', { exact: false }).first()
+      .waitFor({ timeout: 30_000 })
+    // The user's own message is on screen too, so this is not a stale reply.
+    await page.getByText('Say hello from the smoke test', { exact: false }).first()
+      .waitFor({ timeout: 10_000 })
+
+    const fatal = errors.filter((e) => !/favicon|404/.test(e))
+    if (fatal.length) await fail(`page errors:\n${fatal.join('\n')}`)
+    console.log('PASS app smoke: sent a message, streamed a reply, ran local tools, finished')
+  } finally {
+    await browser.close().catch(() => {})
+  }
+  stopServer()
+} catch (error) {
+  await fail(error?.message || String(error))
+}

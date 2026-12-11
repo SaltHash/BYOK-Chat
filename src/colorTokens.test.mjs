@@ -27,10 +27,10 @@ async function walk(dir) {
 }
 
 test('components take every colour from the theme tokens', async () => {
-  const files = await walk(new URL('./', import.meta.url).pathname)
+  const root = new URL('./', import.meta.url).pathname
   const offenders = []
-  for (const file of files) {
-    const rel = file.replace(new URL('./', import.meta.url).pathname, '').replace(/^\/+/, '')
+  for (const file of await walk(root)) {
+    const rel = file.replace(root, '').replace(/^\/+/, '')
     if (ALLOWED.has(rel)) continue
     const source = await readFile(file, 'utf8')
     for (const match of source.matchAll(LITERAL)) {

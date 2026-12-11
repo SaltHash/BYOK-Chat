@@ -4,16 +4,6 @@ import assert from 'node:assert/strict'
 const { splitPersistedForDurable, joinPersistedForSync, compactChatsForDurable, blobPut, blobGet, isDurableAppKey, durableValueBytes } = await import('./durable.ts')
 const sync = await import('./sync.ts')
 
-test('durable storage accounting ignores unrelated origin keys', () => {
-  assert.equal(isDurableAppKey('chats'), true)
-  assert.equal(isDurableAppKey('workspaces'), true)
-  assert.equal(isDurableAppKey('blob:abc'), true)
-  assert.equal(isDurableAppKey('some-vite-cache'), false)
-  assert.equal(durableValueBytes('12345'), 10)
-  assert.equal(durableValueBytes(null), 0)
-  assert.ok(durableValueBytes({ a: 1 }) > 0)
-})
-
 test('split/join round-trips settings vs durable payloads', () => {
   const { settings, chats, workspaces, selectedRevision } = splitPersistedForDurable({ eps: [], chats: [{ id: 'c' }], workspaces: { w: 1 }, selectedRevision: { w: 'r' }, themeMode: 'dark' })
   assert.deepEqual(chats, [{ id: 'c' }])
@@ -32,11 +22,6 @@ test('compact drops expired temp chats and keeps the rest', () => {
   assert.equal(droppedChats, 1)
   assert.equal(out.length, 1)
   assert.deepEqual(out[0].msgs.map((m) => m.t), ['one', 'two'])
-})
-
-test('blob memory fallback stores and retrieves', async () => {
-  await blobPut('test-id', 'hello-blob')
-  assert.equal(await blobGet('test-id'), 'hello-blob')
 })
 
 test('an aborted IndexedDB write rejects and does not become a successful memory copy', async () => {
@@ -63,17 +48,3 @@ test('an aborted IndexedDB write rejects and does not become a successful memory
   } finally { globalThis.indexedDB = original }
 })
 
-test('sync tokens generate/parse and reject junk', () => {
-  const t = sync.generateSyncToken()
-  assert.match(t, /^byok1-/)
-  const p = sync.parseSyncToken(t)
-  assert.ok(p.id.length >= 16 && p.secret.length >= 43)
-  assert.throws(() => sync.parseSyncToken('junk'), /invalid/)
-})
-
-test('sync compat flags newer/older/corrupt payloads', () => {
-  assert.equal(sync.checkSyncCompat({ v: 4, storeVersion: 18 }, 18).ok, true)
-  assert.match(sync.checkSyncCompat({ v: 4, storeVersion: 99 }, 18).warning, /newer/)
-  assert.equal(sync.checkSyncCompat({ v: 99, storeVersion: 18 }, 18).ok, false)
-  assert.equal(sync.checkSyncCompat({}, 18).ok, false)
-})

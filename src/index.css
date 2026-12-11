@@ -13,6 +13,7 @@
   --color-code: var(--code);
   --color-codeh: var(--codeh);
   --color-bor: var(--bor);
+  --color-bors: var(--bors);
   /* Syntax/chart accent colours, exposed as utilities so diff figures and
      stat text can use the active theme's own green/amber/blue/violet. */
   --color-c2: var(--c2);

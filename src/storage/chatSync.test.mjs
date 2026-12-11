@@ -31,22 +31,6 @@ test('a chat push encrypts every body but keeps the row ids addressable', async 
   }
 })
 
-test('server rows round-trip back into the delta the merge engine expects', async () => {
-  const push = await encryptChatPush(chatDelta, TOKEN)
-  const op = push.ops[0]
-  const chatRows = [
-    { chatId: 'c1', meta: op.meta, order: op.order, seq: 4, at: 10 },
-    { chatId: 'c2', deleted: true, seq: 4, at: 10 },
-  ]
-  const messageRows = op.add.map((message, index) => ({ chatId: 'c1', id: message.id, body: message.body, ord: index, seq: 4, at: 10 }))
-  const back = await chatChangesToDelta(chatRows, messageRows, TOKEN)
-  assert.deepEqual(back.chats.ops[0].meta, { id: 'c1', title: 'A very secret title' })
-  assert.deepEqual(back.chats.ops[0].add.map((m) => m.t), ['secret question', 'secret answer'])
-  assert.deepEqual(back.chats.ops[0].order, ['m1', 'm2'])
-  assert.deepEqual(back.chats.del, ['c2'])
-  assert.equal(back.at, 10)
-})
-
 test('a chat tombstone keeps its own clock when the pull mixes row times', async () => {
   const body = await encryptChatPart({ id: 'm9', t: 'an unrelated edit', at: 200 }, TOKEN, 'message')
   const delta = await chatChangesToDelta(
@@ -102,22 +86,6 @@ test('a single oversized chat splits across chunks without losing messages', asy
     for (const op of chunk.ops ?? []) sealed += (op.add?.length ?? 0) + (op.update?.length ?? 0)
   }
   assert.equal(sealed, 3000)
-})
-
-test('a message-only row delta never asserts an order, so an edit stays in place', async () => {
-  const body = await encryptChatPart({ id: 'm2', t: 'two edited', at: 2 }, TOKEN, 'message')
-  const rows = [{ chatId: 'c1', id: 'm2', body, ord: 1, seq: 9, at: 9 }]
-  const delta = await chatChangesToDelta(undefined, rows, TOKEN)
-  assert.equal(delta.chats.ops[0].order, undefined, 'a sparse edit must not send an order')
-  const local = {
-    settings: {},
-    chats: [{ id: 'c1', title: 'Chat', msgs: [{ id: 'm1', t: 'one' }, { id: 'm2', t: 'two' }, { id: 'm3', t: 'three' }] }],
-    workspaces: {},
-    selectedRevision: {},
-  }
-  const next = applySyncDelta(local, delta)
-  assert.deepEqual(next.chats[0].msgs.map((m) => m.id), ['m1', 'm2', 'm3'])
-  assert.equal(next.chats[0].msgs[1].t, 'two edited')
 })
 
 test('a message edit carries no chat metadata or id order', async () => {

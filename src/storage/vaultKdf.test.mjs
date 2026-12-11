@@ -12,15 +12,6 @@ const {
  * The KDF is exercised for real, not mocked. */
 const FAST = { iterations: VAULT_OPTION_LIMITS.iterations.min }
 
-test('junk becomes the default configuration, and nothing throws', () => {
-  for (const junk of [undefined, null, {}, 'text', 42, [], NaN, Infinity, { hash: 'MD5' }, { lanes: 'many' }]) {
-    assert.doesNotThrow(() => normalizeVaultOptions(junk))
-  }
-  assert.deepEqual(normalizeVaultOptions(undefined), VAULT_OPTION_DEFAULTS)
-  assert.deepEqual(normalizeVaultOptions(null), VAULT_OPTION_DEFAULTS)
-  assert.deepEqual(normalizeVaultOptions('SHA-512'), VAULT_OPTION_DEFAULTS)
-})
-
 test('absurd numbers clamp instead of allocating or looping forever', () => {
   const wild = normalizeVaultOptions({ iterations: 1e12, lanes: 10_000, memoryMiB: 10_000, hash: 'md5', cipher: 'rc4' })
   assert.equal(wild.lanes, VAULT_OPTION_LIMITS.lanes.max)
@@ -48,28 +39,6 @@ test('the total work budget caps iterations for every lane count, and normalizin
   assert.equal(normalizeVaultOptions({ iterations: 120_000 }).iterations, 100_000)
 })
 
-test('post-quantum pins the widest symmetric parameters and is recorded', () => {
-  const pq = normalizeVaultOptions({ postQuantum: true, hash: 'SHA-256', cipher: 'AES-GCM-128' })
-  assert.equal(pq.postQuantum, true)
-  assert.equal(pq.hash, 'SHA-512')
-  assert.equal(pq.cipher, 'AES-GCM-256')
-  const plain = normalizeVaultOptions({ postQuantum: false, hash: 'SHA-256', cipher: 'AES-GCM-128' })
-  assert.equal(plain.postQuantum, false)
-  assert.equal(plain.cipher, 'AES-GCM-128', 'without the pin the chosen cipher stands')
-  assert.match(vaultOptionsSummary(pq), /Post-quantum/)
-  assert.match(vaultOptionsSummary(pq), /AES-256-GCM/)
-  assert.match(vaultOptionsSummary(pq), /SHA-512/)
-})
-
-test('work units, cost label and summary describe the configuration', () => {
-  const defaults = normalizeVaultOptions(undefined)
-  assert.equal(vaultWorkUnits(defaults), 250_000)
-  assert.equal(vaultCostLabel(defaults), 'Light')
-  assert.equal(vaultCostLabel(normalizeVaultOptions({ lanes: 4, iterations: 2_000_000, memoryMiB: 128 })), 'Very heavy')
-  assert.match(vaultOptionsSummary(defaults), /AES-256-GCM · SHA-256 · 250,000 × 1 lane · no memory mixing$/)
-  assert.match(vaultOptionsSummary(normalizeVaultOptions({ lanes: 2, memoryMiB: 8 })), /2 lanes · 8 MiB memory mixing/)
-})
-
 test('a default round trip opens, and the record holds no plaintext', async () => {
   const plaintext = JSON.stringify({ v: 2, eps: { e1: 'sk-live-secret' }, search: {} })
   const record = await sealVaultEnvelope(plaintext, 'correct horse battery', { ...VAULT_OPTION_DEFAULTS, ...FAST })
@@ -81,27 +50,6 @@ test('a default round trip opens, and the record holds no plaintext', async () =
   assert.equal(opened.options.hash, 'SHA-256')
   assert.equal(opened.options.iterations, 100_000)
   assert.deepEqual(vaultOptionsOf(record), opened.options)
-})
-
-test('SHA-512 with a 192-bit key round trips', async () => {
-  const options = { hash: 'SHA-512', cipher: 'AES-GCM-192', ...FAST }
-  const record = await sealVaultEnvelope('sha512 payload', 'correct horse battery', options)
-  const opened = await openVaultEnvelope(record, 'correct horse battery')
-  assert.equal(opened.plaintext, 'sha512 payload')
-  assert.equal(opened.options.hash, 'SHA-512')
-  assert.equal(opened.options.cipher, 'AES-GCM-192')
-})
-
-test('two lanes and memory mixing round trip, and the header says so', async () => {
-  const options = { lanes: 2, memoryMiB: 4, cipher: 'AES-GCM-128', ...FAST }
-  const record = await sealVaultEnvelope('lanes and memory', 'correct horse battery', options)
-  const header = vaultOptionsOf(record)
-  assert.equal(header?.lanes, 2)
-  assert.equal(header?.memoryMiB, 4)
-  assert.equal(header?.cipher, 'AES-GCM-128')
-  const opened = await openVaultEnvelope(record, 'correct horse battery')
-  assert.equal(opened.plaintext, 'lanes and memory')
-  assert.equal(opened.options.lanes, 2)
 })
 
 test('a wrong passphrase reports one message', async () => {

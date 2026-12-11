@@ -1,12 +1,9 @@
-/* End-to-end citation flow for a normal (non-research) chat: the standing
- * citation rule in the system prompt, run-wide citation ids across several
- * searches, and citable page reads. These use the real store + engine with a
- * fake fetch, so they cover the orchestration the pure citations.ts tests
- * cannot. */
+/* End-to-end citation flow for a normal chat: the standing citation rule,
+ * run-wide citation ids across searches, and citable page reads, through the
+ * real store and engine with a fake fetch. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-// --- minimal browser shims the store/engine expect -------------------------
 const storeMap = new Map()
 globalThis.localStorage = {
   get length() { return storeMap.size },
@@ -20,23 +17,20 @@ globalThis.cancelAnimationFrame = (id) => clearTimeout(id)
 
 const json = (obj) => new Response(JSON.stringify(obj), { headers: { 'content-type': 'application/json' } })
 const openai = (message) => json({ choices: [{ message }], usage: { prompt_tokens: 20, completion_tokens: 10 } })
+const call = (id, name, args) => openai({ content: name, tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
 
 let searchN = 0
-/* The system prompt of every provider round that belongs to the reply (the
- * title generator is a separate call and is skipped). */
 let systems = []
-
 const realFetch = globalThis.fetch
 const mockFetch = async (url, init) => {
   const u = String(url)
   if (u.includes('/api/search')) {
     searchN++
-    // The server numbers every response from S1, so two searches would both
-    // start at S1 — the app has to renumber them for the reply.
-    return json({ query: 'fusion', results: [
+    // The server numbers every response from S1, so the app must renumber.
+    return json({ query: 'fusion', searchedAt: 'now', provider: 'tinyfish', results: [
       { id: 'S1', title: `A${searchN}`, url: `https://a${searchN}.test/p`, snippet: `snippet a${searchN}` },
       { id: 'S2', title: `B${searchN}`, url: `https://b${searchN}.test/p`, snippet: `snippet b${searchN}` },
-    ], searchedAt: 'now', provider: 'tinyfish' })
+    ] })
   }
   if (u.includes('/api/extract')) return json({ url: 'https://extra.test/p', title: 'Extra page', text: 'A page body about fusion.', truncated: false })
   if (u.includes('/chat/completions')) {
@@ -44,10 +38,10 @@ const mockFetch = async (url, init) => {
     const sys = body.messages[0]?.content ?? ''
     if (sys.startsWith('Create a brief, specific topic label')) return openai({ content: 'Fusion Progress' })
     systems.push(sys)
-    const toolMsgs = body.messages.filter((m) => m.role === 'tool')
-    if (toolMsgs.length === 0) return openai({ content: 'Searching.', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'search', arguments: JSON.stringify({ query: 'first' }) } }] })
-    if (toolMsgs.length === 1) return openai({ content: 'More searching.', tool_calls: [{ id: 'c2', type: 'function', function: { name: 'search', arguments: JSON.stringify({ query: 'second' }) } }] })
-    if (toolMsgs.length === 2) return openai({ content: 'Reading a page.', tool_calls: [{ id: 'c3', type: 'function', function: { name: 'fetch_page', arguments: JSON.stringify({ url: 'https://extra.test/p' }) } }] })
+    const rounds = body.messages.filter((m) => m.role === 'tool').length
+    if (rounds === 0) return call('c1', 'search', { query: 'first' })
+    if (rounds === 1) return call('c2', 'search', { query: 'second' })
+    if (rounds === 2) return call('c3', 'fetch_page', { url: 'https://extra.test/p' })
     return openai({ content: 'Fusion improves [S1], and the page confirms it [S5].' })
   }
   throw new Error('unexpected fetch ' + u)
@@ -67,83 +61,59 @@ const wait = async (fn, ms = 5000) => {
   return false
 }
 const replied = () => !useS.getState().busy && !!lastAssistant()?.t
-
 const resetStore = (search = {}) => {
   const s = useS.getState()
   useS.setState({
     eps: [{ id: 'e1', name: 'Test', type: 'openai', url: 'https://api.test/v1', key: 'k', model: 'm1', models: ['m1'], modelsMode: 'separate', on: true }],
-    sel: { k: 'ep', id: 'e1', model: 'm1' },
-    chats: [], chat: '', busy: false, notice: null,
-    search: { ...s.search, provider: 'tinyfish', keys: { tinyfish: 'k', you: '', exa: '', firecrawl: '', brightdata: '' }, reader: true, ...search },
+    sel: { k: 'ep', id: 'e1', model: 'm1' }, chats: [], chat: '', busy: false, notice: null,
+    search: { ...s.search, provider: 'tinyfish', citeStyle: 'inline', keys: { tinyfish: 'k', you: '', exa: '', firecrawl: '', brightdata: '' }, reader: true, ...search },
     tools: { ...s.tools, search: true, fetch_page: true },
     features: { ...s.features, tools: true, playlists: false },
     params: { ...s.params, def: true },
     widgetPrefs: { ...s.widgetPrefs, charsPerToken: 4, contextLimit: 128000 },
   })
 }
-
-test.after(() => { globalThis.fetch = realFetch })
-
-test('the citation rule is re-sent in every round of a grounded chat', async () => {
+const sendFusion = async (search = {}) => {
   globalThis.fetch = mockFetch
   searchN = 0
   systems = []
-  resetStore()
+  resetStore(search)
   assert.equal(await useS.getState().send('what is happening with fusion?', []), true)
   assert.equal(await wait(replied), true, 'the reply should finish')
+}
+test.after(() => { globalThis.fetch = realFetch })
 
-  // One round per tool call plus the round that writes the answer.
+test('the citation rule is re-sent in every round of a grounded chat, and inverted when citations are off', async () => {
+  await sendFusion()
   assert.ok(systems.length >= 4, `expected at least 4 rounds, saw ${systems.length}`)
   for (const sys of systems) {
-    assert.match(sys, /cite every factual claim from web evidence inline/, 'every round carries the standing rule')
+    assert.match(sys, /cite every factual claim from web evidence inline/)
     assert.match(sys, /never invent an id/i)
   }
-  // The rule is in the system prompt, not only inside a tool result.
   assert.doesNotMatch(systems[0], /Web search evidence/)
+
+  await sendFusion({ citeStyle: 'off' })
+  for (const sys of systems) assert.match(sys, /do not put \[S1\]/)
+  const page = lastAssistant().toolRounds[2].calls[0].result
+  assert.match(page, /\[Source S5\]/)
+  assert.doesNotMatch(page, /Cite this page as/)
+  assert.deepEqual(collectMessageSources(lastAssistant().toolRounds).map((s) => s.citeId), ['S1', 'S2', 'S3', 'S4', 'S5'])
 })
 
 test('citations in a grounded chat resolve to the source the model was shown', async () => {
-  globalThis.fetch = mockFetch
-  searchN = 0
-  systems = []
-  resetStore()
-  await useS.getState().send('what is happening with fusion?', [])
-  assert.equal(await wait(replied), true, 'the reply should finish')
+  await sendFusion()
   const m = lastAssistant()
   const rounds = m.toolRounds ?? []
-  assert.equal(rounds.length, 3, 'one round per tool call')
-
-  // The second search continues the numbering instead of repeating S1/S2.
+  assert.equal(rounds.length, 3)
   assert.match(rounds[0].calls[0].result, /\[Source S1\]/)
   assert.match(rounds[0].calls[0].result, /\[Source S2\]/)
   assert.match(rounds[1].calls[0].result, /\[Source S3\]/)
   assert.match(rounds[1].calls[0].result, /\[Source S4\]/)
   assert.doesNotMatch(rounds[1].calls[0].result, /\[Source S1\]/)
-
-  // A page read is a source like any other: it carries its own id and says
-  // how to cite it.
   const page = rounds[2].calls[0].result
   assert.match(page, /\[Source S5\]/)
   assert.match(page, /Cite this page as \[S5\]/)
-
-  // The reply's citations all point at a source the model was shown.
   const sources = collectMessageSources(m.toolRounds)
   assert.deepEqual(sources.map((s) => s.citeId), ['S1', 'S2', 'S3', 'S4', 'S5'])
   assert.deepEqual(citationCoverage(m.toolFinal ?? m.t, sources).unknown, [])
-})
-
-test('with inline citations off the model is told not to add markers', async () => {
-  globalThis.fetch = mockFetch
-  searchN = 0
-  systems = []
-  resetStore({ citeStyle: 'off' })
-  await useS.getState().send('what is happening with fusion?', [])
-  assert.equal(await wait(replied), true, 'the reply should finish')
-  for (const sys of systems) assert.match(sys, /do not put \[S1\]/)
-  const m = lastAssistant()
-  // The page is still a listed source, it just is not cited inline.
-  assert.match(m.toolRounds[2].calls[0].result, /\[Source S5\]/)
-  assert.doesNotMatch(m.toolRounds[2].calls[0].result, /Cite this page as/)
-  const sources = collectMessageSources(m.toolRounds)
-  assert.deepEqual(sources.map((s) => s.citeId), ['S1', 'S2', 'S3', 'S4', 'S5'])
 })

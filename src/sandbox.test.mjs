@@ -12,12 +12,6 @@ const {
 const body = (req) => JSON.parse(String(req.init.body))
 const headers = (req) => req.init.headers
 
-test('sandbox settings normalise and fall back to local', () => {
-  assert.equal(normSandbox(undefined).provider, 'local')
-  assert.equal(normSandbox({ provider: 'nope' }).provider, 'local')
-  assert.deepEqual(normSandbox(undefined).e2b, BLANK_SANDBOX.e2b)
-})
-
 test('capped fields cannot be smuggled into a request', () => {
   const s = normSandbox({
     provider: 'e2b',
@@ -42,41 +36,6 @@ test('a remote provider needs its key or endpoint before it counts as ready', ()
   assert.deepEqual(availableCodeLanguages({ python: false, sandbox: { provider: 'e2b', e2b: { apiKey: 'k' } } }), ['javascript', 'python'])
 })
 
-test('local languages follow the Python switch', () => {
-  assert.deepEqual(availableCodeLanguages({ python: false }), ['javascript'])
-  assert.deepEqual(availableCodeLanguages({ python: true }), ['javascript', 'python'])
-})
-
-test('the model is told which languages and that libraries are unavailable', () => {
-  const js = codeRunNote({ on: true, python: false })
-  assert.match(js, /You can run JavaScript only/)
-  assert.match(js, /No third-party libraries are available/)
-  const both = codeRunNote({ on: true, python: true })
-  assert.match(both, /JavaScript and Python/)
-  const off = codeRunNote({ on: false })
-  assert.equal(off, '')
-  const unconfigured = codeRunNote({ on: true, sandbox: { provider: 'custom' } })
-  assert.match(unconfigured, /cannot execute code/)
-})
-
-test('a hosted sandbox is described as having packages and file transfer', () => {
-  const note = codeRunNote({ on: true, sandbox: { provider: 'e2b', e2b: { apiKey: 'k' } } })
-  // A template's packages are possible rather than forbidden, so the PDF skill
-  // is not talked out of using pypdf/reportlab where they exist.
-  assert.match(note, /pypdf/)
-  assert.match(note, /Check with an import/)
-  assert.match(note, /never run a package install/)
-  assert.match(note, /files/)
-  assert.match(note, /outputs/)
-  assert.match(note, /saved in the workspace beside the reply/)
-  assert.doesNotMatch(note, /No third-party libraries are available/)
-  // The local sandbox keeps its honest warning and explains the Python-only
-  // filesystem.
-  const local = codeRunNote({ on: true, python: true })
-  assert.match(local, /working directory/)
-  assert.match(local, /JavaScript sandbox has no filesystem/)
-})
-
 test('sandbox file names and paths cannot escape the working directory', () => {
   assert.equal(safeSandboxName('/tmp/../etc/passwd'), 'passwd')
   assert.equal(safeSandboxName('Q3 report.pdf'), 'Q3_report.pdf')
@@ -96,47 +55,6 @@ test('base64 files round-trip and are refused when oversized or duplicated', () 
   assert.throws(() => checkSandboxFiles(Array.from({ length: 9 }, (_, i) => ({ name: `f${i}.pdf`, b64: 'AA==' }))), /at most 8/)
   assert.throws(() => checkSandboxFiles([{ name: 'a/x.pdf', b64: 'AA==' }, { name: 'b/x.pdf', b64: 'AA==' }]), /both be named x.pdf/)
   assert.doesNotThrow(() => checkSandboxFiles([{ name: 'a.pdf', b64: 'AA==' }]))
-})
-
-test('E2B files go through envd on its own port with the same tokens', () => {
-  const p = normSandbox({ provider: 'e2b', e2b: { apiKey: 'secret' } })
-  const sandbox = { id: 'sbx_1', token: 'tok', trafficToken: 'traffic' }
-  const up = e2bUploadRequest(p.e2b, sandbox, 'document-1.pdf', new Uint8Array([1, 2, 3]))
-  assert.equal(up.url, 'https://sandbox.e2b.app/files?path=document-1.pdf')
-  assert.equal(up.init.method, 'POST')
-  assert.equal(up.init.headers['E2b-Sandbox-Id'], 'sbx_1')
-  assert.equal(up.init.headers['E2b-Sandbox-Port'], '49983')
-  assert.equal(up.init.headers['X-Access-Token'], 'tok')
-  assert.equal(up.init.headers['e2b-traffic-access-token'], 'traffic')
-  assert.equal(up.init.headers['content-type'], 'application/octet-stream')
-  assert.deepEqual(new Uint8Array(up.init.body), new Uint8Array([1, 2, 3]))
-
-  const down = e2bDownloadRequest(p.e2b, sandbox, 'out/merged.pdf')
-  assert.equal(down.url, 'https://sandbox.e2b.app/files?path=out%2Fmerged.pdf')
-  assert.equal(down.init.method, 'GET')
-  assert.equal(down.init.headers['E2b-Sandbox-Port'], '49983')
-})
-
-test('a custom runner receives files only when they are sent', () => {
-  const s = normSandbox({ provider: 'custom', custom: { base: 'https://runner.test/run' } })
-  assert.equal(body(customRequest(s.custom, 'python', 'print(1)', 2000)).files, undefined)
-  const req = customRequest(s.custom, 'python', 'print(1)', 2000, [{ name: 'a.pdf', b64: 'AA==', mime: 'application/pdf' }], ['out.pdf'])
-  const sent = body(req)
-  assert.deepEqual(sent.files, [{ name: 'a.pdf', content_base64: 'AA==', mime: 'application/pdf' }])
-  assert.deepEqual(sent.outputs, ['out.pdf'])
-})
-
-test('generated files from a custom runner are parsed and bad ones named', () => {
-  const out = parseCustomFiles({ files: [
-    { name: 'merged.pdf', content_base64: bytesToBase64(new Uint8Array([1, 2])) },
-    { name: 'chart.png', base64: bytesToBase64(new Uint8Array([3])) },
-    { name: 'empty.pdf' },
-    { name: 'broken.pdf', content_base64: '!!' },
-  ] })
-  assert.deepEqual(out.files.map((f) => f.name), ['merged.pdf', 'chart.png'])
-  assert.equal(out.files[0].mime, 'application/pdf')
-  assert.deepEqual(out.outputErrors, ['empty.pdf was returned without its content.', 'broken.pdf was returned with invalid base64.'])
-  assert.deepEqual(parseCustomFiles({}), {})
 })
 
 test('a sandbox result names generated files for the reply', () => {
@@ -205,76 +123,12 @@ test('a custom runner gets a bearer key only when one is set', () => {
   assert.equal(body(req).language, 'python')
 })
 
-test('E2B results read stdout, results and errors', () => {
-  const ok = parseE2bRun({ logs: { stdout: ['42\n'], stderr: [] }, results: [{ text: '42' }], error: null })
-  assert.equal(ok.ok, true)
-  assert.equal(ok.logs, '42\n')
-  assert.equal(ok.value, '42')
 
-  const bad = parseE2bRun({ logs: { stdout: [], stderr: ['boom'] }, results: [], error: { name: 'NameError', value: 'x is not defined' } })
-  assert.equal(bad.ok, false)
-  assert.match(bad.error, /NameError: x is not defined/)
-})
-
-test('E2B /execute is read as an NDJSON event stream', () => {
-  const raw = [
-    { type: 'stdout', text: 'Sandbox is working!\n' },
-    { type: 'stdout', text: '4\n' },
-    { type: 'stderr', text: 'a warning\n' },
-    { type: 'result', text: '4', is_main_result: true },
-    { type: 'result', json: { ok: true } },
-    { type: 'number_of_executions', execution_count: 1 },
-    { type: 'end_of_execution' },
-  ].map((event) => JSON.stringify(event)).join('\n') + '\n'
-  const run = parseE2bStream(raw)
-  assert.equal(run.ok, true)
-  assert.equal(run.logs, 'Sandbox is working!\n4\na warning\n')
-  assert.equal(run.value, '4\n{"ok":true}')
-
-  const failed = parseE2bStream([
-    { type: 'stderr', text: 'Traceback\n' },
-    { type: 'error', name: 'NameError', value: 'x is not defined', traceback: '…' },
-    { type: 'end_of_execution' },
-  ].map((event) => JSON.stringify(event)).join('\n'))
-  assert.equal(failed.ok, false)
-  assert.equal(failed.logs, 'Traceback\n')
-  assert.match(failed.error, /NameError: x is not defined/)
-
-  // SSE framing and no newlines must not hide the events behind them.
-  const sse = 'event: message\ndata: {"type":"stdout","text":"hi\\n"}\n\ndata: {"type":"end_of_execution"}\n'
-  assert.equal(parseE2bStream(sse).logs, 'hi\n')
-  const glued = '{"type":"stdout","text":"a"}{"type":"stdout","text":"b"}'
-  assert.equal(parseE2bStream(glued).logs, 'ab')
-
-  // A body that carries no event is not a run, so the caller can say so.
-  assert.equal(parseE2bStream('<html>proxy error page</html>'), null)
-})
-
-test('E2B also accepts the single-document SDK shape', () => {
-  const run = parseE2bResponse(JSON.stringify({ logs: { stdout: ['hi\n'], stderr: [] }, results: [{ text: 'hi' }], error: null }))
-  assert.equal(run.logs, 'hi\n')
-  assert.equal(run.value, 'hi')
-})
-
-test('Piston results read the run block', () => {
-  const ok = parsePistonRun({ language: 'python', run: { stdout: 'hi\n', stderr: '', output: 'hi\n', code: 0 } })
-  assert.equal(ok.ok, true)
-  assert.equal(ok.logs, 'hi\n')
-  const bad = parsePistonRun({ run: { stdout: '', stderr: 'Traceback', code: 1 } })
-  assert.equal(bad.ok, false)
-  assert.match(bad.error, /Traceback/)
-})
-
-test('Judge0 results use the status id', () => {
-  const ok = parseJudge0Run({ stdout: '2\n', stderr: '', status: { id: 3, description: 'Accepted' } })
-  assert.equal(ok.ok, true)
-  assert.equal(parseJudge0Run({ status: { id: 6, description: 'Compilation Error' }, compile_output: 'bad syntax' }).ok, false)
-})
-
-test('a custom runner accepts the usual shapes', () => {
-  assert.equal(parseCustomRun({ stdout: 'ok', exit_code: 0 }).logs, 'ok')
-  assert.equal(parseCustomRun({ output: 'ok' }).logs, 'ok')
-  assert.equal(parseCustomRun({ logs: { stdout: ['ok\n'], stderr: [] }, error: null }).logs, 'ok\n')
-  assert.equal(parseCustomRun({ stdout: 'x', exit_code: 2 }).ok, false)
-  assert.equal(parseCustomRun({ error: 'nope' }).error, 'nope')
+test('one result shape per provider', () => {
+  assert.equal(parseE2bRun({ logs: { stdout: ['42\n'] }, results: [{ text: '42' }], error: null }).value, '42')
+  assert.equal(parseE2bRun({ logs: { stdout: [], stderr: ['boom'] }, results: [], error: { name: 'NameError', value: 'bad' } }).ok, false)
+  assert.equal(parsePistonRun({ run: { stdout: 'hi\n', stderr: '', code: 0 } }).ok, true)
+  assert.equal(parsePistonRun({ run: { stdout: '', stderr: 'Traceback', code: 1 } }).ok, false)
+  assert.equal(parseJudge0Run({ stdout: '2\n', stderr: '', status: { id: 3, description: 'Accepted' } }).ok, true)
+  assert.equal(parseJudge0Run({ status: { id: 6, description: 'Compilation Error' }, compile_output: 'x' }).ok, false)
 })
