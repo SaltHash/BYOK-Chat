@@ -1074,6 +1074,25 @@ function ReplyBlockView({ blocks, cites, sources, citeOff }: {
   return <>{nodes}</>
 }
 
+/* A reasoning stream arrives as one blob: providers do not put a line break
+ * between the entries they send, so the sentences ran together. Split at
+ * sentence ends and keep any line breaks a provider did send, so every entry
+ * gets its own line. */
+function reasoningLines(text: string): string[] {
+  const out: string[] = []
+  for (const part of text.split(/\n+/)) {
+    let rest = part.trim()
+    while (rest) {
+      const m = /[.!?]["')\]]*\s+(?=["'(\[]?[A-Z0-9])/.exec(rest)
+      if (!m) { out.push(rest); break }
+      const cut = m.index + m[0].length
+      out.push(rest.slice(0, cut).trim())
+      rest = rest.slice(cut).trim()
+    }
+  }
+  return out.filter(Boolean)
+}
+
 const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; bookmarked: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
   // Granular subscriptions: a streamed chunk only changes `chats`, so these
   // slices stay referentially stable and this message does not re-render
@@ -1083,6 +1102,8 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
   const logDetail = prefs.logDetail ?? 'standard'
   const logTiming = prefs.logTiming !== false
   const logModels = prefs.logModels !== false
+  // Older saved profiles have no value here; they start open, like a new one.
+  const reasoningOpen = prefs.reasoningOpen !== false
   const busy = useS((s) => s.busyChats?.[s.chat] === true)
   const advanced = useS((s) => s.advanced)
   const features = useS((s) => s.features)
@@ -1415,12 +1436,20 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
         {!m.err && <div className="clear-both" aria-hidden="true" />}
       </div>
       {!m.err && (m.reasoning ?? '').trim() && (
-        <details className="rounded-xl border border-bor/60 bg-bg/40 px-3 py-2" data-reasoning-trace>
+        <details
+          className="rounded-xl border border-bor/60 bg-bg/40 px-3 py-2"
+          data-reasoning-trace
+          open={reasoningOpen}
+        >
           <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-mu hover:text-tx">
             {m.reasoningKind === 'raw' ? 'Reasoning trace' : 'Reasoning summary'}
           </summary>
           <div className="mt-1.5 max-h-96 overflow-y-auto">
-            <p className="whitespace-pre-wrap break-words border-l-2 border-ac/40 pl-2.5 text-xs leading-relaxed text-mu">{m.reasoning}</p>
+            <div className="space-y-1 border-l-2 border-ac/40 pl-2.5">
+              {reasoningLines(m.reasoning ?? '').map((entry, i) => (
+                <p key={i} className="reason-line whitespace-pre-wrap break-words text-xs leading-relaxed text-mu">{entry}</p>
+              ))}
+            </div>
           </div>
         </details>
       )}

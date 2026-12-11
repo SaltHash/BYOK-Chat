@@ -278,7 +278,7 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'chats', anchor: 'reply-model-label', title: 'Model label', keywords: 'header model display name slug endpoint thinking effort reasoning' },
   { tab: 'chats', anchor: 'show-log', title: 'Show model-use details', keywords: 'process log details classifiers failures' },
   { tab: 'chats', anchor: 'reply-footer', title: 'Reply footer', keywords: 'tokens per second speed tps total tokens response time footer metrics' },
-  { tab: 'chats', anchor: 'reasoning-trace', title: 'Reasoning trace', keywords: 'reasoning trace thinking raw summarized summary off chain of thought openrouter provider fullest visible show' },
+  { tab: 'chats', anchor: 'reasoning-trace', title: 'Reasoning trace', keywords: 'reasoning trace thinking raw summarized summary off chain of thought openrouter provider fullest visible show open collapsed folded lines fade' },
   { tab: 'chats', anchor: 'enter-sends', title: 'Enter sends the message', keywords: 'enter sends newline button' },
   { tab: 'chats', anchor: 'prompt-recall', title: 'Prompt recall (↑ / ↓)', keywords: 'prompt recall arrows up down history composer edges anytime empty off sent messages' },
   { tab: 'chats', anchor: 'auto-title', title: 'Auto-generate chat names', keywords: 'auto title chat names concise' },

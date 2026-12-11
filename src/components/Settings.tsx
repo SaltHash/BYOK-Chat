@@ -1131,7 +1131,8 @@ function Chats() {
           <SettingRow label="Reasoning trace">
             <Seg v={prefs.reasoningTrace ?? 'raw'} set={(v) => patch({ reasoningTrace: v === 'summarized' || v === 'off' ? v : 'raw' })} opts={[['raw', 'Fullest available'], ['summarized', 'Summarized'], ['off', 'Off']]} />
           </SettingRow>
-          <p className="pb-2 text-xs leading-relaxed text-mu">Fullest available asks the provider for everything it will return, from raw reasoning to its summary. Summarized asks for the summary only. Off asks for none. Some providers only ever send a summary, whatever is chosen. This does not change how much a model thinks; the reasoning level does that.</p>
+          {toggle('reasoning-open', 'reasoningOpen', 'Show reasoning open under replies')}
+          <p className="pb-2 text-xs leading-relaxed text-mu">Fullest available asks the provider for everything it will return, from raw reasoning to its summary. Summarized asks for the summary only. Off asks for none. Some providers only ever send a summary, whatever is chosen. This does not change how much a model thinks; the reasoning level does that. When it is shown open, each entry fades in on its own line and you can still fold it with its header. Turn the switch off to start it folded.</p>
         </Anchor>
         {toggle('stream-md', 'streamMd', 'Render markdown while streaming')}
         {toggle('custom-search', 'customSearch', 'Custom find in conversation (Ctrl+F)')}
