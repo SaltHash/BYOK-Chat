@@ -5,7 +5,7 @@
  *
  * Two models are listed. `mock-demo` streams a reply, calls a couple of real
  * app tools in the middle of it, and continues from their results. `mock-script`
- * plays a script carried in the request (see `mockScript.mjs`): text, reasoning,
+ * plays a script carried in the request (see `mockScript.mjs`): text,
  * tool calls, delays, errors, usage and raw chunks, selected by assistant turn.
  * A script knows no tool names, so the mock stays current as tools are added.
  *
@@ -66,7 +66,7 @@ function lastUserText(messages) {
   return ''
 }
 
-/** Stream one scripted step: reasoning, text, tool calls, raw chunks, then the
+/** Stream one scripted step: text, tool calls, raw chunks, then the
  *  finish reason and usage. Placeholders are filled from the request. */
 function scriptChunks(step, ctx) {
   const out = []
@@ -76,7 +76,6 @@ function scriptChunks(step, ctx) {
     first = false
     out.push(paced(payload, wait))
   }
-  for (const part of pieces(mockFill(step.reasoning, ctx))) push(deltaOf({ reasoning_content: part }), step.chunkDelay)
   for (const part of pieces(mockFill(step.text, ctx))) push(deltaOf({ content: part }), step.chunkDelay)
   step.tools.forEach((tool, i) => {
     const args = fillDeep(tool.args, ctx)
@@ -89,7 +88,7 @@ function scriptChunks(step, ctx) {
     else push(typeof raw === 'string' ? sse(raw) : raw)
   }
   out.push(sse(finish(step.finish === 'length' ? 'length' : step.tools.length ? 'tool_calls' : 'stop')))
-  const outTokens = step.usage?.out ?? Math.max(20, Math.ceil((step.text.length + step.reasoning.length) / 4))
+  const outTokens = step.usage?.out ?? Math.max(20, Math.ceil(step.text.length / 4))
   out.push(sse(usage(step.usage?.in ?? ctx.tokensIn, outTokens)))
   out.push(sse('[DONE]'))
   return out

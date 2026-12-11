@@ -465,20 +465,21 @@ export function customPalette(opts: CustomPaletteOptions): Record<CustomPaletteK
     c5: readableOn(mixOklch(info, accent, 0.35), surfaceSteps.surf),
   }
 
-  for (const [key, value] of Object.entries(opts.overrides ?? {})) {
+  const ovr = opts.overrides ?? {}
+  for (const [key, value] of Object.entries(ovr)) {
     if ((CUSTOM_PALETTE_KEYS as readonly string[]).includes(key) && isHexColor(value)) out[key as CustomPaletteKey] = value.toLowerCase()
   }
   // The border is one small step off the panel surface toward hover: a quiet
   // hairline on every canvas. It rides the same curve as the surfaces, so it
   // fades into the canvas at low contrast instead of popping out only at the
   // end of the slider.
-  const bor = mixOklch(out.surf, out.hov, 0.35)
+  const bor = isHexColor(ovr.bor) ? ovr.bor.toLowerCase() : mixOklch(out.surf, out.hov, 0.35)
   // A quiet divider is deliberate, but the edge of an interactive control has
   // to be identifiable without relying on colour alone: this stronger step
   // clears 3:1 against the surface it frames. Both keep the palette's hue.
   const hardestLight = [out.bg, surfaceSteps.side, surfaceSteps.hov]
     .reduce((darkest, colour) => relativeLuminance(colour) < relativeLuminance(darkest) ? colour : darkest)
-  const bors = ensureContrast(
+  const bors = isHexColor(ovr.bors) ? ovr.bors.toLowerCase() : ensureContrast(
     mixOklch(out.surf, out.tx, 0.32),
     light ? hardestLight : surfaceSteps.hov,
     3,

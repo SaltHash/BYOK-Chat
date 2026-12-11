@@ -77,7 +77,7 @@ export const chatFingerprint = (c: AnyChat): string | null => {
  * results, research narration). A replaced message therefore looks like a
  * message that never had them. Keep this device's copies when the visible
  * message is unchanged, so a newer chat from another device does not cost the
- * process panel, the sources behind citations or the reasoning trace. */
+ * process panel or the sources behind citations. */
 const restoreCallResults = (incoming: unknown[], local: unknown[]): unknown[] | null => {
   let changed = false
   const out = incoming.map((round, i) => {
@@ -102,13 +102,11 @@ export function keepLocalAttemptLog(incoming: unknown, local: unknown): unknown 
   if (incoming.t !== local.t || incoming.at !== local.at) return incoming
   const keep: Obj = {}
   if (incoming.log === undefined && Array.isArray(local.log) && local.log.length) keep.log = local.log
-  if (incoming.reasoning === undefined && typeof local.reasoning === 'string' && local.reasoning) keep.reasoning = local.reasoning
   if (incoming.research === undefined && isObj(local.research)) keep.research = local.research
   else if (isObj(incoming.research) && isObj(local.research)) {
     const research: Obj = { ...incoming.research }
-    if (research.reasoning === undefined && typeof local.research.reasoning === 'string') research.reasoning = local.research.reasoning
     if (research.note === undefined && typeof local.research.note === 'string') research.note = local.research.note
-    if (research.reasoning !== undefined || research.note !== undefined) keep.research = research
+    if (research.note !== undefined) keep.research = research
   }
   if (Array.isArray(incoming.toolRounds) && Array.isArray(local.toolRounds)) {
     const restored = restoreCallResults(incoming.toolRounds, local.toolRounds)

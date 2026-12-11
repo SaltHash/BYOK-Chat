@@ -349,10 +349,6 @@ export type ResearchState = {
   /** Narration of the round streaming right now. It moves onto the first step
    * that round produces (see `withStepLead`), so it never drifts. */
   note?: string
-  /** Provider reasoning summaries accumulated during the run (see the
-   * `onSummary` hook in the research loop). Shown in the progress card and
-   * the report panel so the reasoning behind the report stays visible. */
-  reasoning?: string
   /** Short abstract the model writes just before the report — the report
    * card's sample text. */
   summary?: string
@@ -806,9 +802,6 @@ export const RESEARCH_KEEP_FULL_ROUNDS_LARGE = 3
 /** How many recent rounds of this tier's transcript to re-send untouched. */
 export const researchKeepFullRounds = (tier: Pick<ResearchTier, 'id'>): number =>
   tier.id === 'full' ? RESEARCH_KEEP_FULL_ROUNDS_LARGE : RESEARCH_KEEP_FULL_ROUNDS
-/** Cap on the accumulated provider reasoning kept on a run's card. The most
- * recent reasoning is the most useful, so the tail is kept. */
-export const RESEARCH_REASONING_CHARS = 8000
 const COMPACT_MARK = '\n[compacted: an older result trimmed to save context]'
 
 /** Trim one tool result for re-sending: search evidence keeps ids/titles/URLs

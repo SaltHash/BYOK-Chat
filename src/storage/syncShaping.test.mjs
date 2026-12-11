@@ -28,7 +28,7 @@ test('remote shaping keeps the visible conversation and drops every payload', ()
   assert.equal('toolFinal' in a, false)
   assert.equal('sys' in a, false)
   assert.equal('log' in a, false)
-  assert.equal(a.reasoning, 'THINKING')
+  assert.equal(a.reasoning, undefined)
   // A tool call is stored as an indicator, never with its arguments or result.
   assert.deepEqual(a.toolRounds[0].calls[0], { id: 't1', name: 'search', error: false, ms: 12 })
 })
@@ -48,8 +48,8 @@ test('research narration survives, its evidence does not', () => {
     }],
   }
   const [a] = shapeChatForSync(chat).msgs
-  assert.equal(a.reasoning, 'THINKING')
-  assert.equal(a.research.reasoning, 'PLAN THINKING')
+  assert.equal(a.reasoning, undefined)
+  assert.equal(a.research.reasoning, undefined)
   assert.equal(a.research.note, 'NARRATION')
   assert.equal(a.research.steps[0].lead, 'NARRATION')
   assert.equal(a.toolRounds[0].calls[0].result, undefined)

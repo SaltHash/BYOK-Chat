@@ -1,11 +1,11 @@
-import type { Ep, ModelTier, ReasoningTraceLevel } from './store'
+import type { Ep, ModelTier } from './store'
 import { tierAllowed } from './models'
 import type { Wire } from './engine'
 import { withCode } from './errors'
 import { hasUnresolvedPlaceholder, providerBaseUrl, providerHeaders, resolveProvider } from './providerRegistry'
 import { endpointAuthHeaders, endpointHeaders } from './endpointAuth'
 
-export type StreamOptions = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string; trace?: ReasoningTraceLevel }
+export type StreamOptions = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string }
 
 /** Whether the model reports reasoning-effort levels (single source of truth). */
 export const supportsEffort = (_model: string, _type: Ep['type'], detected?: string[]) =>
@@ -55,21 +55,11 @@ export function buildStreamRequest(
     if (sys) body.system = sys
     const reported = e.modelEffortSource?.[e.model] ? e.modelEfforts?.[e.model] ?? [] : undefined
     const effortOn = !!(o.effort && o.effort.toLowerCase() !== 'off' && reported?.includes(o.effort) && supportsEffort(e.model, 'anthropic', reported))
-    // A trace level needs thinking to exist. Direct Anthropic defaults to
-    // redacted thinking, so ask for the summarized display explicitly; the
-    // full raw text stays unavailable there, which the capture layer reports
-    // honestly as a summary. Adaptive effort and a fixed thinking budget are
-    // alternatives, so a requested budget is only added without effort.
+    // Reported effort uses adaptive thinking. Without it, direct Anthropic
+    // keeps its own default thinking behaviour, so no thinking field is sent.
     if (effortOn) {
-      body.thinking = { type: 'adaptive', ...(o.trace === 'off' ? { display: 'omitted' } : o.trace === 'summarized' ? { display: 'summarized' } : {}) }
+      body.thinking = { type: 'adaptive' }
       body.output_config = { effort: o.effort }
-    } else if (o.trace) {
-      if (o.trace === 'off') body.thinking = { type: 'disabled' }
-      else {
-        const budget = Math.max(1024, Math.min(32000, maxTokens - 1024))
-        body.thinking = maxTokens > 1024 ? { type: 'enabled', budget_tokens: budget, ...(o.trace === 'summarized' ? { display: 'summarized' } : {}) } : { type: 'disabled' }
-      }
-      if (o.temp != null && o.trace === 'off' && tempOk) body.temperature = o.temp
     } else if (o.temp != null && tempOk) body.temperature = o.temp
   } else {
     u = base + (provider?.chatPath ?? '/chat/completions')
@@ -93,16 +83,6 @@ export function buildStreamRequest(
       // Routing). Sent as the model's variant suffix; standard routing is the
       // bare id.
       body.model = tieredModelId(e.model, e.modelTiers?.[e.model])
-      // Trace visibility only: `exclude` drops reasoning from the response,
-      // while a `summary` request asks OpenAI-style models for their
-      // summary instead of whatever full text they expose. Effort stays
-      // separate below and, when a model reports it, `reasoning.effort`
-      // carries it because OpenRouter's unified field takes precedence.
-      if (o.trace === 'off') body.reasoning = { exclude: true }
-      else if (o.trace === 'summarized') body.reasoning = { summary: 'auto', exclude: false }
-      else if (o.trace === 'raw') body.reasoning = { exclude: false }
-      // Effort is still sent below as `reasoning_effort` when the model
-      // reports it; trace visibility and effort level stay independent.
     }
     if (availableTools.length) { body.tools = availableTools; body.tool_choice = 'auto' }
     if (o.max != null) body.max_tokens = o.max

@@ -84,7 +84,7 @@ that calls the route directly can send the same object as a `mockScript` field.
 ```mock
 {
   "steps": [
-    { "reasoning": "Find sources for {{user}}.", "text": "Searching…", "chunkDelay": 18,
+    { "text": "Searching…", "chunkDelay": 18,
       "tools": [{ "name": "search", "args": { "query": "{{user}}", "count": 3 }, "delay": 800 }] },
     { "text": "## Found\n\n{{tool_result:search}}" }
   ]
@@ -99,8 +99,8 @@ steps; a script that runs out replies with a note saying so. A missing or
 malformed script streams the schema help, so nothing has to be looked up
 elsewhere.
 
-**Fields** (all optional; a step needs text, reasoning, a tool or an error):
-`text`, `reasoning`, `tool` (one call: `"tool": "search"` plus `"args"`),
+**Fields** (all optional; a step needs text, a tool or an error):
+`text`, `tool` (one call: `"tool": "search"` plus `"args"`),
 `tools` (several `{ name, args, delay, id }`), `delay` before the step,
 `chunkDelay` between text chunks, `finish: "length"` for a cut-off reply,
 `usage: { in, out }`, `error: { status, message }` to fail the request, and

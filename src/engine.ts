@@ -8,97 +8,12 @@ import { buildStreamRequest, splitSseBuffer } from './streamRequest'
 import { errorMessageFromBody, mapNetworkError, providerError, resolveProvider } from './providerAdapter'
 import { providerFetch, ProxyUnavailableError } from './net'
 import { modelSupports } from './models'
-import type { ReasoningTraceLevel } from './store'
 import { normalizeGraphSpec, summarizeGraphSpec } from './graph'
 import { readApproximateLocation } from './location'
 import { SKILL_TOOL_NAME } from './skills'
 import { normalizePoll } from './replyWidgets'
 
 export { supportsEffort } from './streamRequest'
-
-/* How much reasoning text a single streaming read may keep. The trace is for
- * reading, not for resending, so it stays bounded even on a long reply. */
-export const REASONING_STREAM_CHARS = 16000
-/** A summary is capped harder so summarized mode never grows into a raw dump. */
-export const REASONING_SUMMARY_CHARS = 8000
-
-export const normTraceLevel = (v: unknown): ReasoningTraceLevel => v === 'summarized' || v === 'off' ? v : 'raw'
-
-/** Reasoning text a provider actually sent, labelled by what it is. A `raw`
- * piece is the fullest text the provider exposed; a `summary` piece is its
- * own summary. Encrypted or signature-only entries carry no readable text
- * and are never invented into prose. */
-export type ReasoningPiece = { text: string; kind: 'raw' | 'summary' }
-
-type ReasoningDetail = { type?: unknown; text?: unknown; summary?: unknown; content?: unknown; thinking?: unknown; delta?: unknown }
-
-const textOf = (v: unknown): string => {
-  if (typeof v === 'string') return v
-  if (Array.isArray(v)) return v.map(textOf).join('')
-  if (v && typeof v === 'object') {
-    const o = v as Record<string, unknown>
-    for (const k of ['text', 'summary', 'content', 'thinking', 'delta', 'value'] as const) if (typeof o[k] === 'string' && o[k]) return o[k] as string
-  }
-  return ''
-}
-
-/** Read every readable reasoning field a chunk may carry, without double
- * counting: structured details win when present, then the plain fields. */
-export function reasoningPiecesOf(choice: any, root: any, trace: ReasoningTraceLevel): ReasoningPiece[] {
-  if (trace === 'off') return []
-  const delta = choice?.delta ?? choice?.message ?? {}
-  const out: ReasoningPiece[] = []
-  const push = (text: string, kind: 'raw' | 'summary') => { if (text) out.push({ text, kind }) }
-  const addDetails = (details: unknown) => {
-    if (!Array.isArray(details)) return
-    let used = ''
-    for (const d of details as ReasoningDetail[]) {
-      if (!d || typeof d !== 'object') continue
-      const type = typeof d.type === 'string' ? d.type : ''
-      if (type === 'reasoning.summary') {
-        const t = textOf(d.summary ?? d.text ?? d.content)
-        if (t && !used.includes(t)) { push(t, 'summary'); used += t }
-      } else if (type === 'reasoning.text' || type === 'reasoning.encrypted') {
-        if (trace === 'raw') {
-          const t = textOf(d.text ?? d.content)
-          if (t && !used.includes(t)) { push(t, 'raw'); used += t }
-        }
-      } else {
-        const t = textOf(d.text ?? d.summary ?? d.content ?? d.thinking)
-        if (t && !used.includes(t)) { push(t, trace === 'raw' ? 'raw' : 'summary'); used += t }
-      }
-    }
-    return used
-  }
-  const seen = new Set<string>()
-  const usedDetails = addDetails(delta.reasoning_details)
-  if (usedDetails) for (const p of out) seen.add(p.text)
-  // Plain delta fields, in the order providers name the fullest text first.
-  const rawFields = [delta.reasoning, delta.reasoning_content, delta.thinking, delta.thought]
-  if (trace === 'raw') for (const f of rawFields) { const t = textOf(f); if (t && !seen.has(t)) push(t, 'raw') }
-  const summaryFields = [delta.reasoning_summary, delta.summary, root?.reasoning_summary, root?.summary]
-  for (const f of summaryFields) { const t = textOf(f); if (t && !seen.has(t) && !out.some((p) => p.text === t)) push(t, 'summary') }
-  // Summarized mode asks for the provider's own summary only. A raw field
-  // is never relabelled as one; providers that expose nothing but raw text
-  // simply return nothing here, which the UI states plainly.
-  return out
-}
-
-/** Fold captured pieces into one bounded trace. Once any raw text has landed
- * the trace is raw; summaries only fill in when no raw text arrived. */
-export function foldReasoningPieces(pieces: ReasoningPiece[], existing = '', existingKind?: 'raw' | 'summary', cap = REASONING_STREAM_CHARS): { text: string; kind: 'raw' | 'summary' } {
-  let text = existing.slice(-cap)
-  let kind: 'raw' | 'summary' = existingKind ?? 'summary'
-  for (const p of pieces) {
-    if (!p.text) continue
-    if (p.kind === 'raw') {
-      if (kind !== 'raw') { text = p.text; kind = 'raw' }
-      else if (!text || !text.endsWith(p.text)) text += p.text
-    } else if (kind !== 'raw' && (!text || !text.endsWith(p.text))) text += p.text
-    text = text.slice(-cap)
-  }
-  return { text, kind }
-}
 
 export const est = (s: string) => Math.ceil(s.length / 4)
 export const redact = (e: Ep, s: unknown) => String(s).split(e.key || '\u0000').join('•••').replace(/\b(sk|gsk|pk|xai|AIza)[-\w]{12,}/g, '•••')
@@ -1311,7 +1226,7 @@ export function wire(e: Ep, msgs: Msg[]): Wire[] {
 function findLastIndex<T>(a: T[], f: (x: T) => boolean): number { for (let i = a.length - 1; i >= 0; i--) if (f(a[i])) return i; return -1 }
 function parseArgs(raw: string) { try { const v = JSON.parse(raw || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} } catch { return {} } }
 
-type O = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string; trace?: ReasoningTraceLevel; /** How long to wait for response headers before failing the attempt. */ connectTimeoutMs?: number; /** Ids of the skills this request may load. A tool manual that is not in the list cannot be pointed at. */ skills?: readonly string[] }
+type O = { cap?: number; max?: number; temp?: number; topp?: number; effort?: string; /** How long to wait for response headers before failing the attempt. */ connectTimeoutMs?: number; /** Ids of the skills this request may load. A tool manual that is not in the list cannot be pointed at. */ skills?: readonly string[] }
 
 /* A provider that stops sending bytes mid-reply (hung edge, dropped socket
  * with no error) must not leave the UI "thinking" forever: every read is
@@ -1357,7 +1272,7 @@ function relayErrorMessage(res: Response, snippet: string) {
   return withCode(message, code, { status: res.status, retryable: res.status >= 500 })
 }
 
-export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => void, ac: AbortController, o: O = {}, onSummary: (t: string, kind: 'raw' | 'summary') => void = () => {}, availableTools: any[] = [], onToolDelta: (calls: ToolCall[]) => void = () => {}) {
+export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => void, ac: AbortController, o: O = {}, availableTools: any[] = [], onToolDelta: (calls: ToolCall[]) => void = () => {}) {
   const req = buildStreamRequest(e, sys, ms, availableTools, o)
   const { url: u, headers: h, body, isAnthropic: an } = req
   const provider = an ? undefined : resolveProvider({ preset: e.preset, url: e.url })
@@ -1512,12 +1427,6 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
       if (hasOut) tout = b.output
     }
     if (an) {
-      // Direct Anthropic thinking is redacted by default; `thinking_delta`
-      // only exists when the request asked for a visible display, and a
-      // `summarized` display makes it a summary rather than raw text.
-      const traceLevel = normTraceLevel(o.trace)
-      if (j.type === 'content_block_delta' && traceLevel !== 'off' && j.delta?.type === 'thinking_delta' && typeof j.delta.thinking === 'string' && j.delta.thinking) onSummary(j.delta.thinking, 'summary')
-      if (j.type === 'message' && traceLevel !== 'off' && Array.isArray(j.content)) for (const c of j.content) if (c?.type === 'thinking' && typeof c.thinking === 'string' && c.thinking) onSummary(c.thinking, 'summary')
       if (j.type === 'message_delta' && j.delta?.stop_reason) finish = String(j.delta.stop_reason)
       if (j.type === 'content_block_start' && j.content_block?.type === 'tool_use') { calls.set(j.index, { id: j.content_block.id, name: j.content_block.name, arguments: JSON.stringify(j.content_block.input ?? {}) }); snap() }
       if (j.type === 'content_block_delta') {
@@ -1528,10 +1437,6 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
         j.content.forEach((c: any, i: number) => { if (c.type === 'text') add(c.text); if (c.type === 'tool_use') calls.set(i, { id: c.id, name: c.name, arguments: JSON.stringify(c.input ?? {}) }) })
       }
     } else {
-      // Trace capture happens before anything can throw below, and is a
-      // no-op when the trace is off or no reasoning field arrived.
-      const traceLevel = normTraceLevel(o.trace)
-      if (traceLevel !== 'off') for (const p of reasoningPiecesOf(j.choices?.[0], j, traceLevel)) onSummary(p.text, p.kind === 'raw' ? 'raw' : 'summary')
       const choice = j.choices?.[0]
       if (choice?.finish_reason) finish = String(choice.finish_reason)
       const got = choice?.delta?.tool_calls ?? choice?.message?.tool_calls
@@ -1678,11 +1583,10 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
  * it to answer is better than discarding a nearly finished reply. */
 export const TOOL_BUDGET_NOTE = 'The tool budget for this reply is used up, so no further tool calls can run. Answer now from the results already gathered. State what the evidence supports, and name anything that is still unverified instead of guessing or asking for another search.'
 
-export type ToolLoopSeed = { rounds?: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[]; text?: string; roundCount?: number; finalReasoning?: string; finalReasoningKind?: 'raw' | 'summary' }
+export type ToolLoopSeed = { rounds?: { text: string; calls: ToolResult[] }[]; text?: string; roundCount?: number }
 
-export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text: string; calls: ToolResult[] }[]) => Wire[], enabled: Record<string, boolean>, on: (text: string) => void, ac: AbortController, o: O = {}, onSummary: (text: string, kind: 'raw' | 'summary') => void = () => {}, onRound: (rounds: { text: string; calls: ToolResult[] }[]) => void = () => {}, maxRounds = 8, handlers: Record<string, (args: any) => unknown | Promise<unknown>> = {}, onToolDelta: (calls: ToolCall[]) => void = () => {}, execTools: { serialize?: string[]; maxParallel?: number; approve?: (call: ToolCall) => boolean | Promise<boolean> } = {}, seed: ToolLoopSeed = {}) {
-  const rounds: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[] = seed.rounds ? seed.rounds.map((r) => ({ text: r.text, calls: [...r.calls], ...(r.reasoning ? { reasoning: r.reasoning } : {}), ...(r.reasoningKind ? { reasoningKind: r.reasoningKind } : {}) })) : []
-  let finalReasoning = seed.finalReasoning ? foldReasoningPieces([{ text: seed.finalReasoning, kind: seed.finalReasoningKind ?? 'summary' }]) : null
+export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text: string; calls: ToolResult[] }[]) => Wire[], enabled: Record<string, boolean>, on: (text: string) => void, ac: AbortController, o: O = {}, onRound: (rounds: { text: string; calls: ToolResult[] }[]) => void = () => {}, maxRounds = 8, handlers: Record<string, (args: any) => unknown | Promise<unknown>> = {}, onToolDelta: (calls: ToolCall[]) => void = () => {}, execTools: { serialize?: string[]; maxParallel?: number; approve?: (call: ToolCall) => boolean | Promise<boolean> } = {}, seed: ToolLoopSeed = {}) {
+  const rounds: { text: string; calls: ToolResult[] }[] = seed.rounds ? seed.rounds.map((r) => ({ text: r.text, calls: [...r.calls] })) : []
   let text = seed.text ?? '', finalText = '', tin = 0, tout = 0, contextTin = 0, contextTout = 0, cost = 0, cacheRead = 0, cacheWrite = 0, roundCount = seed.roundCount ?? 0
   /* True when the round cap was reached and the reply had to be written from
    * the results already gathered (surfaced to the user as a partial answer). */
@@ -1700,18 +1604,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
   // needs a blank line before its first characters so the two do not run
   // together in the reply.
   let pendingSep = false
-  // Pieces that arrived during the stream currently being read. They belong
-  // to that stream: when it ends in a tool call they travel with that round,
-  // when it ends in an answer they are the final reasoning. Folding them per
-  // stream (instead of into one blob for the whole reply) is what lets
-  // each round keep the thinking that produced its own calls.
-  let streamPieces: ReasoningPiece[] = []
-  const onPiece = (text: string, kind: 'raw' | 'summary') => {
-    onSummary(text, kind)
-    if (text) streamPieces.push({ text, kind })
-  }
   for (;;) {
-    streamPieces = []
     let x
     let sepDone = !pendingSep
     const onChunk = (t: string) => {
@@ -1724,7 +1617,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
       text += t
       on(t)
     }
-    x = await stream(e, sys, messages(rounds), onChunk, ac, o, onPiece, toolsFor(enabled, e.type, o.skills), onToolDelta)
+    x = await stream(e, sys, messages(rounds), onChunk, ac, o, toolsFor(enabled, e.type, o.skills), onToolDelta)
     tin += x.tin; tout += x.tout
     genMs += x.genMs; outChars += x.outChars
     // `tin`/`tout` are the cumulative spend across every tool round (used for
@@ -1736,7 +1629,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
     if (typeof (x as { cost?: unknown }).cost === 'number' && Number.isFinite((x as { cost?: number }).cost!) && (x as { cost?: number }).cost! > 0) cost += (x as { cost?: number }).cost!
     if (typeof (x as { cacheRead?: unknown }).cacheRead === 'number' && Number.isFinite((x as { cacheRead?: number }).cacheRead!)) cacheRead += (x as { cacheRead?: number }).cacheRead!
     if (typeof (x as { cacheWrite?: unknown }).cacheWrite === 'number' && Number.isFinite((x as { cacheWrite?: number }).cacheWrite!)) cacheWrite += (x as { cacheWrite?: number }).cacheWrite!
-    if (!x.toolCalls.length) { finalText = x.text; finish = (x as { finish?: string | null }).finish ?? null; if (streamPieces.length) finalReasoning = foldReasoningPieces(streamPieces, finalReasoning?.text ?? '', finalReasoning?.kind); break }
+    if (!x.toolCalls.length) { finalText = x.text; finish = (x as { finish?: string | null }).finish ?? null; break }
     const limited = Number.isFinite(maxRounds) && maxRounds > 0
     if (limited && roundCount >= maxRounds) {
       // The cap is a stopping condition, not a crash: make one last call with
@@ -1755,10 +1648,8 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
         on(t)
       }
       let w: Awaited<ReturnType<typeof stream>>
-      const savedPieces = streamPieces
       try {
-        streamPieces = []
-        w = await stream(e, `${sys}${sys ? '\n\n' : ''}${TOOL_BUDGET_NOTE}`, messages(rounds), onWrap, ac, o, onPiece, [], onToolDelta)
+            w = await stream(e, `${sys}${sys ? '\n\n' : ''}${TOOL_BUDGET_NOTE}`, messages(rounds), onWrap, ac, o, [], onToolDelta)
       } catch {
         throw withCode(`Tool execution limit reached (${maxRounds} rounds).`, 'tool_limit')
       }
@@ -1769,16 +1660,13 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
       cacheRead += w.cacheRead || 0
       cacheWrite += w.cacheWrite || 0
       if (w.toolCalls.length) throw withCode(`Tool execution limit reached (${maxRounds} rounds).`, 'tool_limit')
-      if (savedPieces.length) finalReasoning = foldReasoningPieces(savedPieces, finalReasoning?.text ?? '', finalReasoning?.kind)
-      if (streamPieces.length) finalReasoning = foldReasoningPieces(streamPieces, finalReasoning?.text ?? '', finalReasoning?.kind)
       finalText = w.text
       finish = w.finish ?? finish
       break
     }
     roundCount++
     const calls = await executeToolCalls(x.toolCalls, enabled, handlers, execTools)
-    const folded = streamPieces.length ? foldReasoningPieces(streamPieces) : null
-    rounds.push({ text: x.text, calls, ...(folded ? { reasoning: folded.text, reasoningKind: folded.kind } : {}) })
+    rounds.push({ text: x.text, calls })
     onRound(rounds)
     pendingSep = true
     // Render-only widgets (follow-up chips, question cards) produce a fixed
@@ -1789,12 +1677,10 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
     if (x.text.trim() && calls.every((c) => (c.name === 'prompt_chip' || c.name === 'inline_poll') && !c.error)) {
       finalText = x.text
       finish = (x as { finish?: string | null }).finish ?? null
-      const round = rounds[rounds.length - 1]
-      if (round?.reasoning) { finalReasoning = foldReasoningPieces([{ text: round.reasoning, kind: round.reasoningKind ?? 'summary' }], finalReasoning?.text ?? '', finalReasoning?.kind); delete round.reasoning; delete round.reasoningKind }
       break
     }
   }
-  return { text, finalText, rounds, tin, tout, contextTin, contextTout, genMs, outChars, cost, cacheRead, cacheWrite, finish, capped, finalReasoning: finalReasoning?.text ?? '', finalReasoningKind: finalReasoning?.kind }
+  return { text, finalText, rounds, tin, tout, contextTin, contextTout, genMs, outChars, cost, cacheRead, cacheWrite, finish, capped }
 }
 
 export async function testEp(e: Ep) {

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const { TOOLS } = await import('./meta.ts')
-const { executeTool, executeToolCalls, runToolLoop, stream, toolsFor, wire, searchWeb, fetchPage, formatPage, clearSessionCache, MAX_TOOL_RESULT_CHARS, TOOL_BUDGET_NOTE, reasoningPiecesOf, foldReasoningPieces, normTraceLevel } = await import('./engine.ts')
+const { executeTool, executeToolCalls, runToolLoop, stream, toolsFor, wire, searchWeb, fetchPage, formatPage, clearSessionCache, MAX_TOOL_RESULT_CHARS, TOOL_BUDGET_NOTE } = await import('./engine.ts')
 const store = await import('./store.ts')
 const { normSearch, searchCountOf, readerKeyOf, fetchOptsOf, pageSummaryEffortOf, helperEffortOf } = store
 const jsonResponse = (value) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
@@ -170,48 +170,6 @@ test('a PDF is never sent as a native document, for either provider', () => {
   }
 })
 
-test('reasoning capture keeps the fullest text a provider sends and honours the saved level', () => {
-  assert.equal(normTraceLevel(undefined), 'raw')
-  assert.equal(normTraceLevel('summarized'), 'summarized')
-  assert.equal(normTraceLevel('off'), 'off')
-  // OpenRouter delta: plain reasoning text wins over a summary in raw mode.
-  const chunk = { delta: { reasoning: 'raw step ', reasoning_details: [{ type: 'reasoning.text', text: 'raw step ' }] } }
-  assert.deepEqual(reasoningPiecesOf(chunk, chunk, 'raw'), [{ text: 'raw step ', kind: 'raw' }])
-  // Summarized mode asks for the provider's own summary only and never
-  // relabels raw text as one.
-  assert.deepEqual(reasoningPiecesOf(chunk, chunk, 'summarized'), [])
-  assert.deepEqual(reasoningPiecesOf({ delta: { reasoning: 'only raw here' } }, {}, 'summarized'), [])
-  assert.deepEqual(reasoningPiecesOf(chunk, chunk, 'off'), [])
-  assert.deepEqual(reasoningPiecesOf({ delta: { reasoning_summary: 'short version' } }, {}, 'raw'), [{ text: 'short version', kind: 'summary' }])
-  assert.deepEqual(reasoningPiecesOf({ delta: { reasoning_details: [{ type: 'reasoning.summary', summary: 'only summary' }] } }, {}, 'summarized'), [{ text: 'only summary', kind: 'summary' }])
-  // Folding never mixes a summary into a raw trace, and raw replaces a
-  // summary that arrived first.
-  assert.equal(foldReasoningPieces([{ text: 'sum', kind: 'summary' }, { text: 'raw!', kind: 'raw' }]).text, 'raw!')
-  assert.equal(foldReasoningPieces([{ text: 'one', kind: 'raw' }, { text: 'two', kind: 'raw' }]).text, 'onetwo')
-  assert.equal(foldReasoningPieces([{ text: 'x'.repeat(20000), kind: 'raw' }]).text.length, 16000)
-})
-
-test('streaming captures reasoning deltas under replies and drops them when the trace is off', async () => {
-  const original = globalThis.fetch
-  const body = [
-    'data: {"choices":[{"delta":{"reasoning":"thinking it over "}}]}',
-    'data: {"choices":[{"delta":{"reasoning_content":"more thinking"}}]}',
-    'data: {"choices":[{"delta":{"content":"Answer"}}]}',
-    'data: [DONE]', '',
-  ].join('\n')
-  try {
-    globalThis.fetch = async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })
-    const on = []
-    const result = await stream(openai, '', [{ role: 'user', content: 'hi' }], () => {}, new AbortController(), { trace: 'raw' }, (t, kind) => on.push([t, kind]))
-    assert.equal(result.text, 'Answer')
-    assert.deepEqual(on, [['thinking it over ', 'raw'], ['more thinking', 'raw']])
-    globalThis.fetch = async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })
-    const off = []
-    await stream(openai, '', [{ role: 'user', content: 'hi' }], () => {}, new AbortController(), { trace: 'off' }, (t, kind) => off.push([t, kind]))
-    assert.deepEqual(off, [])
-  } finally { globalThis.fetch = original }
-})
-
 test('OpenAI-compatible streaming request includes tools and parses structured call deltas', async () => {
   let request
   const original = globalThis.fetch
@@ -220,7 +178,7 @@ test('OpenAI-compatible streaming request includes tools and parses structured c
     return jsonResponse({ choices: [{ message: { tool_calls: [{ id: 'call-1', type: 'function', extra_content: { google: { thought_signature: 'signature-123' } }, function: { name: 'time', arguments: '{}' } }] } }], usage: { prompt_tokens: 5, completion_tokens: 2 } })
   }
   try {
-    const result = await stream(openai, '', [{ role: 'user', content: 'What time is it?' }], () => {}, new AbortController(), {}, () => {}, toolsFor({ time: true }, 'openai'))
+    const result = await stream(openai, '', [{ role: 'user', content: 'What time is it?' }], () => {}, new AbortController(), {}, toolsFor({ time: true }, 'openai'))
     assert.equal(request.tool_choice, 'auto')
     assert.equal(request.tools[0].function.name, 'time')
     assert.deepEqual(result.toolCalls, [{ id: 'call-1', name: 'time', arguments: '{}', extra_content: { google: { thought_signature: 'signature-123' } } }])
@@ -238,7 +196,7 @@ test('streaming OpenAI tool-call fragments are accumulated before execution', as
     'data: [DONE]', '',
   ].join('\n'), { headers: { 'content-type': 'text/event-stream' } })
   try {
-    const result = await stream(openai, '', [{ role: 'user', content: '3*3' }], () => {}, new AbortController(), {}, () => {}, toolsFor({ calc: true }, 'openai'))
+    const result = await stream(openai, '', [{ role: 'user', content: '3*3' }], () => {}, new AbortController(), {}, toolsFor({ calc: true }, 'openai'))
     assert.deepEqual(result.toolCalls, [{ id: 'frag-1', name: 'calc', arguments: '{"expression":"3*3"}', extra_content: { google: { thought_signature: 'sig-stream' } } }])
   } finally { globalThis.fetch = original }
 })
@@ -278,7 +236,7 @@ test('Anthropic requests use native tool schemas and parse native tool-use respo
     return jsonResponse({ type: 'message', content: [{ type: 'tool_use', id: 'anth-1', name: 'calc', input: { expression: '6*7' } }], usage: { input_tokens: 4, output_tokens: 1 } })
   }
   try {
-    const result = await stream(anthropic, '', [{ role: 'user', content: 'Calculate 6 times 7' }], () => {}, new AbortController(), {}, () => {}, toolsFor({ calc: true }, 'anthropic'))
+    const result = await stream(anthropic, '', [{ role: 'user', content: 'Calculate 6 times 7' }], () => {}, new AbortController(), {}, toolsFor({ calc: true }, 'anthropic'))
     assert.equal(request.tools[0].name, 'calc')
     assert.equal(request.tools[0].input_schema.type, 'object')
     assert.deepEqual(result.toolCalls, [{ id: 'anth-1', name: 'calc', arguments: '{"expression":"6*7"}' }])
@@ -440,7 +398,7 @@ test('a handler can withdraw its own tool mid-run so the model must answer in te
   }
   const enabledTools = { calc: true }
   try {
-    const result = await runToolLoop(openai, '', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), enabledTools, () => {}, new AbortController(), {}, () => {}, () => {}, 5, {
+    const result = await runToolLoop(openai, '', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), enabledTools, () => {}, new AbortController(), {}, () => {}, 5, {
       calc: () => { enabledTools.calc = false; return 'Search budget reached. Write the final report now.' },
     })
     assert.equal(result.finalText, '## Summary\nThe final report.')
@@ -505,7 +463,7 @@ test('the round cap ends with a tool-free answer instead of discarding the reply
     return jsonResponse({ choices: [{ message: { content: 'The answer is 4, from the calculation already run.' } }] })
   }
   try {
-    const result = await runToolLoop(openai, 'You are helpful.', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), { calc: true }, () => {}, new AbortController(), {}, () => {}, () => {}, 1)
+    const result = await runToolLoop(openai, 'You are helpful.', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), { calc: true }, () => {}, new AbortController(), {}, () => {}, 1)
     assert.equal(result.capped, true)
     assert.equal(result.finalText, 'The answer is 4, from the calculation already run.')
     assert.equal(requests.length, 3, 'two tool rounds, then one tool-free answer')
@@ -532,7 +490,7 @@ test('tool loop supports several calls from one response and enforces its round 
     assert.deepEqual(result.rounds[0].calls.map((x) => x.result), ['2', '4'])
     assert.equal(result.rounds[0].calls.length, 2)
     globalThis.fetch = async () => jsonResponse({ choices: [{ message: { tool_calls: [{ id: 'again', type: 'function', function: { name: 'time', arguments: '{}' } }] } }] })
-    await assert.rejects(() => runToolLoop(openai, '', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), { time: true }, () => {}, new AbortController(), {}, () => {}, () => {}, 1), /limit reached \(1 rounds\)/)
+    await assert.rejects(() => runToolLoop(openai, '', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), { time: true }, () => {}, new AbortController(), {}, () => {}, 1), /limit reached \(1 rounds\)/)
   } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
 })
 
@@ -561,7 +519,7 @@ test('sequential tool rounds are sent back in order for dependent calls', async 
 test('provider rejection of tool definitions surfaces an explicit error', async () => {
   const original = globalThis.fetch
   globalThis.fetch = async () => new Response('tool calling is unsupported', { status: 400, statusText: 'Bad Request' })
-  try { await assert.rejects(() => stream(openai, '', [{ role: 'user', content: 'time?' }], () => {}, new AbortController(), {}, () => {}, toolsFor({ time: true }, 'openai')), /HTTP 400/) }
+  try { await assert.rejects(() => stream(openai, '', [{ role: 'user', content: 'time?' }], () => {}, new AbortController(), {}, toolsFor({ time: true }, 'openai')), /HTTP 400/) }
   finally { globalThis.fetch = original }
 })
 
@@ -628,7 +586,7 @@ test('streaming tool deltas fire per chunk with the accumulated workspace argume
   ].join('\n'), { headers: { 'content-type': 'text/event-stream' } })
   try {
     const seen = []
-    const result = await stream(openai, '', [{ role: 'user', content: 'make a file' }], () => {}, new AbortController(), {}, () => {}, toolsFor({ workspace_upsert: true }, 'openai'), (calls) => seen.push(structuredClone(calls)))
+    const result = await stream(openai, '', [{ role: 'user', content: 'make a file' }], () => {}, new AbortController(), {}, toolsFor({ workspace_upsert: true }, 'openai'), (calls) => seen.push(structuredClone(calls)))
     assert.equal(result.toolCalls[0].name, 'workspace_upsert')
     assert.ok(seen.length >= 3)
     // Each snapshot reflects the full accumulated string so far (rewrites re-render).
@@ -669,7 +627,7 @@ test('runToolLoop forwards live tool deltas to its callback', async () => {
   }
   try {
     const seen = []
-    const result = await runToolLoop(openai, '', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), { workspace_upsert: true }, () => {}, new AbortController(), {}, () => {}, () => {}, 8, {}, (calls) => seen.push(calls))
+    const result = await runToolLoop(openai, '', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), { workspace_upsert: true }, () => {}, new AbortController(), {}, () => {}, 8, {}, (calls) => seen.push(calls))
     assert.equal(JSON.parse(result.rounds[0].calls[0].result).status, 'ready')
     assert.equal(JSON.parse(result.rounds[0].calls[0].result).path, 'a.py')
     assert.ok(seen.length >= 1)
@@ -1054,7 +1012,7 @@ test('pdfAttAsText extracts a text layer on demand and reports scans', async () 
 })
 
 test('prunePersisted compacts bulky tool results and workspace history', () => {
-  const raw = JSON.stringify({ state: { chats: [{ id: 'c', msgs: [{ id: 'm', r: 'assistant', t: 'ok', reasoning: 'r'.repeat(6000), toolRounds: [{ text: '', calls: [{ id: 'x', name: 'calc', arguments: '{}', result: 'z'.repeat(9000) }] }] }] }], workspaces: { w: { revisions: [{ id: '1', files: [{ path: 'a', content: 'q'.repeat(25000) }] }, { id: '2', files: [] }, { id: '3', files: [] }] } } } })
+  const raw = JSON.stringify({ state: { chats: [{ id: 'c', msgs: [{ id: 'm', r: 'assistant', t: 'ok', toolRounds: [{ text: '', calls: [{ id: 'x', name: 'calc', arguments: '{}', result: 'z'.repeat(9000) }] }] }] }], workspaces: { w: { revisions: [{ id: '1', files: [{ path: 'a', content: 'q'.repeat(25000) }] }, { id: '2', files: [] }, { id: '3', files: [] }] } } } })
   const out = prunePersisted(raw)
   assert.ok(out && out.length < raw.length)
   const v = JSON.parse(out).state
@@ -1066,7 +1024,7 @@ test('prunePersisted caps research narration but keeps run structure', () => {  
   const v = JSON.parse(prunePersisted(raw)).state
   const rs = v.chats[0].msgs[0].research
   assert.match(rs.note, /compacted/)
-  assert.match(rs.reasoning, /compacted/)
+  assert.equal(rs.reasoning, undefined)
   assert.match(rs.summary, /compacted/)
   assert.match(rs.steps[0].lead, /compacted/)
   assert.equal(rs.tier, 'thorough')
@@ -1511,7 +1469,7 @@ test('PDF capability no longer changes the wire: the file is not sent', () => {
   }
 })
 
-test('tool loop keeps each round reasoning with its round and the final reasoning apart', async () => {
+test('tool loop ignores provider reasoning deltas and keeps the text and tool flow', async () => {
   const originalFetch = globalThis.fetch, originalRaf = globalThis.requestAnimationFrame
   globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
   const sse = (chunks) => new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
@@ -1531,23 +1489,14 @@ test('tool loop keeps each round reasoning with its round and the final reasonin
     ])
   }
   try {
-    const seen = []
     const result = await runToolLoop(openai, '', (rounds) => wire(openai, [
       { id: 'u', r: 'user', t: 'What time is it?' },
       { id: 'a', r: 'assistant', t: '', toolRounds: rounds },
-    ]), { time: true }, () => {}, new AbortController(), { trace: 'raw' }, (t, kind) => seen.push([t, kind]))
+    ]), { time: true }, () => {}, new AbortController(), {})
     assert.equal(result.text, 'Looking it up.\n\nIt is noon.')
     assert.equal(result.rounds.length, 1)
-    assert.equal(result.rounds[0].reasoning, 'I need the time. Checking the clock now.')
-    assert.equal(result.rounds[0].reasoningKind, 'raw')
-    assert.equal(result.finalReasoning, 'Got the time. Now I can answer.')
-    assert.equal(result.finalReasoningKind, 'summary')
-    // The stream callback still fires for every piece, in order.
-    assert.deepEqual(seen, [
-      ['I need the time. ', 'raw'],
-      ['Checking the clock now.', 'raw'],
-      ['Got the time. ', 'summary'],
-      ['Now I can answer.', 'summary'],
-    ])
+    assert.equal(result.rounds[0].calls[0].name, 'time')
+    assert.equal('reasoning' in result.rounds[0], false)
+    assert.equal('finalReasoning' in result, false)
   } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
 })

@@ -71,15 +71,3 @@ test('the reply text survives the split in order', () => {
   ])
   assert.equal(blocks.map((b) => b.text ?? '').join(''), text)
 })
-
-test('a round reasoning rides on the block its round ends, so it can sit under the embed', () => {
-  const blocks = replyBlocks('Intro.\n\nSecond.\n\nEnd.', [
-    { text: 'Intro.', reasoning: 'Thinking about the intro.', calls: [graph('g1')] },
-    { text: 'Second.', calls: [] },
-    { text: 'End.', calls: [] },
-  ])
-  assert.ok(blocks)
-  const withReasoning = blocks.filter((b) => b.reasoning)
-  assert.equal(withReasoning.length, 1)
-  assert.equal(withReasoning[0].reasoning, 'Thinking about the intro.')
-})

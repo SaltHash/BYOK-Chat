@@ -660,11 +660,10 @@ test('searchDataFor answers mock endpoints locally; streamOptsFor normalises eff
   // Effort normalisation lives in one place now.
   assert.equal(streamOptsFor({ def: true, max: 1, temp: 0, topp: 0 }, 'auto').effort, '')
   assert.equal(streamOptsFor({ def: true, max: 1, temp: 0, topp: 0 }, 'high').effort, 'high')
-  const pinned = streamOptsFor({ def: false, max: 42, temp: 0.5, topp: 0.9 }, 'low', 'raw')
-  assert.deepEqual({ max: pinned.max, temp: pinned.temp, topp: pinned.topp, trace: pinned.trace }, { max: 42, temp: 0.5, topp: 0.9, trace: 'raw' })
+  const pinned = streamOptsFor({ def: false, max: 42, temp: 0.5, topp: 0.9 }, 'low')
+  assert.deepEqual({ max: pinned.max, temp: pinned.temp, topp: pinned.topp }, { max: 42, temp: 0.5, topp: 0.9 })
   const bare = streamOptsFor({ def: true, max: 42, temp: 0.5, topp: 0.9 }, 'low')
   assert.equal('max' in bare, false, 'pinned defaults send no params')
-  assert.equal('trace' in bare, false, 'no trace key unless the caller asks for one')
 })
 
 test('the title call records a helper attempt with its tokens (F38)', async () => {

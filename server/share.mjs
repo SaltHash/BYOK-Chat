@@ -1,6 +1,6 @@
 /* Share HTTP logic (pure sanitizer + handlers). The snapshot deliberately
  * keeps only what a reader needs: a title, the message text, and which model
- * answered. Attachments, workspaces, tool payloads, reasoning traces, system
+ * answered. Attachments, workspaces, tool payloads, system
  * prompts and settings never leave the device.
  *
  * Every share has an owner token: it is returned once (at creation) and stored

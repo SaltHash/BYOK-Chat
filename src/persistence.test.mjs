@@ -53,12 +53,12 @@ test('boot blocks queued writes until recovery completes', async () => {
 })
 
 test('quota compaction keeps the newest visible messages and drops regenerable payloads', () => {
-  const c = { id: 'a', msgs: Array.from({ length: 120 }, (_, i) => ({ id: `m${i}`, r: 'user', t: `t${i}`, toolRounds: [{ calls: [] }], reasoning: 'x' })) }
+  const c = { id: 'a', msgs: Array.from({ length: 120 }, (_, i) => ({ id: `m${i}`, r: 'user', t: `t${i}`, toolRounds: [{ calls: [] }], log: [{ n: 'x' }] })) }
   const small = compactChatForQuota(c, 80)
   assert.equal(small.msgs.length, 80)
   assert.equal(small.msgs[0].t, 't40')
   assert.equal('toolRounds' in small.msgs[0], false)
-  assert.equal('reasoning' in small.msgs[0], false)
+  assert.equal('log' in small.msgs[0], false)
 })
 
 test('pruneChatForPersist keeps a context handoff on the chat', () => {

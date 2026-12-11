@@ -68,7 +68,7 @@ export const compactSearchEvidence = (result: string, cited: Set<string>, n = 16
 
 /* Shrink a serialized persist payload so it fits localStorage: keep settings,
    keep chats, but drop the bulkiest regenerable/derived fields (old tool
-   results, reasoning traces, workspace history beyond the latest revisions). */
+   results, workspace history beyond the latest revisions). */
 export const prunePersisted = (raw: string): string | null => {
   try {
     const v = JSON.parse(raw)
@@ -78,8 +78,7 @@ export const prunePersisted = (raw: string): string | null => {
     if (Array.isArray(s.chats)) s.chats = s.chats.map((c: { msgs?: unknown[] } & Record<string, unknown>) => ({
       ...c,
       msgs: ((c.msgs ?? []) as Record<string, unknown>[]).map((m) => ({
-        ...m,
-        reasoning: typeof m.reasoning === 'string' && (m.reasoning as string).length > 5000 ? (m.reasoning as string).slice(0, 5000) + '\n[compacted]' : m.reasoning,
+        ...m, reasoning: undefined, reasoningKind: undefined, finalReasoning: undefined, finalReasoningKind: undefined,
         // Research narration is regenerable context: cap the free-text
         // fields but keep steps, status, and tier so runs stay readable.
         research: m.research && typeof m.research === 'object' ? (() => {
@@ -99,15 +98,16 @@ export const prunePersisted = (raw: string): string | null => {
           })() : rs.plan
           // Up to three plan questions plus the optional "anything else" note.
           const answers = Array.isArray(rs.answers) ? (rs.answers as unknown[]).slice(0, 4).map((a) => (a && typeof a === 'object' ? { ...(a as object), question: cap((a as Record<string, unknown>).question, 400), answer: cap((a as Record<string, unknown>).answer, 1500) } : a)) : rs.answers
+          const { reasoning: _gone, ...rsRest } = rs
           return {
-            ...rs,
+            ...rsRest,
+            reasoning: undefined,
             plan,
             answers,
             agents: undefined,
             steps,
             note: typeof rs.note === 'string' && rs.note.length > 5000 ? rs.note.slice(0, 5000) + '\n[compacted]' : rs.note,
             steer: cap(rs.steer, 800),
-            reasoning: typeof rs.reasoning === 'string' && rs.reasoning.length > 5000 ? (rs.reasoning as string).slice(0, 5000) + '\n[compacted]' : rs.reasoning,
             summary: typeof rs.summary === 'string' && (rs.summary as string).length > 2000 ? (rs.summary as string).slice(0, 2000) + '…[compacted]' : rs.summary,
           }
         })() : m.research,
@@ -184,7 +184,6 @@ type PersistChat = { msgs: PersistMsg[] }
 const PERSIST_LEAN = {
   toolResultChars: 0,
   toolArgChars: 0,
-  reasoningChars: 4000,
   researchChars: 1200,
   toolTextChars: 2000,
   alternatives: false,
@@ -336,7 +335,7 @@ export function joinPersistShards(mainRaw: string, read: (key: string) => string
 
 /** A last-resort compact copy for a single chat when localStorage is full: the
  *  newest messages and their visible fields survive; regenerable tool results
- *  and reasoning do not. The durable mirror still holds the full copy. */
+ *  do not. The durable mirror still holds the full copy. */
 export function compactChatForQuota(chat: unknown, keep = 80): unknown {
   if (!chat || typeof chat !== 'object') return chat
   const c = chat as { msgs?: unknown[] }
@@ -346,7 +345,7 @@ export function compactChatForQuota(chat: unknown, keep = 80): unknown {
     msgs: c.msgs.slice(-keep).map((m) => {
       if (!m || typeof m !== 'object') return m
       const x = m as Record<string, unknown>
-      const { toolRounds, reasoning, log, full, sys, ...keepMsg } = x
+      const { toolRounds, log, full, sys, ...keepMsg } = x
       // `att.text` is already stripped from this copy, so `full` is the only
       // remaining place the file contents live. Dropping it for an attachment
       // message silently disabled the model's access to those files after a

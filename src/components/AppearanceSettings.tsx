@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, Monitor, Moon, Star, Sun, X } from 'lucide-react'
 import {
   useSConfig, THEME_COLOR_KEYS, THEME_COLOR_LABELS, THEME_COLORS, THEME_FAMILIES,
-  FAMILY_LABELS, defaultCustomTheme, customThemeColors, normCustomTheme, familyThemeKey,
+  FAMILY_LABELS, defaultCustomTheme, exactCustomTheme, customThemeColors, normCustomTheme, familyThemeKey,
   themeFontsOf, splitHelperRef, modelNameOf, type ThemeFamily, type ThemeFonts, type BaseTheme, type DarkTheme, type LightTheme,
 } from '../store'
 import { FAMILY_FONTS, FONT_CHOICES, fontStack, contrastRatio } from '../theme'
@@ -86,16 +86,15 @@ export function AppearanceSettings() {
   })
   const startCustom = () => {
     if (customActive) return
-    const source = THEME_COLORS[activeKey] ?? THEME_COLORS.twilight
-    const seed = normCustomTheme(
-      { ...custom, accent: source.ac, text: source.tx, background: source.bg, overrides: {}, fonts: { ...activeFonts } },
-      defaultCustomTheme(activeKey as BaseTheme),
-    )
+    // An exact copy of the active built-in theme: same colours and fonts,
+    // nothing derived. Changes made in the studio then move away from it.
+    const seed = exactCustomTheme(activeKey as BaseTheme)
     s.patch(resolvedMode === 'light'
       ? { themeLight: 'custom', customLightTheme: seed, customLightColors: customThemeColors(seed) }
       : { themeDark: 'custom', customDarkTheme: seed, customDarkColors: customThemeColors(seed) })
   }
   const live = useMemo(() => customThemeColors(custom), [custom])
+  const buttonColors = customActive ? live : THEME_COLORS[activeKey] ?? live
   const contrastChecks = [
     { label: 'Body text', value: contrastRatio(live.tx, live.surf), min: 4.5 },
     { label: 'Muted text', value: contrastRatio(live.mu, live.surf), min: 4.5 },
@@ -167,20 +166,54 @@ export function AppearanceSettings() {
               onClick={startCustom}
               className={cx('mt-2 flex w-full items-center gap-3 rounded-xl border border-dashed p-3 text-left transition-colors', customActive ? 'border-ac bg-surf ring-1 ring-ac/40' : 'border-bor hover:border-mu/50 hover:bg-hov')}
             >
-              <span aria-hidden="true" className="flex h-11 w-16 shrink-0 flex-col justify-center gap-1 rounded-md p-1.5" style={{ background: live.bg }}>
+              <span aria-hidden="true" className="flex h-11 w-16 shrink-0 flex-col justify-center gap-1 rounded-md p-1.5" style={{ background: buttonColors.bg }}>
                 <span className="flex gap-1">
-                  <span className="size-3 rounded-full" style={{ background: live.ac }} />
-                  <span className="size-3 rounded-full" style={{ background: live.ac2 }} />
-                  <span className="size-3 rounded-full" style={{ background: live.ok }} />
+                  <span className="size-3 rounded-full" style={{ background: buttonColors.ac }} />
+                  <span className="size-3 rounded-full" style={{ background: buttonColors.ac2 }} />
+                  <span className="size-3 rounded-full" style={{ background: buttonColors.ok }} />
                 </span>
-                <span className="h-1 w-3/4 rounded-full" style={{ background: live.mu }} />
+                <span className="h-1 w-3/4 rounded-full" style={{ background: buttonColors.mu }} />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2 font-display text-sm font-semibold">{customActive ? 'Editing your theme' : 'Build your own'}{customActive && <Check size={14} className="text-ac" aria-hidden="true" />}</span>
-                <span className="block text-[11px] leading-4 text-mu">Three colours, three fonts, one contrast slider. The rest of the palette follows.</span>
+                <span className="block text-[11px] leading-4 text-mu">{customActive ? 'Three colours, three fonts, one contrast slider. The rest of the palette follows.' : 'Starts as an exact copy of the active theme. Then make it your own.'}</span>
               </span>
               <ChevronRight size={16} className={cx('shrink-0 text-mu transition-transform', customActive && 'rotate-90')} aria-hidden="true" />
             </button>
+          </div>
+        </Anchor>
+
+        <Anchor id="theme-fonts">
+          <div className="py-4">
+            <div className="mb-1 font-display text-lg font-semibold">Typography</div>
+            <p className="mb-3 text-xs leading-relaxed text-mu">Change the type without changing the theme. Your choice stays when you switch themes.</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {([['display', 'Display'], ['body', 'Body'], ['mono', 'Mono']] as const).map(([role, label]) => {
+                const chose = s.prefs.fontOverrides?.[role]
+                return (
+                  <div key={role} className="space-y-1.5">
+                    <span className="block text-xs font-medium text-mu">{label}{chose ? ' · yours' : ` · ${activeFonts[role]}`}</span>
+                    <SearchSelect
+                      inline
+                      ariaLabel={`${label} font`}
+                      placeholder="Search fonts"
+                      value={chose ?? activeFonts[role]}
+                      set={(name) => s.patch({ prefs: { ...s.prefs, fontOverrides: { ...(s.prefs.fontOverrides ?? {}), [role]: name } } })}
+                      opts={FONT_CHOICES[role].map((name) => [name, name] as [string, string])}
+                    />
+                    <span className={cx('block truncate text-[11px] text-mu', role === 'display' ? 'text-base text-tx' : role === 'mono' ? 'font-mono' : 'text-sm')} style={{ fontFamily: fontStack(chose ?? activeFonts[role], role) }}>
+                      {role === 'display' ? 'Aa — Evening' : role === 'body' ? 'Aa — Body copy' : '12:04 · 1,204'}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-mu">Theme type: {activeFonts.display} · {activeFonts.body} · {activeFonts.mono}</span>
+              {Object.keys(s.prefs.fontOverrides ?? {}).length > 0 && (
+                <Btn v="ghost" className="px-2 py-1" onClick={() => s.patch({ prefs: { ...s.prefs, fontOverrides: {} } })}>Back to theme type</Btn>
+              )}
+            </div>
           </div>
         </Anchor>
 
@@ -235,7 +268,7 @@ export function AppearanceSettings() {
                   <p className="text-xs leading-relaxed text-mu">Pick three colours and three fonts. Contrast is measured live as you go.</p>
                 </div>
                 <div className="flex gap-2">
-                  <Btn v="ghost" className="px-2 py-1" onClick={() => setCustomTheme(defaultCustomTheme(custom.base))}>Reset</Btn>
+                  <Btn v="ghost" className="px-2 py-1" onClick={() => setCustomTheme(exactCustomTheme(custom.base))}>Reset</Btn>
                 </div>
               </div>
 
@@ -245,7 +278,7 @@ export function AppearanceSettings() {
                     <div className="mb-3 flex items-center gap-2">
                       <Step n={1} />
                       <span className="text-sm font-medium">Colours</span>
-                      <span className="ml-auto text-[11px] text-mu">Surfaces, borders and status tones are derived</span>
+                      <span className="ml-auto text-[11px] text-mu">Starts as an exact copy of the base theme</span>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-3">
                       {([['accent', 'Accent'], ['text', 'Text'], ['background', 'Background']] as const).map(([key, label]) => (
@@ -510,17 +543,7 @@ export function AppearanceSettings() {
         {row('settings-opacity', `Overlay dimming · ${s.prefs.settingsOpacity}%`, <RangeSlider label="Settings background opacity" min={0} max={100} step={5} value={s.prefs.settingsOpacity} set={(settingsOpacity) => s.patch({ prefs: { ...s.prefs, settingsOpacity } })} className="w-52 max-w-full" />)}
       </Section>
 
-      <Section title="Typography" hint="Type comes from the active theme. These options only change size and code layout.">
-        <Anchor id="theme-fonts">
-          <SettingRow label="Theme fonts">
-            <span className="text-right text-xs leading-5 text-mu">
-              <span className="block text-tx" style={{ fontFamily: fontStack(activeFonts.display, 'display') }}>{activeFonts.display}</span>
-              <span style={{ fontFamily: fontStack(activeFonts.body, 'body') }}>{activeFonts.body}</span>
-              <span className="mx-1">·</span>
-              <span style={{ fontFamily: fontStack(activeFonts.mono, 'mono') }}>{activeFonts.mono}</span>
-            </span>
-          </SettingRow>
-        </Anchor>
+      <Section title="Text and code" hint="Font choices live just under the theme picker. These options only change size and code layout.">
         {row('text-size', `Text size · ${s.prefs.textScale ?? 100}%`, <RangeSlider label="Text size" min={85} max={135} step={5} value={s.prefs.textScale ?? 100} set={(textScale) => s.patch({ prefs: { ...s.prefs, textScale } })} className="w-52 max-w-full" />)}
         {row('code-wrap', 'Wrap long code lines', <Toggle on={!!s.prefs.codeWrap} set={(codeWrap) => s.patch({ prefs: { ...s.prefs, codeWrap } })} label="Wrap long code lines" />)}
         {row('code-line-numbers', 'Code line numbers', <Toggle on={s.prefs.codeLines === true} set={(codeLines) => s.patch({ prefs: { ...s.prefs, codeLines } })} label="Code line numbers" />)}

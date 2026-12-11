@@ -21,7 +21,7 @@ import { blobPut } from './storage/durable'
 import { normVoice, BLANK_VOICE, type VoicePrefs } from './voice'
 import { DEFAULT_SKILL_STATE, normSkills, getSkillInstructions, validateCustomSkill, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState } from './skills'
 import { withPinnedStandIn } from './pinnedWire'
-import { PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_MIN_SEARCHES, RESEARCH_REASONING_CHARS, RESEARCH_REPORT_ASK, RESEARCH_TIERS, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, parseResearchPlan, planPreview, parseResearchRequest, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchMinAsk, researchKeepFullRounds, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTierId } from './research'
+import { PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_MIN_SEARCHES, RESEARCH_REPORT_ASK, RESEARCH_TIERS, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, parseResearchPlan, planPreview, parseResearchRequest, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchMinAsk, researchKeepFullRounds, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTierId } from './research'
 export { tierOf, RESEARCH_TIERS }
 export type { ResearchState, ResearchTierId, ResearchPlan, ResearchPlanStep, ResearchQuestion, ResearchAnswer } from './research'
 import { collectMessageSources, citationCoverage, citationRule, createCiteIds, mergeSources } from './citations'
@@ -84,11 +84,9 @@ export type Attempt = { n: string; m: string; detail?: string; ms?: number; err?
 export type Try = Attempt
 export type Attachment = { name: string; kind: 'img' | 'pdf' | 'txt' | 'media'; size: string; mime?: string; data?: string; text?: string; source?: string; pages?: number; /** Original extracted character count, before the per-file budget. */ chars?: number; /** The text in the prompt is a head/tail excerpt, not the whole file. */ truncated?: boolean; /** Neutral name shown to the model instead of the real file name. */ modelName?: string }
 export type Att = Attachment
-export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; reasoning?: string; /** Whether `reasoning` is the fullest trace the provider supplied or its summary. Kept for older replies whose reasoning was not split by round. */ reasoningKind?: 'raw' | 'summary'; /** Reasoning from the final, tool-free round, shown after the last tool run. */ finalReasoning?: string; finalReasoningKind?: 'raw' | 'summary'; toolRounds?: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[]; toolFinal?: string; sys?: string; /** System-prompt, skill-catalog, tool-definition and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; skillTokens?: number; toolDefTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Sent in bare bones mode: only this message, with no system prompt, skill catalog, tool definitions or earlier turns. */ bare?: boolean; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
+export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; /** System-prompt, skill-catalog, tool-definition and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; skillTokens?: number; toolDefTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Sent in bare bones mode: only this message, with no system prompt, skill catalog, tool definitions or earlier turns. */ bare?: boolean; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
 export type Msg = Message
-export type Snap = { t: string; by?: string; epName?: string; model?: string; modelLabel?: string; effort?: string; tokens?: number; tokensOut?: number; took?: number; tps?: number; log?: Try[]; err?: boolean; reasoning?: string; reasoningKind?: 'raw' | 'summary'; finalReasoning?: string; finalReasoningKind?: 'raw' | 'summary'; toolRounds?: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[]; toolFinal?: string; workspaceIds?: string[] }
-/** How much of a model's reasoning a reply asks the provider to return and shows: the fullest trace it actually supplies (`raw`), its summary only (`summarized`), or nothing (`off`). This controls visibility only; the per-model reasoning effort still decides how much the model thinks. */
-export type ReasoningTraceLevel = 'raw' | 'summarized' | 'off'
+export type Snap = { t: string; by?: string; epName?: string; model?: string; modelLabel?: string; effort?: string; tokens?: number; tokensOut?: number; took?: number; tps?: number; log?: Try[]; err?: boolean; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; workspaceIds?: string[] }
 export type ReplyMetric = 'tps' | 'tokens' | 'time' | 'cost'
 export type ReplyModelLabel = 'name' | 'slug' | 'name-endpoint' | 'slug-endpoint'
 export const REPLY_METRICS: { id: ReplyMetric; label: string }[] = [{ id: 'tps', label: 'Speed' }, { id: 'tokens', label: 'Output tokens' }, { id: 'time', label: 'Time' }, { id: 'cost', label: 'Cost' }]
@@ -336,22 +334,42 @@ export const normThemeFonts = (v: unknown, fallback: ThemeFonts): ThemeFonts => 
 }
 /** The fonts the active palette owns. Custom themes read their saved set. */
 export const themeFontsOf = (
-  s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme; customDarkTheme: CustomTheme; customLightTheme: CustomTheme },
+  s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme; customDarkTheme: CustomTheme; customLightTheme: CustomTheme; prefs?: { fontOverrides?: Partial<ThemeFonts> } },
   resolved?: ResolvedMode,
 ): ThemeFonts => {
   const mode = resolved ?? resolveThemeMode(s.themeMode, true)
   const key = mode === 'light' ? s.themeLight : s.themeDark
-  if (key === 'custom') return (mode === 'light' ? s.customLightTheme : s.customDarkTheme).fonts
-  return THEME_FONTS[key] ?? THEME_FONTS.twilight
+  const base = key === 'custom' ? (mode === 'light' ? s.customLightTheme : s.customDarkTheme).fonts : THEME_FONTS[key] ?? THEME_FONTS.twilight
+  // A type choice made in Typography sits on top of the theme's own fonts.
+  // Custom themes keep their saved fonts as the base; no stored override
+  // means the theme is unchanged.
+  const over = s.prefs?.fontOverrides
+  if (!over) return base
+  return normThemeFonts({ ...base, ...over }, base)
 }
+
+/** The palette's colours exactly as a built-in theme. Used to seed a custom
+ *  theme so "Build your own" starts as an exact copy of the active theme. */
+export const exactThemeColors = (base: BaseTheme): ThemeColors => ({ ...(THEME_COLORS[base] ?? THEME_COLORS.twilight) })
 /** A fresh custom palette starts from a built-in theme's three primary colours
  *  and its fonts. */
 export const defaultCustomTheme = (base: BaseTheme): CustomTheme => {
   const colors = THEME_COLORS[base] ?? THEME_COLORS.twilight
   const family = themeFamilyOf(base)
   const fonts = { ...(family === 'custom' ? FAMILY_FONTS.twilight : FAMILY_FONTS[family]) }
-  return { base, accent: colors.ac, text: colors.tx, background: colors.bg, contrast: 50, overrides: {}, fonts }
+  // Building your own starts from the built-in theme itself: every colour is
+  // kept as an override, so nothing is derived and the copy matches the
+  // original exactly until the user changes one colour.
+  const overrides: Partial<ThemeColors> = {}
+  for (const key of THEME_COLOR_KEYS) overrides[key] = colors[key]
+  if (colors.bor) overrides.bor = colors.bor
+  if (colors.bors) overrides.bors = colors.bors
+  return { base, accent: colors.ac, text: colors.tx, background: colors.bg, contrast: 50, overrides, fonts }
 }
+
+/** A built-in theme made exact: the same colours, kept as overrides, and the
+ *  same fonts. `customThemeColors` of this value equals the built-in palette. */
+export const exactCustomTheme = (base: BaseTheme): CustomTheme => defaultCustomTheme(base)
 /** Resolve the primary colours and contrast into the actual theme colours. */
 export const customThemeColors = (custom: CustomTheme): ThemeColors => customPalette({
   accent: custom.accent,
@@ -386,7 +404,7 @@ export const normCustomTheme = (v: unknown, fallback: CustomTheme, colors?: Part
   const overrides: Partial<ThemeColors> = {}
   if (o.overrides && typeof o.overrides === 'object') {
     for (const [key, value] of Object.entries(o.overrides)) {
-      if ((THEME_COLOR_KEYS as readonly string[]).includes(key) && isHexColor(value)) overrides[key as ThemeColorKey] = normalizeHex(value, background)
+      if (((THEME_COLOR_KEYS as readonly string[]).includes(key) || key === 'bor' || key === 'bors') && isHexColor(value)) overrides[key as ThemeColorKey] = normalizeHex(value, background)
     }
   } else if (legacy && colors) {
     for (const key of THEME_COLOR_KEYS) {
@@ -716,7 +734,7 @@ export const normHelperEffort = (v: unknown): Partial<Record<HelperTask, string>
   return out
 }
 
-export const DEFAULT_PREFS: S['prefs'] = { showBy: true, showLog: true, showTps: false, replyModelLabel: 'name', replyStats: [...DEFAULT_REPLY_STATS], enterSends: true, sendWhileBusy: 'queue', autoTitle: true, temporaryByDefault: false, seasonal: true, cues: false, showModelPricing: false, showContextMeter: true, customSearch: true, stylePreset: 'modern', density: 'comfortable', uiSpacing: {}, showTimestamps: false, alwaysShowActions: false, revertSend: false, showReplyPicker: true, showCopyAction: true, showPinAction: false, showBookmarkAction: false, showRetryAction: true, showBranchAction: false, showDeleteAction: true, userMarkdown: true, titleEp: '', titleModel: '', compactEp: 'main', compactModel: '', recallEp: '', recallModel: '', tempHours: 3, archiveDays: 60, startup: 'recent', tempShow: 2, tempShowStreaming: true, tempShowDone: true, draftSurvive: 'both', fontBody: 'system', fontMono: 'system', fontHeader: 'system', modelPrimary: 'name', modelSecondary: 'none', paletteMax: 320, chatWidth: 'standard', settingsWidth: 1024, settingsHeight: 780, modelPickerHeight: 480, favoritesSection: true, hideFavoritesInProviders: true, collapsedProviders: [], sidebarWidth: 288, widgetWidth: 320, workspaceWidth: 0.4, workspaceSplit: 0.2,  modalBlur: 12, settingsOpacity: 55, streamFade: 0.3, streamMd: true, remoteImages: false, glassComposer: true, glassBlur: 14, glassOpacity: 80, showDisabledFeatures: false, proxyMode: 'auto', textScale: 100, codeWrap: false, reduceTransparency: false, promptRecall: 'empty', highContrast: false, hideFavoriteProvider: false, qualityFavs: [...DEFAULT_QUALITY_FAVS], logDetail: 'standard', logTiming: true, logModels: true, codeLines: false, codeMaxHeight: 0, pinContext: true, pinContextPercent: 50, keepUsageHistory: true, reasoningTrace: 'raw', reasoningOpen: true, compactAuto: true, compactAt: 80 }
+export const DEFAULT_PREFS: S['prefs'] = { showBy: true, showLog: true, showTps: false, replyModelLabel: 'name', replyStats: [...DEFAULT_REPLY_STATS], enterSends: true, sendWhileBusy: 'queue', autoTitle: true, temporaryByDefault: false, seasonal: true, cues: false, showModelPricing: false, showContextMeter: true, customSearch: true, stylePreset: 'modern', density: 'comfortable', uiSpacing: {}, showTimestamps: false, alwaysShowActions: false, revertSend: false, showReplyPicker: true, showCopyAction: true, showPinAction: false, showBookmarkAction: false, showRetryAction: true, showBranchAction: false, showDeleteAction: true, userMarkdown: true, titleEp: '', titleModel: '', compactEp: 'main', compactModel: '', recallEp: '', recallModel: '', tempHours: 3, archiveDays: 60, startup: 'recent', tempShow: 2, tempShowStreaming: true, tempShowDone: true, draftSurvive: 'both', fontOverrides: {}, fontBody: 'system', fontMono: 'system', fontHeader: 'system', modelPrimary: 'name', modelSecondary: 'none', paletteMax: 320, chatWidth: 'standard', settingsWidth: 1024, settingsHeight: 780, modelPickerHeight: 480, favoritesSection: true, hideFavoritesInProviders: true, collapsedProviders: [], sidebarWidth: 288, widgetWidth: 320, workspaceWidth: 0.4, workspaceSplit: 0.2,  modalBlur: 12, settingsOpacity: 55, streamFade: 0.3, streamMd: true, remoteImages: false, glassComposer: true, glassBlur: 14, glassOpacity: 80, showDisabledFeatures: false, proxyMode: 'auto', textScale: 100, codeWrap: false, reduceTransparency: false, promptRecall: 'empty', highContrast: false, hideFavoriteProvider: false, qualityFavs: [...DEFAULT_QUALITY_FAVS], logDetail: 'standard', logTiming: true, logModels: true, codeLines: false, codeMaxHeight: 0, pinContext: true, pinContextPercent: 50, keepUsageHistory: true, compactAuto: true, compactAt: 80 }
 export const DEFAULT_PARAMS: S['params'] = { def: true, temp: 0.7, topp: 1, max: 4096, maxToolRounds: 8, highToolsUnlocked: false }
 export const DEFAULT_WIDGET_PREFS: S['widgetPrefs'] = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, charsPerToken: 4, hideDoneTodos: false }
 const SEARCH_VALID_PROVIDERS: SearchProvider[] = SEARCH_PROVIDERS.map(([id]) => id)
@@ -796,13 +814,11 @@ export const fetchOptsOf = (prefs: SearchPrefs) => ({
   retryBaseMs: prefs.fetchRetryBaseMs,
 })
 /* Generation options every run assembles the same way: the reader's global
- * params (or none when defaults are pinned), the per-model effort with a
- * saved 'auto' normalised to no level, and — for runs that surface a
- * reasoning trace — which trace to keep. */
-export const streamOptsFor = (params: { def: boolean; max: number; temp: number; topp: number }, effort: string, trace?: ReasoningTraceLevel, skills?: readonly string[]) => ({
+ * params (or none when defaults are pinned), and the per-model effort with a
+ * saved 'auto' normalised to no level. */
+export const streamOptsFor = (params: { def: boolean; max: number; temp: number; topp: number }, effort: string, skills?: readonly string[]) => ({
   ...(params.def ? {} : { max: params.max, temp: params.temp, topp: params.topp }),
   effort: effort === 'auto' ? '' : effort,
-  ...(trace === undefined ? {} : { trace }),
   ...(skills === undefined ? {} : { skills }),
 })
 /* The one search call shape (F30): a local mock endpoint answers from the
@@ -901,8 +917,8 @@ type S = {
   /** Named custom palettes saved from the theme editor. */
   savedThemes: SavedTheme[]
   setupDone: boolean
-  prefs: { showBy: boolean; showLog: boolean; showTps: boolean; /** Model name shown at the top of a reply, and whether its endpoint is appended. */ replyModelLabel?: ReplyModelLabel; /** Metric pills shown below a reply. */ replyStats?: ReplyMetric[]; enterSends: boolean; autoTitle: boolean; temporaryByDefault: boolean; seasonal?: boolean; cues?: boolean; showModelPricing: boolean; showContextMeter: boolean; customSearch?: boolean; /** Hide the provider name beside starred models in the picker's Favorites section. */ hideFavoriteProvider?: boolean; /** Qualities pinned in the composer's quick switcher; `global` is the global prompt row. */ qualityFavs?: string[]; /** How much detail the Process-to-answer panel shows per step. */ logDetail?: LogDetail; /** Show each step's duration in the process log. */ logTiming?: boolean; /** Show the model beside each step in the process log. */ logModels?: boolean; /** Reasoning trace returned and shown under replies; missing means the fullest available. */ reasoningTrace?: ReasoningTraceLevel; /** Show the reasoning open under each reply; missing means open. */ reasoningOpen?: boolean; /** Show line numbers in code blocks. */ codeLines?: boolean; /** Max code-block height in pixels before scrolling (0 = no cap). */ codeMaxHeight?: number; /** Include the pinned reply in the model context. */ pinContext?: boolean; /** Maximum slice of the context window the pinned reply may use (5–50%). */ pinContextPercent?: number; /** Replace older turns with a model-written handoff when the context nears the limit. */ compactAuto?: boolean; /** Context share at which auto-compaction starts (5–100, in 5% steps). */ compactAt?: number; /** Queue a message sent while the same chat is replying, or require a stop first. */ sendWhileBusy?: 'queue' | 'stop'; /** Buttons shown under a reply. The picker, copy, retry and delete are on by default; pin, bookmark and new path start hidden. */ showReplyPicker?: boolean; showCopyAction?: boolean; showPinAction?: boolean; showBookmarkAction?: boolean; showRetryAction?: boolean; showBranchAction?: boolean; showDeleteAction?: boolean; /** Render Markdown in the reader's own messages. */ userMarkdown?: boolean; titleEp: string; titleModel?: string; /** 'main' (or empty) writes the handoff with the replying model; 'none'
-   *  turns model-written handoffs off and trims instead. */ compactEp?: string; compactModel?: string; recallEp: string; recallModel?: string; /** Reasoning level per helper task; empty keeps the task's automatic level. */ helperEffort?: Partial<Record<HelperTask, string>>; tempHours: number; /** Days before an archived chat is deleted; the top slider value means never. */ archiveDays?: number; startup?: StartupMode; tempShow?: number; /** Keep temporary chats that are still replying listed past the temporary-chats-shown limit. */ tempShowStreaming?: boolean; /** Keep temporary chats whose reply finished in the background listed until they are opened. */ tempShowDone?: boolean; draftSurvive?: 'off' | 'new' | 'chats' | 'both'; fontBody: string; fontMono: string; fontHeader: string; modelPrimary: 'id' | 'name'; modelSecondary: 'none' | 'provider' | 'id' | 'name'; modelDisplay?: 'none' | 'name' | 'provider' | 'both'; paletteMax: number; chatWidth: 'narrow' | 'standard' | 'wide'; settingsWidth: number; settingsHeight: number; modelPickerHeight: number; /** Show a Favorites section at the top of the model picker. */ favoritesSection?: boolean; /** Hide starred models from their normal provider groups. */ hideFavoritesInProviders?: boolean; /** Endpoint ids whose provider groups are collapsed in the picker. */ collapsedProviders?: string[]; sidebarWidth?: number; widgetWidth?: number; workspaceWidth?: number; workspaceSplit?: number; modalBlur: number; settingsOpacity: number; routingMode?: RoutingMode; streamFade: number; streamMd: boolean; remoteImages?: boolean; glassComposer?: boolean; /** Composer glass backdrop blur in pixels (0–40). */ glassBlur?: number; /** Composer glass surface opacity percent (0–100). */ glassOpacity?: number; /** Keep settings for disabled features visible, marked off, instead of hiding them. */ showDisabledFeatures?: boolean; proxyMode?: 'auto' | 'always' | 'off';  stylePreset: StylePreset; density: Density; uiSpacing?: SpacingOverrides; showTimestamps?: boolean; alwaysShowActions?: boolean; /** Turn the edit button on a user message into a revert-send button. */ revertSend?: boolean; /** Root font-size percent (50–200, 100 = unchanged). */ textScale?: number; /** Soft-wrap long lines inside code blocks instead of scrolling sideways. */ codeWrap?: boolean; /** Disable glass, blur and dropped shadows (flat, opaque surfaces). */ reduceTransparency?: boolean; /** When ↑/↓ recall sent prompts; 'off' also stops recording them. */ promptRecall?: PromptRecallMode; /** Raise muted-text and border contrast beyond the theme's values. */ highContrast?: boolean; /** Keep every attempt in a permanent ledger so usage survives deleting, archiving or expiring its chat. Off keeps only the attempts still on saved chats. */ keepUsageHistory?: boolean }
+  prefs: { showBy: boolean; showLog: boolean; showTps: boolean; /** Model name shown at the top of a reply, and whether its endpoint is appended. */ replyModelLabel?: ReplyModelLabel; /** Metric pills shown below a reply. */ replyStats?: ReplyMetric[]; enterSends: boolean; autoTitle: boolean; temporaryByDefault: boolean; seasonal?: boolean; cues?: boolean; showModelPricing: boolean; showContextMeter: boolean; customSearch?: boolean; /** Hide the provider name beside starred models in the picker's Favorites section. */ hideFavoriteProvider?: boolean; /** Qualities pinned in the composer's quick switcher; `global` is the global prompt row. */ qualityFavs?: string[]; /** How much detail the Process-to-answer panel shows per step. */ logDetail?: LogDetail; /** Show each step's duration in the process log. */ logTiming?: boolean; /** Show the model beside each step in the process log. */ logModels?: boolean; /** Show line numbers in code blocks. */ codeLines?: boolean; /** Max code-block height in pixels before scrolling (0 = no cap). */ codeMaxHeight?: number; /** Include the pinned reply in the model context. */ pinContext?: boolean; /** Maximum slice of the context window the pinned reply may use (5–50%). */ pinContextPercent?: number; /** Replace older turns with a model-written handoff when the context nears the limit. */ compactAuto?: boolean; /** Context share at which auto-compaction starts (5–100, in 5% steps). */ compactAt?: number; /** Queue a message sent while the same chat is replying, or require a stop first. */ sendWhileBusy?: 'queue' | 'stop'; /** Buttons shown under a reply. The picker, copy, retry and delete are on by default; pin, bookmark and new path start hidden. */ showReplyPicker?: boolean; showCopyAction?: boolean; showPinAction?: boolean; showBookmarkAction?: boolean; showRetryAction?: boolean; showBranchAction?: boolean; showDeleteAction?: boolean; /** Render Markdown in the reader's own messages. */ userMarkdown?: boolean; titleEp: string; titleModel?: string; /** 'main' (or empty) writes the handoff with the replying model; 'none'
+   *  turns model-written handoffs off and trims instead. */ compactEp?: string; compactModel?: string; recallEp: string; recallModel?: string; /** Reasoning level per helper task; empty keeps the task's automatic level. */ helperEffort?: Partial<Record<HelperTask, string>>; tempHours: number; /** Days before an archived chat is deleted; the top slider value means never. */ archiveDays?: number; startup?: StartupMode; tempShow?: number; /** Keep temporary chats that are still replying listed past the temporary-chats-shown limit. */ tempShowStreaming?: boolean; /** Keep temporary chats whose reply finished in the background listed until they are opened. */ tempShowDone?: boolean; draftSurvive?: 'off' | 'new' | 'chats' | 'both'; /** Fonts chosen in the Typography section, kept apart from the theme so one type choice works with every theme. */ fontOverrides?: Partial<ThemeFonts>; fontBody: string; fontMono: string; fontHeader: string; modelPrimary: 'id' | 'name'; modelSecondary: 'none' | 'provider' | 'id' | 'name'; modelDisplay?: 'none' | 'name' | 'provider' | 'both'; paletteMax: number; chatWidth: 'narrow' | 'standard' | 'wide'; settingsWidth: number; settingsHeight: number; modelPickerHeight: number; /** Show a Favorites section at the top of the model picker. */ favoritesSection?: boolean; /** Hide starred models from their normal provider groups. */ hideFavoritesInProviders?: boolean; /** Endpoint ids whose provider groups are collapsed in the picker. */ collapsedProviders?: string[]; sidebarWidth?: number; widgetWidth?: number; workspaceWidth?: number; workspaceSplit?: number; modalBlur: number; settingsOpacity: number; routingMode?: RoutingMode; streamFade: number; streamMd: boolean; remoteImages?: boolean; glassComposer?: boolean; /** Composer glass backdrop blur in pixels (0–40). */ glassBlur?: number; /** Composer glass surface opacity percent (0–100). */ glassOpacity?: number; /** Keep settings for disabled features visible, marked off, instead of hiding them. */ showDisabledFeatures?: boolean; proxyMode?: 'auto' | 'always' | 'off';  stylePreset: StylePreset; density: Density; uiSpacing?: SpacingOverrides; showTimestamps?: boolean; alwaysShowActions?: boolean; /** Turn the edit button on a user message into a revert-send button. */ revertSend?: boolean; /** Root font-size percent (50–200, 100 = unchanged). */ textScale?: number; /** Soft-wrap long lines inside code blocks instead of scrolling sideways. */ codeWrap?: boolean; /** Disable glass, blur and dropped shadows (flat, opaque surfaces). */ reduceTransparency?: boolean; /** When ↑/↓ recall sent prompts; 'off' also stops recording them. */ promptRecall?: PromptRecallMode; /** Raise muted-text and border contrast beyond the theme's values. */ highContrast?: boolean; /** Keep every attempt in a permanent ledger so usage survives deleting, archiving or expiring its chat. Off keeps only the attempts still on saved chats. */ keepUsageHistory?: boolean }
   widgets: Record<string, boolean>; widgetPrefs: { usageGroup: 'endpoint' | 'model'; usageMode: 'success' | 'tokens'; usageFormat: string; usageTotal: boolean; usagePeriod: 'session' | 'day' | 'week' | 'month' | 'custom' | 'all'; usageFrom?: string; usageTo?: string; lastSpeed: boolean; timeUnit: 'ms' | 's' | 'auto'; widgetOrder: string[]; shortcuts: string[]; contextLimit: number; showDisabledEndpoints: boolean; scratchRows: number; snippetLimit: number; costDecimals: number; charsPerToken: number; hideDoneTodos: boolean }; rail: boolean; pad: string; snips: string[]
   params: { def: boolean; temp: number; topp: number; max: number; maxToolRounds: number; highToolsUnlocked: boolean }; effort: Record<string, string>
   workspacePrefs: WorkspacePrefs
@@ -1081,7 +1097,7 @@ export const errText = (e: Ep, message: unknown) => {
   return verbose ? s.split(e.key || '\u0000').join('•••') : redact(e, s)
 }
 
-const snap = (m: Msg): Snap => ({ t: m.t, by: m.by, epName: m.epName, model: m.model, modelLabel: m.modelLabel, effort: m.effort, tokens: m.tokens, tokensOut: m.tokensOut, took: m.took, tps: m.tps, log: m.log, err: m.err, reasoning: m.reasoning, reasoningKind: m.reasoningKind, finalReasoning: m.finalReasoning, finalReasoningKind: m.finalReasoningKind, toolRounds: m.toolRounds, toolFinal: m.toolFinal, workspaceIds: m.workspaceIds })
+const snap = (m: Msg): Snap => ({ t: m.t, by: m.by, epName: m.epName, model: m.model, modelLabel: m.modelLabel, effort: m.effort, tokens: m.tokens, tokensOut: m.tokensOut, took: m.took, tps: m.tps, log: m.log, err: m.err, toolRounds: m.toolRounds, toolFinal: m.toolFinal, workspaceIds: m.workspaceIds })
 
 function plan(s: S, um: Msg) {
   return planRequest(s, um, DEFAULT_FEATURES)
@@ -1322,6 +1338,7 @@ export function migratePersisted(p: any, v: number) {
     if (Array.isArray(p.chats)) p.chats = p.chats.map((c: any) => (c && typeof c === 'object' && typeof c.folder === 'string' && c.project === undefined ? { ...c, project: c.folder } : c))
   }
   delete p.activeProject
+  if (p.prefs && typeof p.prefs === 'object') { const fo = (p.prefs as { fontOverrides?: unknown }).fontOverrides; (p.prefs as { fontOverrides?: Partial<ThemeFonts> }).fontOverrides = fo && typeof fo === 'object' ? normThemeFonts(fo, THEME_FONTS.twilight) : undefined }
   p.customDarkColors = { ...DEFAULT_CUSTOM_COLORS, ...(p.customDarkColors ?? {}) }
   p.customLightColors = { ...DEFAULT_CUSTOM_LIGHT_COLORS, ...(p.customLightColors ?? {}) }
   p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
@@ -2023,7 +2040,7 @@ export const useS = create<S>()(
             const t0 = Date.now()
             let x: Awaited<ReturnType<typeof runToolLoop>>
             try {
-              x = await runToolLoop(e, sys, wirePlan, scopeEnabled, onDraft, r.ctl, o, () => {}, (rounds) => { scopeRounds = rounds }, PLAN_SCOPE_MAX + 3, {
+              x = await runToolLoop(e, sys, wirePlan, scopeEnabled, onDraft, r.ctl, o, (rounds) => { scopeRounds = rounds }, PLAN_SCOPE_MAX + 3, {
                 search: async ({ query: q }: { query: string }) => {
                   if (r.stopped) throw Error('Research stopped.')
                   if (scopeUsed >= PLAN_SCOPE_MAX) {
@@ -2048,7 +2065,7 @@ export const useS = create<S>()(
               // The round cap with the tool still enabled: one final tool-free
               // round so the plan JSON is always produced.
               if (r.stopped || (getErrorCode(err) ?? errCodeOf(err)) !== 'tool_limit') throw err
-              x = await runToolLoop(e, sys, () => wirePlan(scopeRounds), {}, onDraft, r.ctl, o, () => {}, () => {}, 1)
+              x = await runToolLoop(e, sys, () => wirePlan(scopeRounds), {}, onDraft, r.ctl, o, () => {}, 1)
             }
             bump(x.tin, x.tout); addCost(e, e.model, x.tin, x.tout, (x as any).cost ?? 0, x)
             log.push({ n: e.name, m: e.model, detail: `Research plan for “${query.slice(0, 80)}” (${scopeUsed} context ${scopeUsed === 1 ? 'search' : 'searches'})`, ms: Date.now() - t0, tin: x.tin, tout: x.tout, cacheRead: (x as any).cacheRead ?? 0, cacheWrite: (x as any).cacheWrite ?? 0, cost: (x as any).cost ?? 0, at: Date.now() })
@@ -2079,7 +2096,7 @@ export const useS = create<S>()(
             const t0 = Date.now()
             const repairCtl = r.ctl ?? (r.ctl = new AbortController())
             draftText = ''
-            const x = await runToolLoop(repairEp, planSys, repairWire, {}, onDraft, repairCtl, { ...planOpts, cap: 2000 }, () => {}, () => {}, 1)
+            const x = await runToolLoop(repairEp, planSys, repairWire, {}, onDraft, repairCtl, { ...planOpts, cap: 2000 }, () => {}, 1)
             bump(x.tin, x.tout); addCost(repairEp, repairEp.model, x.tin, x.tout, (x as any).cost ?? 0, x)
             log.push({ n: repairEp.name, m: repairEp.model, detail: 'The planning reply had no usable JSON, so asked for one strict planning turn.', ms: Date.now() - t0, tin: x.tin, tout: x.tout, cacheRead: (x as any).cacheRead ?? 0, cacheWrite: (x as any).cacheWrite ?? 0, cost: (x as any).cost ?? 0, at: Date.now() })
             text = x.finalText || x.text
@@ -2231,11 +2248,10 @@ export const useS = create<S>()(
             // from before auto-effort was removed may still store 'auto';
             // it now means "send no level" like an empty choice.
             const researchEffort = get().effort[e.model] === 'auto' ? '' : get().effort[e.model] ?? ''
-            const o = streamOptsFor(get().params, researchEffort, get().prefs.reasoningTrace ?? 'raw')
+            const o = streamOptsFor(get().params, researchEffort)
             // The round's narration streams above the searches it is about to
             // make — exactly where its first step will land.
             const note = (t: string) => patchRs(chatId, mid, (rs) => ({ ...rs, note: (rs.note ?? '') + t }))
-            const onReasoning = (t: string) => patchRs(chatId, mid, (rs) => ({ ...rs, reasoning: ((rs.reasoning ?? '') + t).slice(-RESEARCH_REASONING_CHARS) }))
             /* Measured spend so far, straight from the provider's usage after
              * each round. The card shows these tokens as facts and only
              * projects the rounds that have not run yet. */
@@ -2337,7 +2353,7 @@ export const useS = create<S>()(
             r.ctl = ctl
             const runLoop = (seedText: string, tail: Msg[], maxRounds: number) => {
               const roundBase = liveRounds
-              return runToolLoop(e, system, () => wireRounds(e, liveRounds, seedText, tail), enabledTools, note, ctl, o, onReasoning, (rounds) => {
+              return runToolLoop(e, system, () => wireRounds(e, liveRounds, seedText, tail), enabledTools, note, ctl, o, (rounds) => {
                 liveRounds = [...roundBase, ...rounds]
                 // Stored rounds compact on the same window they are re-sent
                 // with: a Full run can gather megabytes of page text, and the
@@ -2364,7 +2380,7 @@ export const useS = create<S>()(
               // A tool-round limit with no text-only round yet: give the model
               // one final tool-free round so an abstract is always produced.
               if (r.stopped || (getErrorCode(err) ?? errCodeOf(err)) !== 'tool_limit') throw err
-              x = await runToolLoop(e, `${system}\n\n${RESEARCH_ABSTRACT_ASK}`, () => wireRounds(e, liveRounds), {}, note, ctl, o, () => {}, () => {}, 1)
+              x = await runToolLoop(e, `${system}\n\n${RESEARCH_ABSTRACT_ASK}`, () => wireRounds(e, liveRounds), {}, note, ctl, o, () => {}, 1)
               addLoop(x)
             }
             // Evidence floor: never let a single search become a "deep research"
@@ -2781,8 +2797,7 @@ export const useS = create<S>()(
             useLive.getState().clear(mid)
             await maybeCompact(e)
             if (r.stopped) break
-            const toolRounds: { text: string; calls: ToolResult[]; reasoning?: string; reasoningKind?: 'raw' | 'summary' }[] = []
-            let liveReasoning = { text: '', kind: 'summary' as 'raw' | 'summary' }
+            const toolRounds: { text: string; calls: ToolResult[] }[] = []
             // Files this reply has read (or written) already. Workspace edits
             // are refused for anything else, so the model cannot patch text it
             // has never seen in this conversation turn.
@@ -2832,13 +2847,7 @@ export const useS = create<S>()(
                 txt += t
                 edit(id, mid, (m) => ({ ...m, t: txt }))
                 useLive.getState().pushChunk(mid, t)
-              }, r.ctl, streamOptsFor(q, effort, get().prefs.reasoningTrace ?? 'raw', (p.skills ?? []).map((s) => s.id)), (summary, kind) => {
-                // Draft only: the finished reply stores reasoning per round
-                // (and the final round's separately), so the stream callback
-                // keeps the visible blob to text that has no round yet.
-                liveReasoning = { text: (liveReasoning.text + summary).slice(-16000), kind: liveReasoning.kind === 'raw' || kind === 'raw' ? 'raw' : kind }
-                edit(id, mid, (m) => ({ ...m, reasoning: liveReasoning.text, reasoningKind: liveReasoning.kind }))
-              }, (rounds) => {
+              }, r.ctl, streamOptsFor(q, effort, (p.skills ?? []).map((s) => s.id)), (rounds) => {
                 toolRounds.splice(0, toolRounds.length, ...rounds)
                 edit(id, mid, (m) => ({ ...m, toolRounds: [...rounds] }))
               }, toolRoundLimitOf(get().params), {
@@ -3134,7 +3143,7 @@ export const useS = create<S>()(
               // the tool result — a newly created workspace only has an id in
               // its result).
               const workspaceIds = extractWorkspaceIds(toolRounds.flatMap((r) => r.calls))
-              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt, toolDefChars), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut + ((x as any).cacheRead ?? 0) + ((x as any).cacheWrite ?? 0), tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finalReasoning ? { finalReasoning: x.finalReasoning, finalReasoningKind: x.finalReasoningKind } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
+              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt, toolDefChars), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut + ((x as any).cacheRead ?? 0) + ((x as any).cacheWrite ?? 0), tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
               break
             } catch (x: any) {
               if (r.stopped) break
@@ -3941,17 +3950,12 @@ export const useS = create<S>()(
         compactStorage: () => {
           const s = get(), now = Date.now()
           const before = JSON.stringify({ chats: s.chats, workspaces: s.workspaces }).length
-          const chats = s.chats
-            .filter((c) => !(c.temporary && c.expiresAt != null && c.expiresAt <= now))
-            .map((c) => {
-              const lastAi = [...c.msgs].reverse().find((m) => m.r === 'assistant' && m.reasoning)?.id
-              return { ...c, msgs: c.msgs.map((m) => ({ ...m, reasoning: m.id === lastAi ? m.reasoning : undefined })) }
-            })
+          const chats = s.chats.filter((c) => !(c.temporary && c.expiresAt != null && c.expiresAt <= now))
           const droppedChats = s.chats.length - chats.length
           set({ chats, chat: chats.some((c) => c.id === s.chat) ? s.chat : chats[0]?.id ?? '' })
           const after = JSON.stringify({ chats: get().chats, workspaces: get().workspaces }).length
           const freed = Math.max(0, before - after)
-          return `Compacted stored data (~${(freed / 1024).toFixed(1)} KB freed${droppedChats ? `, ${droppedChats} expired temporary chat${droppedChats > 1 ? 's' : ''} removed` : ''}). Older reasoning traces were cleared; messages, tool history, and workspace files are untouched.`
+          return `Compacted stored data (~${(freed / 1024).toFixed(1)} KB freed${droppedChats ? `, ${droppedChats} expired temporary chat${droppedChats > 1 ? 's' : ''} removed` : ''}). Messages, tool history, and workspace files are untouched.`
         },
         rename: (id, t) => set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, title: t.slice(0, 80), titleAuto: false } : c)) })),
         reorder: (k, f, t) => set((s) => {
@@ -4050,8 +4054,8 @@ export const useS = create<S>()(
         // Permanent usage history is on by default; installs and synced settings
         // that predate the switch keep the default instead of reading as off.
         if (typeof p.prefs?.keepUsageHistory !== 'boolean') p.prefs = { ...(p.prefs ?? DEFAULT_PREFS), keepUsageHistory: true }
-        // Reasoning traces default to the fullest the provider supplies; only the three saved levels are valid.
-        if (p.prefs?.reasoningTrace !== 'raw' && p.prefs?.reasoningTrace !== 'summarized' && p.prefs?.reasoningTrace !== 'off') p.prefs = { ...(p.prefs ?? DEFAULT_PREFS), reasoningTrace: 'raw' as ReasoningTraceLevel }
+        // Reasoning traces are gone; drop the saved keys if an older copy has them.
+        if (p.prefs && typeof p.prefs === 'object') { delete p.prefs.reasoningTrace; delete p.prefs.reasoningOpen }
         // The ledger itself is stored outside this payload; the in-memory copy
         // loaded at store creation must survive a merge that lacks the key.
         if (!Array.isArray(p.usage)) p.usage = []

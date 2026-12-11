@@ -124,14 +124,13 @@ test('placeholder values keep the tool arguments valid JSON', () => {
 
 /* ---------------- the route ---------------- */
 
-test('a script streams its text, reasoning and finish reason', async () => {
+test('a script streams its text and finish reason', async () => {
   const result = await chat({
     model: 'mock-script',
-    messages: [{ role: 'user', content: `the test\n\n${fence({ steps: [{ reasoning: 'Thinking about {{user}}.', text: 'Answer: {{user}}', chunkDelay: 5 }] })}` }],
+    messages: [{ role: 'user', content: `the test\n\n${fence({ steps: [{ text: 'Answer: {{user}}', chunkDelay: 5 }] })}` }],
   })
   assert.equal(result.status, 200)
   const evs = events(result)
-  assert.equal(evs.map((e) => e.choices?.[0]?.delta?.reasoning_content ?? '').join(''), 'Thinking about the test.')
   assert.equal(replyText(result), 'Answer: the test')
   assert.equal(finishReason(result), 'stop')
   // chunkDelay paces the stream rather than batching it.
@@ -207,7 +206,7 @@ test('a missing or broken script explains itself instead of failing silently', a
 })
 
 test('the help text documents every field the parser accepts', () => {
-  for (const key of ['text', 'reasoning', 'tool', 'tools', 'delay', 'chunkDelay', 'finish', 'usage', 'error', 'raw', 'loop']) {
+  for (const key of ['text', 'tool', 'tools', 'delay', 'chunkDelay', 'finish', 'usage', 'error', 'raw', 'loop']) {
     assert.ok(MOCK_SCRIPT_HELP.includes(key), `help should document ${key}`)
   }
   for (const key of ['user', 'system', 'tools', 'turn', 'model', 'steps', 'tool_result']) {

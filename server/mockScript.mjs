@@ -42,7 +42,6 @@ export const MOCK_SCRIPT_HELP = `Send a message with a fenced \`\`\`mock block h
   "loop": false,
   "steps": [
     {
-      "reasoning": "The user wants sources.",
       "text": "Searching for {{user}}…",
       "delay": 300,
       "chunkDelay": 18,
@@ -59,7 +58,6 @@ A step is one assistant turn, and the turn after it is the next request the app 
 Every field is optional except that a step must say something:
 
 - \`text\` — the reply text, streamed in order.
-- \`reasoning\` — hidden reasoning deltas, for testing the reasoning UI.
 - \`tool\` — one tool call: \`"tool": "search"\` with \`"args": { … }\` beside it, or \`"tool": { "name": "…", "args": { … } }\`.
 - \`tools\` — several calls in one turn (an array of \`{ "name", "args", "delay", "id" }\`).
 - \`delay\` — milliseconds before the step starts, and \`chunkDelay\` — milliseconds between text chunks. A tool entry may carry its own \`delay\`.
@@ -131,7 +129,6 @@ export function normalizeStep(step) {
       : { status: typeof s.error === 'number' ? Math.round(s.error) : 500, message: str(s.message) || 'Mock error' }
   return {
     text: str(s.text),
-    reasoning: str(s.reasoning),
     tools,
     delay: delay(s.delay),
     chunkDelay: delay(s.chunkDelay, 5_000),

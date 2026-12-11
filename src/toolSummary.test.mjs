@@ -199,24 +199,24 @@ test('the growing piece is always last and never carries calls', () => {
   assert.deepEqual(parts.map((p) => p.calls.length), [1, 1, 0])
 })
 
-test('splitToolTrail carries each round reasoning onto its segment and merges silent rounds', () => {
+test('splitToolTrail merges silent rounds into the previous segment', () => {
   const rounds = [
-    { text: 'Let me check.', reasoning: 'First thought. ', calls: [call('search', { query: 'x' }, sources(1))] },
-    { text: '', reasoning: 'Second thought.', calls: [call('calc')] },
+    { text: 'Let me check.', calls: [call('search', { query: 'x' }, sources(1))] },
+    { text: '', calls: [call('calc')] },
     { text: 'Here is the result.', calls: [] },
   ]
   const segs = splitToolTrail('Let me check.\n\nHere is the result.', rounds)
   assert.ok(segs)
-  assert.equal(segs[0].reasoning, 'First thought. Second thought.')
   assert.equal(segs[0].calls.length, 2)
-  assert.equal(segs[1].reasoning, undefined)
+  assert.equal('reasoning' in segs[0], false)
 })
 
-test('trailCuts carry reasoning so the live body can show it under the trail', () => {
-  const rounds = [{ text: 'Let me check.', reasoning: 'Thinking it over.', calls: [call('search', { query: 'x' }, sources(1))] }]
+test('trailCuts mark where tool calls sit in the live body', () => {
+  const rounds = [{ text: 'Let me check.', calls: [call('search', { query: 'x' }, sources(1))] }]
   const cuts = trailCuts('Let me check.\n\nDone.', rounds)
   assert.ok(cuts)
-  assert.equal(cuts[0].reasoning, 'Thinking it over.')
+  assert.equal(cuts.length, 1)
   const parts = liveTrailParts('Let me check.\n\nDone.', 'Let me check.\n\nDo', rounds)
-  assert.equal(parts[0].reasoning, 'Thinking it over.')
+  assert.equal(parts[0].calls.length, 1)
+  assert.equal('reasoning' in parts[0], false)
 })

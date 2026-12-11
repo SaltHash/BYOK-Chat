@@ -36,8 +36,7 @@ export const WORKSPACE_TOTAL_MAX_CHARS = 400_000
 const SYNC_MESSAGE_OPTIONS = {
   toolResultChars: 0,
   toolArgChars: 0,
-  reasoningChars: 2000,
-  researchChars: 1200,
+    researchChars: 1200,
   toolTextChars: 2000,
   alternatives: false,
 }

@@ -265,23 +265,11 @@ export function joinPersistedForSync(settings: Record<string, unknown>, chats: u
   return { ...settings, chats, workspaces, selectedRevision }
 }
 
-/* Background compaction (pure part): drop old reasoning, expired
- * temp chats. Returns pruned copies; caller persists + measures freed bytes. */
-export function compactChatsForDurable(chats: Array<{ temporary?: boolean; expiresAt?: number; msgs: Array<{ id: string; r: string; reasoning?: string }> }>, now = Date.now()): { chats: typeof chats; droppedChats: number } {
+/* Background compaction (pure part): drop expired temp chats.
+ * Returns pruned copies; caller persists + measures freed bytes. */
+export function compactChatsForDurable(chats: Array<{ temporary?: boolean; expiresAt?: number; msgs: unknown[] }>, now = Date.now()): { chats: typeof chats; droppedChats: number } {
   const alive = chats.filter((c) => !(c.temporary && c.expiresAt != null && c.expiresAt <= now))
-  const droppedChats = chats.length - alive.length
-  /* Key by the chat object itself: coercing a chat to a string would collapse
-   * every chat onto "[object Object]" and keep only one reasoning trace. */
-  const lastReasoning = new Map<object, string>()
-  for (const c of alive) {
-    const last = [...c.msgs].reverse().find((m) => m.r === 'assistant' && m.reasoning)
-    if (last) lastReasoning.set(c, last.id)
-  }
-  const pruned = alive.map((c) => ({
-    ...c,
-    msgs: c.msgs.map((m) => ({ ...m, reasoning: m.id === lastReasoning.get(c) ? m.reasoning : undefined })),
-  })) as typeof chats
-  return { chats: pruned, droppedChats }
+  return { chats: alive as typeof chats, droppedChats: chats.length - alive.length }
 }
 
 export type StorageBreakdown = { localBytes: number; durableBytes: number; opfs: boolean; backend: 'opfs' | 'idb' | 'memory' }

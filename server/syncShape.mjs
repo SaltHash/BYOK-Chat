@@ -37,7 +37,6 @@ const cleanResearch = (value) => {
     startedAt: value.startedAt, finishedAt: value.finishedAt,
     summary: clip(value.summary, 8000),
     note: clip(value.note, 4000),
-    reasoning: clip(value.reasoning, 4000),
     steer: clip(value.steer, 800),
     plan: isObj(value.plan) ? {
       title: clip(value.plan.title, 400), intro: clip(value.plan.intro, 1200),
@@ -56,15 +55,14 @@ const cleanResearch = (value) => {
 export function cleanMessage(value) {
   if (!isObj(value)) return null
   const out = { ...value }
-  for (const key of ['full', 'sys', 'log', 'fx', 'ctx', 'alts', 'historyTokens', 'explicitTokens']) delete out[key]
+  for (const key of ['full', 'sys', 'log', 'fx', 'ctx', 'alts', 'historyTokens', 'explicitTokens', 'reasoning', 'reasoningKind', 'finalReasoning', 'finalReasoningKind']) delete out[key]
   if (typeof out.t === 'string') out.t = clip(out.t, MAX_TEXT)
   if (typeof out.toolFinal === 'string') out.toolFinal = clip(out.toolFinal, MAX_TEXT)
   if (out.toolFinal === out.t) delete out.toolFinal
-  if (typeof out.reasoning === 'string') out.reasoning = clip(out.reasoning, MAX_TOOL_TEXT)
   if (Array.isArray(out.att)) out.att = out.att.map(cleanAttachment).filter(Boolean)
   if (Array.isArray(out.toolRounds)) {
     out.toolRounds = out.toolRounds.slice(0, 64).map((round) => isObj(round)
-      ? { ...round, text: clip(round.text, MAX_TOOL_TEXT), calls: Array.isArray(round.calls) ? round.calls.map(cleanCall).filter(Boolean) : [] }
+      ? (() => { const { reasoning: _r, reasoningKind: _rk, ...rest } = round; return { ...rest, text: clip(round.text, MAX_TOOL_TEXT), calls: Array.isArray(round.calls) ? round.calls.map(cleanCall).filter(Boolean) : [] } })()
       : null).filter(Boolean)
   }
   if (isObj(out.research)) out.research = cleanResearch(out.research)

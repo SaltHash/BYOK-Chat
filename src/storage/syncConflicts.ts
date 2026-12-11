@@ -57,7 +57,7 @@ const lastText = (c: AnyChat): string => {
  * process logs). Those never travel to the slot either, so a remote side never
  * has them; keeping them here let one attachment make the whole record
  * unstorable, and the record is the only copy of the side a merge dropped. */
-const CONFLICT_CHAT_OPTIONS = { toolResultChars: 0, toolArgChars: 0, reasoningChars: 0, researchChars: 0, toolTextChars: 1200, alternatives: false }
+const CONFLICT_CHAT_OPTIONS = { toolResultChars: 0, toolArgChars: 0, researchChars: 0, toolTextChars: 1200, alternatives: false }
 /** Small chats keep their exact bytes: leaning one would add the summary fields
  *  to a record that already fits. Above this size the local-only payloads are
  *  what makes the record unstorable, so the visible conversation is kept. */

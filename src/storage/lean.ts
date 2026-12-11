@@ -25,10 +25,6 @@ export type LeanMessageOptions = {
   toolResultChars?: number
   /** Chars kept from each tool argument string. 0 (default) drops them. */
   toolArgChars?: number
-  /** Chars kept from the reasoning summary. 0 drops it. */
-  reasoningChars?: number
-  /** Chars kept from each round's reasoning. Falls back to reasoningChars. */
-  roundReasoningChars?: number
   /** Chars kept from research narration fields (note, steer, lead). */
   researchChars?: number
   /** Keep retry alternatives. Off by default: they duplicate reply text. */
@@ -97,7 +93,6 @@ function leanResearch(value: unknown, opts: LeanMessageOptions): unknown {
   for (const key of ['id', 'query', 'tier', 'status', 'startedAt', 'finishedAt', 'mode'] as const) if (value[key] !== undefined) out[key] = value[key]
   if (typeof value.summary === 'string') out.summary = clip(value.summary, chars)
   if (typeof value.note === 'string') out.note = clip(value.note, chars)
-  if (typeof value.reasoning === 'string') out.reasoning = clip(value.reasoning, chars)
   if (typeof value.steer === 'string') out.steer = clip(value.steer, Math.min(chars, 800))
   if (isObj(value.plan)) {
     const plan = value.plan
@@ -148,16 +143,9 @@ export function leanMessage(value: unknown, opts: LeanMessageOptions = {}): unkn
     if (out.toolFinal === out.t) delete out.toolFinal
     else out.toolFinal = clip(out.toolFinal, 600_000)
   }
-  const reasoningChars = Math.max(0, Number(opts.reasoningChars ?? 4000) || 0)
-  const roundReasoningChars = opts.roundReasoningChars !== undefined ? Math.max(0, Number(opts.roundReasoningChars) || 0) : reasoningChars
-  if (typeof out.reasoning === 'string') {
-    if (reasoningChars === 0) delete out.reasoning
-    else out.reasoning = clip(out.reasoning, reasoningChars)
-  }
-  if (typeof out.finalReasoning === 'string') {
-    if (reasoningChars === 0) delete out.finalReasoning
-    else out.finalReasoning = clip(out.finalReasoning, reasoningChars)
-  }
+  // Reasoning traces are gone: strip any a saved copy still carries, so old
+  // replies shrink on their next save instead of keeping dead text.
+  for (const key of ['reasoning', 'reasoningKind', 'finalReasoning', 'finalReasoningKind']) delete out[key]
   if (Array.isArray(out.att)) out.att = (out.att as unknown[]).map(leanAttachment).filter(Boolean)
   if (Array.isArray(out.toolRounds)) {
     const textChars = Math.max(0, Number(opts.toolTextChars ?? 4000) || 0)
@@ -168,10 +156,7 @@ export function leanMessage(value: unknown, opts: LeanMessageOptions = {}): unkn
         text: typeof round.text === 'string' ? clip(round.text, textChars) : round.text,
         calls: arr(round.calls).map((call) => leanCall(call, opts)).filter(Boolean),
       }
-      if (typeof round.reasoning === 'string') {
-        if (roundReasoningChars === 0) delete shaped.reasoning
-        else shaped.reasoning = clip(round.reasoning, roundReasoningChars)
-      }
+      delete shaped.reasoning; delete shaped.reasoningKind
       return shaped
     })
   }

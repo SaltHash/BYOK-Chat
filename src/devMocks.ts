@@ -6,7 +6,7 @@
  *
  * `mock-demo` streams text, calls a couple of real local tools in the middle of
  * the reply and continues from their results. `mock-script` plays a script
- * instead: a fenced ```mock block in the message you send (text, reasoning, tool
+ * instead: a fenced ```mock block in the message you send (text, tool
  * calls, delays, errors, usage, raw chunks), one step per assistant turn. The
  * mock's own reply explains the schema whenever a script is missing or
  * malformed, so nothing has to be looked up elsewhere. The endpoint executes

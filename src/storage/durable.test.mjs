@@ -23,28 +23,15 @@ test('split/join round-trips settings vs durable payloads', () => {
   assert.deepEqual(joined.chats, [{ id: 'c' }])
 })
 
-test('compact drops expired temp chats and old reasoning', () => {
+test('compact drops expired temp chats and keeps the rest', () => {
   const chats = [
-    { id: 'a', temporary: true, expiresAt: Date.now() - 1000, msgs: [{ id: 'm', r: 'user', reasoning: 'x' }] },
-    { id: 'b', msgs: [{ id: 'm1', r: 'assistant', reasoning: 'old' }, { id: 'm2', r: 'assistant', reasoning: 'keep' }] },
+    { id: 'a', temporary: true, expiresAt: Date.now() - 1000, msgs: [{ id: 'm', r: 'user', t: 'gone' }] },
+    { id: 'b', msgs: [{ id: 'm1', r: 'assistant', t: 'one' }, { id: 'm2', r: 'assistant', t: 'two' }] },
   ]
   const { chats: out, droppedChats } = compactChatsForDurable(chats)
   assert.equal(droppedChats, 1)
   assert.equal(out.length, 1)
-  assert.equal(out[0].msgs[1].reasoning, 'keep')
-  assert.equal(out[0].msgs[0].reasoning, undefined)
-})
-
-test('compact keeps the latest reasoning trace of every chat', () => {
-  // Regression: keying the last-reasoning map by a stringified chat used to
-  // collapse all chats onto "[object Object]", dropping all but one trace.
-  const chats = [
-    { id: 'a', msgs: [{ id: 'm1', r: 'assistant', reasoning: 'first' }, { id: 'm2', r: 'user' }] },
-    { id: 'b', msgs: [{ id: 'm3', r: 'assistant', reasoning: 'second' }] },
-  ]
-  const { chats: out } = compactChatsForDurable(chats)
-  assert.equal(out[0].msgs[0].reasoning, 'first')
-  assert.equal(out[1].msgs[0].reasoning, 'second')
+  assert.deepEqual(out[0].msgs.map((m) => m.t), ['one', 'two'])
 })
 
 test('blob memory fallback stores and retrieves', async () => {

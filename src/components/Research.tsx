@@ -398,12 +398,10 @@ export function ResearchProgressCard({ msg }: { msg: Msg }) {
   const live = useLive((l) => l.tools[msg.id]) as { name?: string }[] | undefined
   const toolBusy = !!live?.some((c) => c.name === 'search' || c.name === 'fetch_page')
   const note = (rs?.note ?? '').trim()
-  const reasoning = (rs?.reasoning ?? '').trim()
-  // Intermittent reasoning behind the run: the model's own text between tool
-  // calls, persisted on tool rounds, plus provider reasoning summaries.
-  // Shown alongside the searches/fetches so the thinking stays visible.
-  // Round texts already attached as step leads are filtered out (see
-  // `dedupTrace`) so the same narration never appears twice.
+  // The model's own text between tool calls, persisted on tool rounds.
+  // Shown alongside the searches/fetches. Round texts already attached as
+  // step leads are filtered out (see `dedupTrace`) so the same narration
+  // never appears twice.
   const trace = useMemo(() => {
     const texts: string[] = []
     for (const round of msg.toolRounds ?? []) {
@@ -523,14 +521,13 @@ export function ResearchProgressCard({ msg }: { msg: Msg }) {
           <span className="ml-1">Thinking…</span>
         </p>
       )}
-      {(trace.length > 0 || reasoning) && (
+      {trace.length > 0 && (
         <details className="rounded-lg border border-bor/60 bg-bg/40 px-2.5 py-1.5">
-          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-mu hover:text-tx">Model reasoning · {trace.length + (reasoning ? 1 : 0)}</summary>
+          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-mu hover:text-tx">Model reasoning · {trace.length}</summary>
           <div className="mt-1.5 space-y-1.5">
             {trace.map((t, i) => (
               <p key={i} className="whitespace-pre-wrap border-l-2 border-ac/40 pl-2.5 text-xs leading-relaxed text-mu">{t.slice(0, 1200)}</p>
             ))}
-            {reasoning && <p className="whitespace-pre-wrap border-l-2 border-ac/40 pl-2.5 text-xs leading-relaxed text-mu">{reasoning.slice(-2000)}</p>}
           </div>
         </details>
       )}
@@ -615,7 +612,6 @@ export function ResearchPanel({ msg, onClose }: { msg: Msg; onClose: () => void 
     const leads = (msg.research?.steps ?? []).map((s) => s.lead ?? '').filter(Boolean)
     return dedupTrace(texts, leads)
   }, [msg.toolRounds, msg.research?.steps])
-  const reasoning = (msg.research?.reasoning ?? '').trim()
   const blocks = useMemo(() => reasoningBlocks(msg.research?.steps ?? []), [msg.research?.steps])
   const rs = msg.research
   // The report streams into the panel: keep the newest text in view, but stop
@@ -703,8 +699,7 @@ export function ResearchPanel({ msg, onClose }: { msg: Msg; onClose: () => void 
             {trace.map((t, i) => (
               <p key={`round-${i}`} className="whitespace-pre-wrap border-l-2 border-ac/40 pl-2.5 text-xs leading-relaxed text-mu">{t.slice(0, 2000)}</p>
             ))}
-            {reasoning && <p className="whitespace-pre-wrap border-l-2 border-ac/40 pl-2.5 text-xs leading-relaxed text-mu">{reasoning.slice(-4000)}</p>}
-            {!trace.length && !reasoning && !blocks.length && !msg.research?.plan && (
+            {!trace.length && !blocks.length && !msg.research?.plan && (
               <p className="text-xs text-mu">No reasoning captured for this run yet.</p>
             )}
           </div>

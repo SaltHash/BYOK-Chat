@@ -50,11 +50,13 @@
           return `"${clean}", ${role === 'mono' ? mono : role === 'display' && serifFonts.includes(clean) ? serif : sans}`
         }
         const isHex = (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+        let bootFontOverrides = null
         const applyFonts = (fonts, family) => {
           const fallback = familyFonts[family] || familyFonts.twilight
-          const display = fonts && fonts.display || fallback[0]
-          const body = fonts && fonts.body || fallback[1]
-          const monoFont = fonts && fonts.mono || fallback[2]
+          const merged = { ...(fonts || {}), ...(bootFontOverrides || {}) }
+          const display = merged.display || fallback[0]
+          const body = merged.body || fallback[1]
+          const monoFont = merged.mono || fallback[2]
           root.style.setProperty('--font-display', fontStack(display, 'display'))
           root.style.setProperty('--font-body', fontStack(body, 'body'))
           root.style.setProperty('--font-mono', fontStack(monoFont, 'mono'))
@@ -77,6 +79,8 @@
           const storedMode = state.themeMode === 'light' || state.themeMode === 'dark' ? state.themeMode : 'system'
           const prefersDark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches : true
           const mode = storedMode === 'system' ? (prefersDark ? 'dark' : 'light') : storedMode
+          const fo = state.prefs && typeof state.prefs === 'object' ? state.prefs.fontOverrides : null
+          if (fo && typeof fo === 'object') bootFontOverrides = fo
           const stored = mode === 'light' ? state.themeLight : state.themeDark
           if (stored === 'custom') {
             const colors = mode === 'light' ? state.customLightColors : state.customDarkColors

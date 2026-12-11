@@ -91,34 +91,20 @@ test('buildStreamRequest pins an OpenRouter model to its chosen provider', () =>
   assert.equal(other.body.provider, undefined)
 })
 
-test('buildStreamRequest asks OpenRouter for the saved reasoning trace level', () => {
+test('buildStreamRequest sends no reasoning trace field to OpenRouter', () => {
   const base = { id: 'e1', name: 'OR', type: 'openai', url: 'https://openrouter.ai/api/v1', key: 'k', model: 'anthropic/claude-sonnet-4.5', on: true }
-  const traced = (trace, e = base) => buildStreamRequest(e, '', [{ role: 'user', content: 'hi' }], [], { trace }).body
-  assert.deepEqual(traced('raw').reasoning, { exclude: false })
-  assert.deepEqual(traced('summarized').reasoning, { summary: 'auto', exclude: false })
-  assert.deepEqual(traced('off').reasoning, { exclude: true })
-  // No saved level means no trace field, so OpenRouter's own default applies
-  // and helper calls stay exactly as they were.
   assert.equal(buildStreamRequest(base, '', [{ role: 'user', content: 'hi' }]).body.reasoning, undefined)
-  // The field is OpenRouter-only: another base URL never receives it.
-  assert.equal(traced('raw', { ...base, url: 'https://api.openai.com/v1' }).reasoning, undefined)
+  assert.equal(buildStreamRequest(base, '', [{ role: 'user', content: 'hi' }], [], {}).body.reasoning, undefined)
 })
 
-test('direct Anthropic requests carry the trace display without hiding effort', () => {
+test('direct Anthropic requests send no thinking field unless effort is reported', () => {
   const base = { id: 'e1', name: 'A', type: 'anthropic', url: 'https://api.anthropic.com/v1', key: 'k', model: 'claude-sonnet-4-5', on: true }
   const body = (o, e = base) => buildStreamRequest(e, '', [{ role: 'user', content: 'hi' }], [], o).body
-  assert.deepEqual(body({ trace: 'raw', max: 4096 }).thinking, { type: 'enabled', budget_tokens: 3072 })
-  assert.ok(body({ trace: 'raw', max: 4096 }).thinking.budget_tokens < body({ trace: 'raw', max: 4096 }).max_tokens)
-  assert.deepEqual(body({ trace: 'summarized', max: 4096 }).thinking, { type: 'enabled', budget_tokens: 3072, display: 'summarized' })
-  assert.deepEqual(body({ trace: 'raw', cap: 2000 }).thinking, { type: 'enabled', budget_tokens: 1024 })
-  assert.deepEqual(body({ trace: 'raw', cap: 1024 }).thinking, { type: 'disabled' })
-  assert.deepEqual(body({ trace: 'off' }).thinking, { type: 'disabled' })
-  assert.equal(body({}).thinking, undefined)
-  // Reported effort still wins as adaptive thinking; the trace level only
-  // chooses whether its display is summarized or omitted.
+  assert.equal(body({ max: 4096 }).thinking, undefined)
+  // Reported effort still uses adaptive thinking.
   const effortEp = { ...base, modelEffortSource: { 'claude-sonnet-4-5': 'auto' }, modelEfforts: { 'claude-sonnet-4-5': ['high'] } }
-  assert.deepEqual(body({ trace: 'off', effort: 'high' }, effortEp).thinking, { type: 'adaptive', display: 'omitted' })
-  assert.deepEqual(body({ trace: 'summarized', effort: 'high' }, effortEp).output_config, { effort: 'high' })
+  assert.deepEqual(body({ effort: 'high' }, effortEp).thinking, { type: 'adaptive' })
+  assert.deepEqual(body({ effort: 'high' }, effortEp).output_config, { effort: 'high' })
 })
 
 test('temperature and top_p are only sent when the model accepts them', () => {

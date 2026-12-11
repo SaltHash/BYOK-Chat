@@ -99,7 +99,7 @@ export default function App() {
   }, [cfg, shareId, currentChat])
   const resize = usePanelResize()
   const resolvedMode = useResolvedMode(themeMode)
-  useFontCss(themeFontsOf({ themeMode, themeDark, themeLight, customDarkTheme, customLightTheme }, resolvedMode))
+  useFontCss(themeFontsOf({ themeMode, themeDark, themeLight, customDarkTheme, customLightTheme, prefs }, resolvedMode))
   useStyleCss(prefs.stylePreset, prefs.density, prefs.uiSpacing)
   useVisualPrefs(prefs.textScale, prefs.codeWrap, prefs.reduceTransparency, prefs.highContrast)
   // Reduced transparency removes the modal blur entirely rather than dimming
