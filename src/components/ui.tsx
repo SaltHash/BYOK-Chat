@@ -73,7 +73,7 @@ export function StatTile({ label, value, sub, title, className }: { label: strin
  * for Pop, SearchSelect, Palette, ModelMenu, chat actions and the context
  * meter. */
 export const Menu = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <div className={cx('menu-surface rounded-xl bg-surf p-1.5', className)}>{children}</div>
+  <div className={cx('menu-surface rounded-xl bg-surf p-1.5 ring-1 ring-bor/60', className)}>{children}</div>
 )
 
 export function Checkbox({ checked, set, label, sub, disabled = false, className = '' }: { checked: boolean; set: (v: boolean) => void; /** Plain text or a row layout. */ label: ReactNode; /** Secondary line under the label, for option rows with detail. */ sub?: ReactNode; disabled?: boolean; className?: string }) {
@@ -375,7 +375,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input
  *  background, radius, padding, hairline and shadow cannot drift between the
  *  composer, Settings and the standalone dialogs. */
 export function DialogPanel({ children, className, padded = true, gap = true, style }: { children: ReactNode; className?: string; padded?: boolean; gap?: boolean; style?: CSSProperties }) {
-  return <div style={style} className={cx('modal-panel flex w-full flex-col rounded-2xl bg-bg shadow-2xl', gap && 'gap-4', padded && 'p-5', className)}>{children}</div>
+  return <div style={style} className={cx('modal-panel flex w-full flex-col rounded-2xl bg-bg shadow-2xl ring-1 ring-bor/70', gap && 'gap-4', padded && 'p-5', className)}>{children}</div>
 }
 
 const DIALOG_W = {
@@ -418,7 +418,7 @@ export function Dialog({ title, icon: I, iconClass, sub, close, children, footer
         {title && (
           <div className="flex shrink-0 items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 id={titleId.current} className="flex items-center gap-2 text-base font-semibold">
+              <h2 id={titleId.current} className="flex items-center gap-2 font-display text-[1.05rem] font-semibold tracking-[-0.01em]">
                 {I && <I size={18} aria-hidden="true" className={cx('shrink-0', iconClass ?? 'text-ac')} />}
                 <span className="min-w-0 truncate">{title}</span>
               </h2>

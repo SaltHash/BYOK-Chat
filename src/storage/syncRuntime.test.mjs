@@ -83,6 +83,9 @@ test('permanent sync failures are told apart from transient ones', () => {
   assert.equal(isPermanentSyncError(withStatus(413, 'too_large')), true)
   assert.equal(isPermanentSyncError(Error('That sync data uses export v9; this app reads v4.')), true)
   assert.equal(isPermanentSyncError(Error('This sync data is too large to encrypt (6.1 MB; the limit is about 5.7 MB).')), true)
+  assert.equal(isPermanentSyncError(Error('This sync data is too large to prepare (6.1 MB; the limit is about 6 MB before compression). Trim chats, or export a file backup instead.')), true)
+  assert.equal(isPermanentSyncError(Error('This sync data is too large to store (6.1 MB sealed; the limit is about 5.7 MB). Trim chats, or export a file backup instead.')), true)
+  assert.equal(isPermanentSyncError(Error('That sync record is too large to unpack on this device.')), true)
   assert.equal(isPermanentSyncError(Error('Wrong sync token or corrupted sync data.')), true)
   // Transient: another device won the race, a rate limit, a timeout, offline.
   assert.equal(isPermanentSyncError(withStatus(409, 'sync_conflict', 'Another device changed this sync slot.')), false)

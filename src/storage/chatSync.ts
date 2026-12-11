@@ -18,7 +18,7 @@
 
 import { decryptChatPart, encryptChatPart, SYNC_CHAT_CHUNK_RESERVE, type SyncEnvelope } from './sync'
 import { jsonBytes } from './bytes'
-import type { SyncDelta } from './syncDelta'
+import type { SyncChatOp, SyncDelta } from './syncDelta'
 import { isObj } from './lean'
 
 export type SyncSealedMessage = { id: string; body: SyncEnvelope }
@@ -104,6 +104,33 @@ export const chatPushFitsOneRequest = (push: SyncChatPush | undefined): boolean 
  *  (5,000 one-kilobyte messages is ~5 MB). */
 export const SYNC_PULL_PLAINTEXT_MAX = 96_000_000
 
+/** One chat can be far larger than one request: a first push of a long history
+ *  is a single op with every message in `add`. Split such an op into pieces for
+ *  the same chat id. The first piece keeps meta and message deletions; every
+ *  piece repeats the order so each request stays self-describing and idempotent. */
+function splitOversizedOp(op: SyncChatOp): SyncChatOp[] {
+  if (jsonBytes(op) <= CHAT_PUSH_MAX_BYTES) return [op]
+  const { add = [], update = [], ...head } = op
+  const pieces: SyncChatOp[] = []
+  const fresh = (): SyncChatOp => ({ id: op.id, ...(op.order ? { order: op.order } : {}) })
+  let cur: SyncChatOp = { ...head }
+  let size = jsonBytes(cur)
+  const put = (kind: 'add' | 'update', msg: unknown) => {
+    const msgSize = jsonBytes(msg) + 1
+    if ((cur.add?.length || cur.update?.length) && size + msgSize > CHAT_PUSH_MAX_BYTES) {
+      pieces.push(cur)
+      cur = fresh()
+      size = jsonBytes(cur)
+    }
+    ;(cur[kind] ??= []).push(msg)
+    size += msgSize
+  }
+  for (const msg of update) put('update', msg)
+  for (const msg of add) put('add', msg)
+  pieces.push(cur)
+  return pieces
+}
+
 export async function encryptChatPushChunks(chats: SyncDelta['chats'], token: string): Promise<SyncChatPush[]> {
   if (!chats) return []
   const out: SyncChatPush[] = []
@@ -112,7 +139,7 @@ export async function encryptChatPushChunks(chats: SyncDelta['chats'], token: st
   // push is removing.
   for (let i = 0; i < del.length; i += CHAT_PUSH_MAX_OPS) out.push({ del: del.slice(i, i + CHAT_PUSH_MAX_OPS) })
 
-  const ops = (chats.ops ?? []).filter((op) => op && typeof op.id === 'string')
+  const ops = (chats.ops ?? []).filter((op) => op && typeof op.id === 'string').flatMap(splitOversizedOp)
   let group: typeof ops = []
   let size = 0
   const flush = async () => {

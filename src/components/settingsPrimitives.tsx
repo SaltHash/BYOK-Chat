@@ -22,7 +22,7 @@ export function Section({ title, hint, children }: { title?: string; hint?: Reac
     <section>
       {(title || hint) && (
         <div className="pb-2">
-          {title && <h3 className="text-sm font-semibold text-tx">{title}</h3>}
+          {title && <h3 className="font-display text-[12px] font-semibold uppercase tracking-[0.1em] text-mu">{title}</h3>}
           {hint && <p className="mt-1 text-xs leading-relaxed text-mu">{hint}</p>}
         </div>
       )}

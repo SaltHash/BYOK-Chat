@@ -16,7 +16,7 @@
  * stay local. Shapes are plain data, so the module is pure and unit-testable.
  */
 
-import { leanChat, leanMessage, leanProject } from './lean'
+import { isObj, leanChat, leanMessage, leanProject } from './lean'
 import { jsonBytes, utf8Bytes } from './bytes'
 import type { SyncData } from './syncMerge'
 
@@ -72,12 +72,23 @@ function capMessageForSync(value: unknown): unknown {
   return { ...out, truncated: true }
 }
 
+/* The store is immutable: an unchanged message keeps its identity across pushes.
+ * Cache the shaped copy by identity so a push does not re-walk the whole history,
+ * and so syncDelta's hash cache hits on the stable shaped object. */
+const shapedMessages = new WeakMap<object, unknown>()
+function shapeMessageCached(m: unknown): unknown {
+  if (!isObj(m)) return capMessageForSync(leanMessage(m, SYNC_MESSAGE_OPTIONS))
+  const hit = shapedMessages.get(m)
+  if (hit !== undefined) return hit
+  const out = capMessageForSync(leanMessage(m, SYNC_MESSAGE_OPTIONS))
+  shapedMessages.set(m, out)
+  return out
+}
+
 export function shapeChatForSync(c: unknown): unknown {
-  const lean = leanChat(c, SYNC_MESSAGE_OPTIONS)
-  if (!lean || typeof lean !== 'object' || Array.isArray(lean)) return lean
-  const chat = lean as Obj
-  if (!Array.isArray(chat.msgs)) return chat
-  return { ...chat, msgs: chat.msgs.map(capMessageForSync) }
+  if (!isObj(c) || !Array.isArray(c.msgs)) return leanChat(c, SYNC_MESSAGE_OPTIONS)
+  const head = leanChat({ ...c, msgs: [] }, SYNC_MESSAGE_OPTIONS) as Obj
+  return { ...head, msgs: c.msgs.map(shapeMessageCached) }
 }
 
 /** Workspaces are generated project files, so they are user-facing and only
@@ -150,4 +161,4 @@ export function shapeSyncData(data: SyncData, options: SyncShapeOptions = {}): S
 
 /** One message, exactly as uploaded. Exposed for tests and for the server-side
  *  equivalent in server/sync.mjs. */
-export const shapeMessageForSync = (m: unknown): unknown => capMessageForSync(leanMessage(m, SYNC_MESSAGE_OPTIONS))
+export const shapeMessageForSync = (m: unknown): unknown => shapeMessageCached(m)

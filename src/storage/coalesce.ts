@@ -88,10 +88,17 @@ export function createWriteCoalescer<T>(write: (value: T) => void, options: Coal
 export type CoalescedPersistStorage<S> = PersistStorage<S> & { flush: () => void; hasPending: () => boolean }
 
 export function createCoalescedPersistStorage<S>(storage: StateStorage, options: CoalescerOptions = {}): CoalescedPersistStorage<S> {
-  type Entry = { name: string; value: StorageValue<S> }
-  const coalescer = createWriteCoalescer<Entry>(({ name, value }) => {
-    storage.setItem(name, JSON.stringify(value))
-  }, options)
+  // One coalescer per key: a single shared slot dropped key A's pending write
+  // when key B was written inside the same window.
+  const coalescers = new Map<string, WriteCoalescer<StorageValue<S>>>()
+  const coalescerFor = (name: string): WriteCoalescer<StorageValue<S>> => {
+    let c = coalescers.get(name)
+    if (!c) {
+      c = createWriteCoalescer<StorageValue<S>>((value) => { storage.setItem(name, JSON.stringify(value)) }, options)
+      coalescers.set(name, c)
+    }
+    return c
+  }
 
   const parse = (raw: string | null | undefined): StorageValue<S> | null => {
     if (raw == null) return null
@@ -100,19 +107,18 @@ export function createCoalescedPersistStorage<S>(storage: StateStorage, options:
 
   return {
     getItem: (name) => {
-      const pending = coalescer.peek()
-      if (pending && pending.name === name) return pending.value
+      const pending = coalescers.get(name)?.peek()
+      if (pending !== undefined) return pending
       const raw = storage.getItem(name)
       return isThenable(raw) ? raw.then(parse) : parse(raw)
     },
-    setItem: (name, value) => { coalescer.push({ name, value }) },
+    setItem: (name, value) => { coalescerFor(name).push(value) },
     removeItem: (name) => {
-      const pending = coalescer.peek()
-      if (pending && pending.name === name) coalescer.cancel()
+      coalescers.get(name)?.cancel()
       return storage.removeItem(name)
     },
-    flush: () => coalescer.flush(),
-    hasPending: () => coalescer.peek() !== undefined,
+    flush: () => { for (const c of coalescers.values()) c.flush() },
+    hasPending: () => [...coalescers.values()].some((c) => c.peek() !== undefined),
   }
 }
 

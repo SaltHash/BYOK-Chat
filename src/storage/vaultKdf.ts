@@ -91,7 +91,9 @@ const td = () => new TextDecoder()
 
 const b64e = (bytes: Uint8Array): string => {
   let out = ''
-  for (const b of bytes) out += String.fromCharCode(b)
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000) as unknown as number[])
+  }
   return btoa(out)
 }
 
@@ -278,26 +280,27 @@ async function memoryFold(seed: Uint8Array, salt: Uint8Array, o: VaultOptions): 
     streamKey,
     new Uint8Array(MiB) as BufferSource,
   ))
-  const buffer = new Uint8Array(mib * MiB)
-  for (let block = 0; block < mib; block++) {
-    const at = block * MiB
-    buffer.set(fill, at)
-    // Eight bytes of block index, so folding the same keystream repeatedly
-    // still hashes different data.
-    for (let b = 0; b < 8; b++) buffer[at + b] ^= (block >>> (b * 8)) & 0xff
-  }
+  const blocksPerSlice = SLICE_BYTES / MiB
+  // Holds `acc || slice`; built per slice instead of materialising all blocks.
+  const work = new Uint8Array(32 + Math.min(mib, blocksPerSlice) * MiB)
   /* Yield between slices so a visible page can paint the "Applying…" state.
    * A hidden tab clamps timers to about one a second, where sixteen of these
    * yields would turn a sub-second seal into a stall; there is nothing to
    * paint there, so the fold runs straight through. */
   const canPaint = typeof document === 'undefined' || document.visibilityState !== 'hidden'
   let acc: Uint8Array = new Uint8Array(32)
-  for (let at = 0; at < buffer.length; at += SLICE_BYTES) {
-    const slice = buffer.subarray(at, Math.min(buffer.length, at + SLICE_BYTES))
-    const next = new Uint8Array(acc.length + slice.length)
-    next.set(acc)
-    next.set(slice, acc.length)
-    acc = await sha256(next)
+  for (let first = 0; first < mib; first += blocksPerSlice) {
+    const count = Math.min(blocksPerSlice, mib - first)
+    work.set(acc, 0)
+    for (let k = 0; k < count; k++) {
+      const block = first + k
+      const at = 32 + k * MiB
+      work.set(fill, at)
+      // Eight bytes of block index (the shift wraps for b >= 4; existing
+      // records depend on it, so keep it exactly).
+      for (let b = 0; b < 8; b++) work[at + b] ^= (block >>> (b * 8)) & 0xff
+    }
+    acc = await sha256(work.subarray(0, 32 + count * MiB))
     if (canPaint) await new Promise((resolve) => setTimeout(resolve, 0))
   }
   return acc

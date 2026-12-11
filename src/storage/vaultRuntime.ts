@@ -14,7 +14,7 @@ import { useSyncExternalStore } from 'react'
 import { useS } from '../store'
 import { persistStorage } from '../persistence'
 import {
-  armVault, canonicalSecrets, forgetPassphrase, hasCredentials, hasSecrets, markVaultSealed, openVault,
+  armVault, canonicalSecrets, captureReseal, forgetPassphrase, hasCredentials, hasSecrets, markVaultSealed, openVault,
   rememberPassphrase, rememberVaultOptions, removeVault, resealVault, resealVaultWith, sealVault,
   storedHasCredentials, stripStoredSecrets, vaultEnabled, vaultSecretsFrom, vaultUnlocked, type VaultSecrets,
 } from './keyVault'
@@ -234,7 +234,8 @@ function sealNow(): Promise<void> {
     .then(() => undefined)
     .catch(() => { /* keep the previous record */ })
     .finally(() => {
-      sealTask = null
+      // A flush may have chained a newer seal behind this one; do not drop it.
+      if (sealTask === task) sealTask = null
       if (editWhileSealing) { editWhileSealing = false; scheduleSeal() }
     })
   sealTask = task
@@ -244,9 +245,21 @@ function sealNow(): Promise<void> {
  *  the vault forgets what the seal needs). The credentials are read before the
  *  caller clears the store. */
 function flushPendingSeal(): void {
+  const hadTimer = timer !== null
   if (timer) { clearTimeout(timer); timer = null }
   if (!vaultUnlocked()) return
-  void sealNow()
+  if (!sealTask) { void sealNow(); return }
+  // A seal with older values is running: seal the newer edit after it, with
+  // the passphrase captured before the caller forgets it.
+  if (!hadTimer && !editWhileSealing) return
+  editWhileSealing = false
+  const run = captureReseal(vaultSecretsFrom(useS.getState()))
+  if (!run) return
+  const task: Promise<void> = sealTask
+    .then(run)
+    .catch(() => { /* keep the previous record */ })
+    .finally(() => { if (sealTask === task) sealTask = null })
+  sealTask = task
 }
 function scheduleSeal(): void {
   if (!vaultUnlocked() || changing) return

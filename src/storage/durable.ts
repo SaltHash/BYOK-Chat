@@ -70,7 +70,10 @@ async function idbSet(key: string, value: unknown): Promise<void> {
       tx.onerror = () => { /* abort reports the transaction failure */ }
     } catch (error) { try { db.close() } catch {} reportStorageFailure(); reject(error) }
   })
-  mem.set(key, value)
+  // Blob bodies are read rarely and can be megabytes each; do not pin them in
+  // the JS heap. In-memory mode (no IndexedDB) still uses `mem` above.
+  if (key.startsWith(DURABLE_BLOBS_PREFIX)) mem.delete(key)
+  else mem.set(key, value)
 }
 
 async function idbDel(key: string): Promise<void> {

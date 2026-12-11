@@ -78,7 +78,7 @@ function RowBody({ c, mv, del, dnd, container, index, shift, onNavigate, time }:
   return (
     <div ref={dnd ? dnd.register(c.id) : undefined} data-chat-row={c.id}
       title={dnd ? 'Drag to move to a project' : finished ? 'Finished while you were away' : busy ? 'Replying in the background' : undefined}
-      className={cx('side-row group relative flex items-center rounded-lg pr-1 text-sm transition-colors', dnd && 'dnd-handle cursor-grab', selected ? 'bg-hov' : 'hover:bg-surf', dragging && 'opacity-25')}>
+      className={cx('side-row group relative flex items-center rounded-lg pr-1 text-sm transition-colors', dnd && 'dnd-handle cursor-grab', selected ? 'bg-hov font-medium text-tx' : 'text-tx/80 hover:bg-surf hover:text-tx', dragging && 'opacity-25')}>
       {ed ? <Name v={c.title} save={(t) => useS.getState().rename(c.id, t)} done={() => setEd(false)} /> : (
         <button {...dragProps} onDoubleClick={() => setEd(true)} onClick={() => { useS.getState().patch({ chat: c.id, activeProject: '' }); onNavigate() }} aria-current={selected ? 'page' : undefined} className="side-item flex min-w-0 flex-1 items-center gap-2.5 px-2.5 text-left">
           {c.pin && <Pin size={15} className="shrink-0 text-ac" />}
@@ -561,7 +561,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   return (
     <aside ref={asideRef} aria-label="Chats and projects" style={{ width: safeWidth, maxWidth: '90vw', padding: 'var(--ui-side-pad)', gap: 'var(--ui-side-gap)' }} className="side-shell z-20 flex min-w-0 shrink-0 flex-col border-r border-bor bg-side max-md:fixed max-md:inset-y-0 max-md:left-0">
       <div className="flex gap-2">
-        <Btn v="soft" icon={s.prefs.temporaryByDefault ? Clock : Plus} title={s.prefs.temporaryByDefault ? 'New temporary chat' : 'New chat'} className="flex-1 border border-bor bg-hov text-tx hover:border-mu/60 hover:bg-surf" onClick={() => { s.newChat(); focusComposer(); onNavigate() }}>{s.prefs.temporaryByDefault ? 'Temporary chat' : 'New chat'}</Btn>
+        <Btn v="soft" icon={s.prefs.temporaryByDefault ? Clock : Plus} title={s.prefs.temporaryByDefault ? 'New temporary chat' : 'New chat'} className="flex-1 border border-ac/30 bg-ac/10 text-tx hover:border-ac/50 hover:bg-ac/15" onClick={() => { s.newChat(); focusComposer(); onNavigate() }}>{s.prefs.temporaryByDefault ? 'Temporary chat' : 'New chat'}</Btn>
         <Btn icon={s.prefs.temporaryByDefault ? Plus : Clock} title={s.prefs.temporaryByDefault ? 'New regular chat' : 'New temporary chat'} onClick={() => { s.newChat(!s.prefs.temporaryByDefault); focusComposer(); onNavigate() }} />
         <Btn icon={PanelLeftClose} title="Hide sidebar" onClick={toggle} />
       </div>

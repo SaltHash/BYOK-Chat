@@ -90,6 +90,20 @@ test('chunks are bounded by UTF-8 bytes, not by string length', async () => {
   }
 })
 
+test('a single oversized chat splits across chunks without losing messages', async () => {
+  const body = 'x'.repeat(1024)
+  const add = Array.from({ length: 3000 }, (_, i) => ({ id: `m${i}`, r: i % 2 ? 'assistant' : 'user', t: body, at: i }))
+  const chunks = await encryptChatPushChunks({ ops: [{ id: 'big', add }] }, TOKEN)
+  assert.ok(chunks.length > 1, `expected more than one chunk, got ${chunks.length}`)
+  let sealed = 0
+  for (const chunk of chunks) {
+    const wire = Buffer.byteLength(JSON.stringify({ chats: chunk }))
+    assert.ok(wire < 2_600_000, `chunk wire size ${wire} must fit in one request`)
+    for (const op of chunk.ops ?? []) sealed += (op.add?.length ?? 0) + (op.update?.length ?? 0)
+  }
+  assert.equal(sealed, 3000)
+})
+
 test('a message-only row delta never asserts an order, so an edit stays in place', async () => {
   const body = await encryptChatPart({ id: 'm2', t: 'two edited', at: 2 }, TOKEN, 'message')
   const rows = [{ chatId: 'c1', id: 'm2', body, ord: 1, seq: 9, at: 9 }]

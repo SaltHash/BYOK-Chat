@@ -24,7 +24,7 @@ test('the composer shell rings while its textarea has focus', () => {
   // The shell carries the FIELD pattern instead: ring on focus-within.
   const composer = readFileSync(new URL('./components/Composer.tsx', import.meta.url), 'utf8')
   assert.match(composer, /composer-input mention-input[^\"]*outline-none/, 'the textarea itself stays outline-free')
-  assert.match(composer, /composer-shell relative rounded-2xl focus-within:ring-2 focus-within:ring-ac\/40/, 'the shell shows the ring the textarea gave up')
+  assert.match(composer, /composer-shell relative rounded-\[1\.375rem\] transition-shadow focus-within:ring-1 focus-within:ring-ac\/50/, 'the shell shows the ring the textarea gave up')
 })
 
 test('attachment controls meet the 24 px touch-target floor', () => {

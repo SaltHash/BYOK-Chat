@@ -99,7 +99,7 @@ export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggl
   return (
     <header className="flex min-h-14 shrink-0 items-center gap-1" style={{ padding: 'var(--ui-header-pad-y) var(--ui-header-pad)' }}>
       {!side && <Btn icon={PanelLeft} title="Show sidebar" onClick={toggle} />}
-      <h1 className="min-w-0 flex-1 truncate px-1 font-medium sm:px-2">{title}</h1>
+      <h1 className="min-w-0 flex-1 truncate px-1 font-display text-[15px] font-semibold tracking-[-0.01em] sm:px-2">{title}</h1>
       {curTemporary && <TemporaryFlair cfg={cfg} expiresAt={tempExpiresAt} tempHours={tempHours} />}
       <ContextMeter cfg={cfg} />
       <span>

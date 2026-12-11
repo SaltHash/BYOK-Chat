@@ -123,6 +123,21 @@ test('flush persists the pending payload for page teardown', () => {
   assert.deepEqual(JSON.parse(raw.map.get('byok.v1')).state, { n: 7 })
 })
 
+test('two keys pending in one window both write, flush and report pending', () => {
+  const clock = makeClock()
+  const raw = fakeStorage()
+  const storage = createCoalescedPersistStorage(raw, { wait: 50, schedule: clock.schedule, cancel: clock.cancel })
+  storage.setItem('a', { state: { n: 1 }, version: 1 })
+  storage.setItem('b', { state: { n: 2 }, version: 1 })
+  assert.equal(storage.hasPending(), true)
+  assert.deepEqual(storage.getItem('a').state, { n: 1 })
+  assert.deepEqual(storage.getItem('b').state, { n: 2 })
+  storage.flush()
+  assert.equal(storage.hasPending(), false)
+  assert.deepEqual(JSON.parse(raw.map.get('a')).state, { n: 1 })
+  assert.deepEqual(JSON.parse(raw.map.get('b')).state, { n: 2 })
+})
+
 test('attachFlushOnHide flushes on pagehide and on hidden visibility', () => {
   const listeners = new Map()
   const target = {

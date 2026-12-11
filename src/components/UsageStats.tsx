@@ -374,7 +374,7 @@ function KpiCard({ icon: I, label, value, sub, onClick, aria, accent, focusKey }
     <button type="button" onClick={onClick} aria-label={aria} data-usage-focus={focusKey}
       className={cx('group flex min-h-32 w-full flex-col items-start gap-1 rounded-xl bg-surf p-4 text-left transition-colors hover:bg-hov focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ac', accent && 'ring-1 ring-ac/20')}>
       <span className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-mu"><I size={15} className="text-ac" />{label}</span>
-      <span className="min-w-0 text-2xl font-semibold tabular-nums">{value}</span>
+      <span className="min-w-0 font-display text-[1.65rem] font-semibold tracking-[-0.02em] tabular-nums">{value}</span>
       <span className="min-w-0 text-xs text-mu">{sub}</span>
       <span className="mt-auto pt-1 text-[11px] font-medium text-ac opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Open detail →</span>
     </button>

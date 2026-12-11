@@ -170,7 +170,8 @@ function readLocal(): LocalSnapshot | null {
   // leftovers from a delete and must not resurrect chats. Without one, every
   // valid row is a recovery candidate.
   const useAllRows = !mainValid || indexCorrupt
-  const rows = indexIds ? shards.chats.filter((chat) => indexIds!.includes(chat.id)) : useAllRows ? shards.chats : []
+  const indexed = indexIds ? new Set(indexIds) : null
+  const rows = indexed ? shards.chats.filter((chat) => indexed.has(chat.id)) : useAllRows ? shards.chats : []
   const embedded = Array.isArray(state.chats) ? state.chats : []
   const chats = mergeChats(embedded, rows)
   const missing = indexIds ? indexIds.filter((id) => !shards.ids.has(id)) : []
@@ -241,8 +242,10 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
     if (useDurableChats && dChats) {
       // With a local index, recover richer content only for IDs that still
       // exist locally. A stale mirror must not resurrect deleted chats.
+      const durableById = new Map<unknown, { msgs?: unknown[] }>()
+      if (!useAllDurable) for (const d of dChats) durableById.set((d as { id?: unknown })?.id, d as { msgs?: unknown[] })
       const selected = useAllDurable ? dChats : (local!.state.chats as Array<{ id?: unknown }>).map(c => {
-        const durable = dChats.find(d => (d as { id?: unknown })?.id === c.id) as { msgs?: unknown[] } | undefined
+        const durable = durableById.get(c.id)
         const current = c as { msgs?: unknown[] }
         return durable && (durable.msgs?.length ?? 0) > (current.msgs?.length ?? 0) ? durable : c
       })
@@ -305,8 +308,8 @@ export function mirrorToDurable(chats: unknown, workspaces: unknown): void {
   // not a second copy of every tool payload: attachment bytes already live in
   // the blob store, and tool results/arguments are the bulk of a long chat.
   // Shaping here roughly halves IndexedDB usage and leaves restore unchanged.
-  const lean = Array.isArray(chats) ? (chats as Parameters<typeof pruneChatForPersist>[0][]).map((chat) => pruneChatForPersist(chat)) : chats
-  pendingMirror = { chats: lean, workspaces }
+  // Shaping happens in flushDurableMirror: once per write, not per update.
+  pendingMirror = { chats, workspaces }
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => { timer = null; flushDurableMirror() }, CHATS_DEBOUNCE_MS)
 }
@@ -315,9 +318,10 @@ function flushDurableMirror(): void {
   const p = pendingMirror
   pendingMirror = null
   if (!p) return
+  const chats = Array.isArray(p.chats) ? (p.chats as Parameters<typeof pruneChatForPersist>[0][]).map((chat) => pruneChatForPersist(chat)) : p.chats
   mirrorWrites = mirrorWrites.then(async () => {
     if (eraseInProgress) return
-    await Promise.all([durablePutChats(p.chats), durablePutWorkspaces(p.workspaces)])
+    await Promise.all([durablePutChats(chats), durablePutWorkspaces(p.workspaces)])
   }).catch(reportStorageFailure)
 }
 

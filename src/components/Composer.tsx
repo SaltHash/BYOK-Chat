@@ -661,7 +661,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
       )}
       <ToolApprovalPrompt chatId={s.chat} />
       <QuestionPrompt chatId={s.chat} />
-      <div ref={box} style={{ padding: 'var(--ui-composer-pad)', '--glass-blur': `${s.prefs.glassBlur ?? 14}px`, '--glass-opacity': `${s.prefs.glassOpacity ?? 80}%` } as CSSProperties} className={cx('composer-shell relative rounded-2xl focus-within:ring-2 focus-within:ring-ac/40', s.prefs.glassComposer !== false ? 'glass-composer border border-hov/70 shadow-lg shadow-black/10' : 'border border-bor/90 bg-surf')} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files) }}>
+      <div ref={box} style={{ padding: 'var(--ui-composer-pad)', '--glass-blur': `${s.prefs.glassBlur ?? 14}px`, '--glass-opacity': `${s.prefs.glassOpacity ?? 80}%` } as CSSProperties} className={cx('composer-shell relative rounded-[1.375rem] transition-shadow focus-within:ring-1 focus-within:ring-ac/50', s.prefs.glassComposer !== false ? 'glass-composer border border-hov/70 shadow-lg shadow-black/10' : 'border border-bor/90 bg-surf')} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files) }}>
         {quote && <QuoteBanner text={quote} onDismiss={() => { onClearQuote?.(); ta.current?.focus() }} />}
         {banner && <MentionBanner kind={banner} onDismiss={dismissBanner} warning={banner === 'search' && !searchEnabled ? 'Web search is off.' : undefined} onEnable={banner === 'search' && !searchEnabled ? () => { s.patch({ features: { ...s.features, tools: true }, tools: { ...s.tools, search: true }, toolMode: 'full' }) } : undefined} />}
         {menu && !menuOff && (
@@ -1058,7 +1058,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
               v={streaming || ready ? 'solid' : 'soft'}
               onClick={streaming && !queueMode ? s.stop : () => { void submit() }}
               title={streaming && !queueMode ? 'Stop' : queueMode ? 'Queue this message' : 'Send'}
-              className="rounded-full"
+              className={cx('rounded-full transition-[transform,box-shadow] duration-200', ready && !streaming && 'shadow-[0_6px_18px_-6px_var(--ac)] hover:scale-105')}
             />
           )}
         </div>

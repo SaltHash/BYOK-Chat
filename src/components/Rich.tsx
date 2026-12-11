@@ -245,7 +245,7 @@ const loadKatex = (): Promise<void> => (katexLoad ??= loadChunk(() => Promise.al
 /* ---- components ---- */
 const E = (T: string, c: string) => ({ node, className, ...p }: any) => createElement(T, { ...p, className: cx(c, className) })
 const txt = (n: any): string => (n.type === 'text' ? n.value : (n.children ?? []).map(txt).join(''))
-const link = 'text-ac underline decoration-ac/40 underline-offset-2 hover:decoration-ac'
+const link = 'text-ac underline decoration-ac/30 decoration-[1.5px] underline-offset-[3px] transition-colors hover:decoration-ac'
 
 /* Split highlighted code into logical source lines so the gutter can give each
  * one a row of its own: a line that soft-wraps grows its own row, so its number
@@ -304,9 +304,9 @@ function Code({ lang, code, node, children, bare, className }: { lang: string; c
     while (rows.length < total) rows.push([])
   }
   return (
-    <div className={cx('my-4 overflow-hidden rounded-xl bg-code', className)}>
+    <div className={cx('my-4 overflow-hidden rounded-xl bg-code ring-1 ring-bor/60', className)}>
       <div className="code-head flex items-center justify-between bg-side px-4 py-2 text-xs">
-        <span className="font-medium text-mu">{lang || 'text'}</span>
+        <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-mu">{lang || 'text'}</span>
         <button onClick={() => { const p = navigator.clipboard?.writeText(code); if (!p) return; void p.then(() => { setOk(true); setTimeout(() => setOk(false), 1200) }).catch(() => {}) }} className="inline-flex items-center gap-1.5 text-mu hover:text-tx">
           {ok ? <Check size={13} /> : <Copy size={13} />}{ok ? 'Copied' : 'Copy'}
         </button>
@@ -369,9 +369,9 @@ function RemoteImage({ src, alt, title, className }: { src?: string; alt?: strin
 }
 
 const makeC = (bare: boolean, cites: CiteMap | undefined, live: boolean): any => ({
-  h1: E('h1', 'mb-3 mt-7 text-2xl font-semibold'),
-  h2: E('h2', 'mb-2.5 mt-6 text-xl font-semibold'),
-  h3: E('h3', 'mb-2 mt-5 text-lg font-semibold'),
+  h1: E('h1', 'mb-3 mt-8 font-display text-[1.6rem] font-semibold leading-tight tracking-[-0.015em]'),
+  h2: E('h2', 'mb-2.5 mt-7 font-display text-xl font-semibold tracking-[-0.01em]'),
+  h3: E('h3', 'mb-2 mt-5 font-display text-lg font-semibold'),
   h4: E('h4', 'mb-1.5 mt-4 font-semibold'),
   h5: E('h5', 'mb-1 mt-3 text-sm font-semibold'),
   h6: E('h6', 'mb-1 mt-3 text-sm font-medium text-mu'),
@@ -379,8 +379,8 @@ const makeC = (bare: boolean, cites: CiteMap | undefined, live: boolean): any =>
   del: E('del', 'text-mu'),
   mark: E('mark', 'rounded bg-ac/25 px-1 text-tx'),
   kbd: E('kbd', 'rounded-md bg-hov px-1.5 py-0.5 text-xs font-medium'),
-  hr: E('hr', 'my-6 h-px border-0 bg-hov'),
-  blockquote: E('blockquote', 'my-4 border-l-2 border-ac/60 py-1 pl-4 pr-1 text-mu [&>p]:my-2'),
+  hr: E('hr', 'my-8 h-px border-0 bg-gradient-to-r from-transparent via-bor to-transparent'),
+  blockquote: E('blockquote', 'my-5 rounded-r-lg border-l-[3px] border-ac/70 bg-ac/[0.05] py-1.5 pl-4 pr-3 text-tx/80 [&>p]:my-2'),
   ol: E('ol', 'my-3.5 list-decimal space-y-1.5 pl-6 marker:text-mu'),
   ul: ({ node, className, ...p }: any) => createElement('ul', { ...p, className: cx('my-3.5 space-y-1.5', /contains-task-list/.test(className ?? '') ? 'list-none pl-1' : 'list-disc pl-6 marker:text-mu') }),
   li: E('li', 'pl-1 [&>ol]:my-1 [&>p]:my-1 [&>ul]:my-1'),
@@ -440,8 +440,8 @@ const makeC = (bare: boolean, cites: CiteMap | undefined, live: boolean): any =>
   /* The fade plugin marks a table as one unit when it appears mid-stream, so
    * the class belongs on the scroll card rather than inside it: otherwise the
    * rounded surface sits fully opaque for a beat while the rows fade in. */
-  table: ({ className, children }: any) => <div className={cx('my-4 overflow-x-auto rounded-xl bg-surf', className)}><table className="w-full border-collapse text-sm">{children}</table></div>,
-  thead: E('thead', 'bg-hov text-left'),
+  table: ({ className, children }: any) => <div className={cx('my-4 overflow-x-auto rounded-xl bg-surf ring-1 ring-bor/60', className)}><table className="w-full border-collapse text-sm">{children}</table></div>,
+  thead: E('thead', 'border-b border-bor text-left text-xs uppercase tracking-[0.06em] text-mu'),
   tr: E('tr', 'even:bg-bg/40'),
   th: ({ node, align, className, ...p }: any) => createElement('th', { ...p, style: align ? { textAlign: align } : p.style, className: cx('px-3 py-2 font-semibold', className) }),
   td: ({ node, align, className, ...p }: any) => createElement('td', { ...p, style: align ? { textAlign: align } : p.style, className: cx('px-3 py-2', className) }),

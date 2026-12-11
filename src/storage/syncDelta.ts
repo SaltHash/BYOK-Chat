@@ -126,6 +126,15 @@ export function hashValue(value: unknown): string {
   return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}:${text.length.toString(36)}`
 }
 
+/** Message hashes cached by object identity (see shapeMessageCached). */
+const messageHashes = new WeakMap<object, string>()
+const hashCached = (value: unknown): string => {
+  if (!isObj(value)) return hashValue(value)
+  let h = messageHashes.get(value)
+  if (h === undefined) { h = hashValue(value); messageHashes.set(value, h) }
+  return h
+}
+
 const chatMeta = (chat: Obj): Obj => {
   const { msgs: _msgs, ...meta } = chat
   return meta
@@ -143,7 +152,7 @@ const baselineChat = (chat: Obj): SyncChatBase => {
   for (const msg of msgs) {
     const id = msgId(msg)
     m.push(id)
-    mh[id] = hashValue(msg)
+    mh[id] = hashCached(msg)
   }
   return { h: hashValue(chatMeta(chat)), m, mh }
 }
@@ -508,16 +517,21 @@ export function applyDeltaToBaseline(base: SyncBaseline, delta: SyncDelta): Sync
     const prev = out.chats[op.id] ?? { h: '', m: [], mh: {} }
     const h = op.meta ? hashValue({ ...op.meta, id: op.id }) : prev.h
     let m = [...prev.m]
+    const listed = new Set(m)
     const mh = { ...prev.mh }
     const put = (msg: unknown) => {
       const id = msgId(msg)
       if (!id) return
-      mh[id] = hashValue(msg)
-      if (!m.includes(id)) m.push(id)
+      mh[id] = hashCached(msg)
+      if (!listed.has(id)) { listed.add(id); m.push(id) }
     }
     for (const msg of op.update ?? []) put(msg)
     for (const msg of op.add ?? []) put(msg)
-    for (const id of op.del ?? []) { delete mh[id]; m = m.filter((x) => x !== id) }
+    if (op.del?.length) {
+      const gone = new Set(op.del)
+      for (const id of gone) delete mh[id]
+      m = m.filter((x) => !gone.has(x))
+    }
     // Same rule as applySyncDelta. Taking a partial order here would leave the
     // baseline holding one id while the store holds the whole chat, and the
     // next push would re-add every message the order omitted.

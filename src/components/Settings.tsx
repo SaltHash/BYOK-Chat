@@ -1303,7 +1303,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
        *  and the winner was decided by stylesheet order, not by intent. */}
       <DialogPanel padded={false} gap={false} style={{ width: `min(${settingsWidth}px, 100%)`, height: `min(${settingsHeight}px, 92dvh)`, background: 'var(--side)' }} className="settings-root overflow-hidden">
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-bor px-4">
-          <h2 id="settings-title" className="text-sm font-semibold">Settings</h2>
+          <h2 id="settings-title" className="font-display text-base font-semibold tracking-[-0.01em]">Settings</h2>
           <Btn sm icon={X} title="Close settings" onClick={() => setTab('')} />
         </div>
         <div className="flex min-h-0 flex-1">
@@ -1326,7 +1326,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                 {group.tabs.map(id => {
                   const [k, l, I] = SETTINGS_TABS.find(([x]) => x === id)!
                   const off = !tabs.some(([visible]) => visible === k)
-                  return <button key={k} onClick={() => setTab(k)} onPointerEnter={() => warmTab(k)} onFocus={() => warmTab(k)} aria-current={active === k ? 'page' : undefined} title={SETTINGS_TAB_HINTS[k]} className={cx('flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors', active === k ? 'bg-hov text-tx' : 'text-mu hover:bg-surf hover:text-tx')}><I size={16} className="shrink-0" /><span className="min-w-0 flex-1 truncate">{l}</span>{off && <span className="text-xs">Off</span>}</button>
+                  return <button key={k} onClick={() => setTab(k)} onPointerEnter={() => warmTab(k)} onFocus={() => warmTab(k)} aria-current={active === k ? 'page' : undefined} title={SETTINGS_TAB_HINTS[k]} className={cx('flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors', active === k ? 'bg-hov text-tx shadow-[inset_2px_0_0_var(--ac)]' : 'text-mu hover:bg-surf hover:text-tx')}><I size={16} className="shrink-0" /><span className="min-w-0 flex-1 truncate">{l}</span>{off && <span className="text-xs">Off</span>}</button>
                 })}
               </div>
             ))}

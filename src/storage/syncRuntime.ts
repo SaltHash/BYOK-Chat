@@ -563,7 +563,7 @@ async function pullAndMergeUnlocked(token: string): Promise<{ data: SyncData; up
         nextBase = applyDeltaToBaseline(nextBase, rows)
       }
     }
-    nextBase.seq = seq
+    nextBase = { ...nextBase, seq }
     applySyncData(data)
     setBaseline(nextBase)
     setLastSync(r.updatedAt)
@@ -599,7 +599,7 @@ export function isPermanentSyncError(error: unknown): boolean {
   if (status === 401 || status === 403 || status === 413) return true
   const code = String(e?.code ?? '')
   if (code === 'bad_token' || code === 'too_large' || code === 'bad_payload') return true
-  return /incompatible app version|uses export v|too large to encrypt|corrupt|wrong sync token/i.test(String(e?.message ?? ''))
+  return /incompatible app version|uses export v|too large to (?:encrypt|prepare|store|unpack)|corrupt|wrong sync token/i.test(String(e?.message ?? ''))
 }
 const isConflict = (error: unknown): boolean =>
   (error as { status?: number }).status === 409 || (error as { code?: string }).code === 'sync_conflict'

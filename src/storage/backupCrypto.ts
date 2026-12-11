@@ -16,7 +16,9 @@ const td = () => new TextDecoder()
 
 function b64e(bytes: Uint8Array): string {
   let s = ''
-  for (const b of bytes) s += String.fromCharCode(b)
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000) as unknown as number[])
+  }
   return btoa(s)
 }
 function b64d(s: string): Uint8Array {

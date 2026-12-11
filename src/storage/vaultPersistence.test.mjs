@@ -133,6 +133,22 @@ test('an edit made while a reseal is running is sealed too', async () => {
   assert.equal(secrets.sandbox.judge0, 'judge-during-seal', 'the later edit is not lost')
 })
 
+test('locking while a reseal is running seals the newest edit', async () => {
+  const withJudge = (key) => {
+    const s = useS.getState()
+    return { ...s.codeRun, sandbox: { ...s.codeRun.sandbox, judge0: { ...s.codeRun.sandbox.judge0, key } } }
+  }
+  useS.getState().patch({ codeRun: withJudge('judge-lock-first') })
+  settle()
+  await new Promise((r) => setTimeout(r, 650))
+  useS.getState().patch({ codeRun: withJudge('judge-lock-second') })
+  lockVault()
+  await new Promise((r) => setTimeout(r, 2000))
+  const { secrets } = await openVault(PASS)
+  assert.equal(secrets.sandbox.judge0, 'judge-lock-second', 'the edit made while sealing survives the lock')
+  await unlockVault(PASS)
+})
+
 test('changing security re-encrypts the record without locking', async () => {
   const before = values.get(VAULT_KEY)
   const options = { hash: 'SHA-512', iterations: 100_000, lanes: 2, memoryMiB: 0, cipher: 'AES-GCM-256', postQuantum: true }

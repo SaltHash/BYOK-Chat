@@ -326,6 +326,19 @@ export async function resealVaultWith(secrets: VaultSecrets, options: VaultOptio
 }
 export function markVaultSealed(secrets: VaultSecrets): void { lastSealed = canonicalSecrets(secrets) }
 
+/** Capture everything a reseal needs now, so it can run after the vault is
+ *  locked (locking forgets the passphrase synchronously). */
+export function captureReseal(secrets: VaultSecrets): (() => Promise<void>) | null {
+  if (!vaultUnlocked()) return null
+  const passphrase = livePassphrase
+  const text = canonicalSecrets(secrets)
+  return async () => {
+    if (text === lastSealed) return
+    await sealVault(secrets, passphrase)
+    lastSealed = text
+  }
+}
+
 /** Read the persisted settings row and report whether it holds a credential.
  *  Used by the removal path to prove the write-back landed. */
 export function storedHasCredentials(): boolean {

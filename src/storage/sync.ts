@@ -14,7 +14,9 @@ export const SYNC_MIN_COMPAT_STORE = 11
 
 export function b64url(bytes: Uint8Array): string {
   let s = ''
-  for (const b of bytes) s += String.fromCharCode(b)
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000) as unknown as number[])
+  }
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
@@ -117,7 +119,8 @@ export const SYNC_PLAINTEXT_HARD_MAX = 24_000_000
 const SYNC_LIMIT_MB = (SYNC_ENVELOPE_MAX_CHARS / 1e6).toFixed(1)
 
 async function sealForSync(json: string, token: string, purpose: 'payload' | 'delta', what: 'data' | 'change'): Promise<SyncEnvelope> {
-  const bytes = utf8Bytes(json)
+  // UTF-16 length × 3 bounds the UTF-8 size; only encode when it might be over.
+  const bytes = json.length * 3 <= SYNC_PLAINTEXT_HARD_MAX ? json.length : utf8Bytes(json)
   if (bytes > SYNC_PLAINTEXT_HARD_MAX) {
     throw Error(`This sync ${what} is too large to prepare (${(bytes / 1e6).toFixed(1)} MB; the limit is about ${(SYNC_PLAINTEXT_HARD_MAX / 1e6).toFixed(0)} MB before compression). Trim chats, or export a file backup instead.`)
   }

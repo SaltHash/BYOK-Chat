@@ -1665,7 +1665,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
 })
 
 const Tile = ({ icon: I, t, d, on }: { icon: Ic; t: string; d: string; on: () => void }) => (
-  <button onClick={on} className="flex items-center gap-3 rounded-xl border border-bor/70 bg-surf p-3 text-left transition-colors hover:border-mu/40 hover:bg-hov focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40">
+  <button onClick={on} className="flex items-center gap-3 rounded-xl border border-bor/70 bg-surf p-3 text-left transition-[transform,background-color,border-color] duration-200 hover:-translate-y-0.5 hover:border-ac/40 hover:bg-hov focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40">
     <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-bg text-ac"><I size={18} /></span>
     <span className="min-w-0"><span className="block text-sm font-medium">{t}</span><span className="block truncate text-xs text-mu">{d}</span></span>
   </button>
@@ -2179,7 +2179,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   }
 
   return (
-    <main id="conversation" aria-label="Conversation" tabIndex={-1} className="chat-surface flex min-h-0 min-w-0 flex-1 flex-col bg-bg outline-none">
+    <main id="conversation" aria-label="Conversation" tabIndex={-1} className="chat-surface flex min-h-0 min-w-0 flex-1 flex-col bg-bg outline-none selection:bg-ac/25">
       <Header side={side} toggle={toggle} cfg={cfg} pal={pal} title={c?.title ?? (project ? project.name : pendingTemp ? 'Temporary chat' : 'New chat')} />
       {pinned && !project && (
         <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-ac/30 bg-ac/5 px-3 py-1.5">
@@ -2327,7 +2327,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
                 what actually happens to the conversation. */}
             {empty && (
               <>
-                <div className={cx('px-4 text-center text-balance text-2xl font-semibold leading-tight tracking-tight text-tx', isTemp ? 'mb-2' : 'mb-6')}>
+                <div className={cx('px-4 text-center text-balance font-display text-[1.75rem] font-medium leading-[1.15] tracking-[-0.02em] text-tx sm:text-[2rem]', isTemp ? 'mb-2' : 'mb-6')}>
                   {flairLine(new Date(), { temporary: isTemp, seasonal: s.prefs.seasonal, seed: s.chats.length })}
                 </div>
                 {isTemp && <div className="mb-6 px-8 text-center text-xs leading-relaxed text-mu">{TEMPORARY_NOTE}</div>}
