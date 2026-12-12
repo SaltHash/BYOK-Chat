@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useS, exportChat, featOn, themeFontsOf } from './store'
 import { isArchivedChatExpired } from './archive'
@@ -14,14 +14,17 @@ import { Notice } from './components/Toast'
 
 /* Settings, the command palette, the widget rail and the share view are all
  * opened on demand. Loading them lazily keeps their editors, charts and share
- * reader off the first-paint path; the chat shell and composer stay eager. */
-const Settings = lazy(() => loadChunk(() => import('./components/Settings')).then((m) => ({ default: m.Settings })))
-const Palette = lazy(() => loadChunk(() => import('./components/Palette')).then((m) => ({ default: m.Palette })))
-const Widgets = lazy(() => loadChunk(() => import('./components/Widgets')).then((m) => ({ default: m.Widgets })))
-const ShareView = lazy(() => loadChunk(() => import('./components/ShareView')).then((m) => ({ default: m.ShareView })))
+ * reader off the first-paint path; the chat shell and composer stay eager.
+ * `retryable` loads through the chunk-recovery path and, if the chunk still
+ * cannot be fetched, shows a small retry panel in place instead of throwing
+ * to the boundary below and replacing the whole screen. */
+const Settings = retryable<{ tab: string; setTab: (t: string) => void }>(() => import('./components/Settings').then((m) => ({ default: m.Settings })), { loading: <div role="status" className="fixed inset-0 z-40 grid place-items-center bg-bg/70 text-sm text-mu backdrop-blur-sm">Loading settings…</div> })
+const Palette = retryable<{ close: () => void; cfg: (t: string) => void; toggleSide: () => void }>(() => import('./components/Palette').then((m) => ({ default: m.Palette })))
+const Widgets = retryable<{ width: number }>(() => import('./components/Widgets').then((m) => ({ default: m.Widgets })), { fallback: null })
+const ShareView = retryable<{ id: string }>(() => import('./components/ShareView').then((m) => ({ default: m.ShareView })), { loading: <div role="status" className="grid h-dvh place-items-center bg-bg text-sm text-mu">Loading shared chat…</div> })
 import { shareIdFromHash, shareHash, updateShare } from './share'
 import { chatHash, chatIdFromHash, historyAction } from './chatRoute'
-import { loadChunk } from './chunkLoad'
+import { retryable } from './chunkLoad'
 import { getStorageWarning, subscribeStorageWarning } from './persistence'
 import { Btn } from './components/ui'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -233,11 +236,7 @@ export default function App() {
     window.addEventListener('keydown', f)
     return () => window.removeEventListener('keydown', f)
   }, [])
-  if (shareId) return (
-    <Suspense fallback={<div role="status" className="grid h-dvh place-items-center bg-bg text-sm text-mu">Loading shared chat…</div>}>
-      <ShareView id={shareId} />
-    </Suspense>
-  )
+  if (shareId) return <ShareView id={shareId} />
   return (
     <>
       <a
@@ -262,23 +261,11 @@ export default function App() {
         <>
           <div className="fixed inset-0 z-10 lg:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => useS.getState().patch({ rail: false })} />
           <div role="separator" aria-orientation="vertical" aria-label="Resize widget panel" onPointerDown={resize('widgetWidth', true)} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize lg:block" />
-          <Suspense fallback={<div className="hidden w-80 shrink-0 lg:block" aria-hidden="true" />}>
-            <ErrorBoundary compact title="The widgets panel could not render"><Widgets width={clampWidgetWidth(prefs.widgetWidth)} /></ErrorBoundary>
-          </Suspense>
+          <Widgets width={clampWidgetWidth(prefs.widgetWidth)} />
         </>
       )}
-      {pal && (
-        <ErrorBoundary compact fill title="The command palette could not load">
-          <Suspense fallback={null}><Palette close={() => setPal(false)} cfg={setCfg} toggleSide={() => setSide((v) => !v)} /></Suspense>
-        </ErrorBoundary>
-      )}
-      {cfg && (
-        <ErrorBoundary compact fill title="Settings could not load">
-          <Suspense fallback={<div role="status" className="fixed inset-0 z-40 grid place-items-center bg-bg/70 text-sm text-mu backdrop-blur-sm">Loading settings…</div>}>
-            <Settings tab={cfg} setTab={setCfg} />
-          </Suspense>
-        </ErrorBoundary>
-      )}
+      {pal && <Palette close={() => setPal(false)} cfg={setCfg} toggleSide={() => setSide((v) => !v)} />}
+      {cfg && <Settings tab={cfg} setTab={setCfg} />}
       {!setupDone && <Welcome addEndpoint={() => { const s = useS.getState(); if (!s.eps.length) s.add('eps'); setCfg('eps') }} close={() => {}} />}
       </div>
       <Notice cfg={setCfg} />

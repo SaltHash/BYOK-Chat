@@ -11,6 +11,11 @@ globalThis.sessionStorage = {
 }
 globalThis.location = { reloads: 0, reload() { this.reloads++ } }
 
+/* A reload window resets between cases; the attempt cap does not. Forget the
+ * window by ageing the stamp, or the cap would leak from one case to the
+ * next. */
+const forgetWindow = () => cache.set('byok:chunk-reload', String(Date.now() - 20_000))
+
 const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms))
 
 /* A failing dynamic import, as a browser reports a chunk the new build
@@ -84,6 +89,24 @@ test('a blocked reload still settles instead of hanging', async () => {
   assert.notEqual(settled, 'hung', 'loadChunk must settle when the reload is blocked')
   assert.match(String(settled?.message), /Failed to fetch/)
   assert.equal(globalThis.location.reloads, 1, 'the recovery reload is still attempted')
+})
+
+test('recovery reloads are capped per session, so a broken build cannot loop forever', async () => {
+  // The earlier cases already spent one recovery reload in this tab session
+  // (the reload-once and blocked-reload cases). The cap allows two more
+  // (three in total), then surfaces the failure instead of reloading again.
+  // The window alone allowed one reload every ten seconds for as long as
+  // the tab stayed open.
+  cache.delete('byok:chunk-reloads')
+  globalThis.location.reloads = 0
+  for (let i = 0; i < 3; i++) {
+    forgetWindow()
+    await assert.rejects(loadChunk(gone), /Failed to fetch/)
+  }
+  assert.equal(globalThis.location.reloads, 3)
+  forgetWindow()
+  await assert.rejects(loadChunk(gone), /Failed to fetch/)
+  assert.equal(globalThis.location.reloads, 3, 'no fourth reload in the same tab session')
 })
 
 test('storage that throws leaves the page alone and surfaces the error', async () => {

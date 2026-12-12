@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, Eye, EyeOff, Play, Download, Upload, Check, CircleX, Cpu, Route, GripVertical, ListMusic, TrendingUp, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, Library, LayoutTemplate, Share2, Plug, Star } from 'lucide-react'
 
 import { useS, useSConfig, FEATURES, LIBRARY_ITEMS, FEATURE_TABS, FEATURE_WIDGETS, DEFAULT_LIBRARY_SHOW, DEFAULT_ADVANCED, featOn, normDocs, usable, normLogDetail, modelsOf, modelNameOf, helperRef, GENERAL_PROMPT_TEXT, STARTUP_MODES, normStartup, PROMPT_RECALL_MODES, normPromptRecall, uid, REPLY_METRICS, DEFAULT_REPLY_STATS, type ReplyMetric, type ReplyModelLabel, type FeatureId, type DocPrefs } from '../store'
@@ -36,19 +36,20 @@ import { fadeMsOf } from '../replyFade'
 import { AppearanceSettings } from './AppearanceSettings'
 
 import { useVaultLocked } from '../storage/vaultRuntime'
+import { retryable } from '../chunkLoad'
 
 
 const TABS = SETTINGS_TABS
 // The stats dashboard is a large, self-contained surface. Keep it out of the
 // Settings chunk until its tab is actually opened.
-const UsageStats = lazy(() => import('./UsageStats').then((m) => ({ default: m.UsageStats })))
-const ArenaTab = lazy(() => import('./Arena').then((m) => ({ default: m.ArenaTab })))
+const UsageStats = retryable(() => import('./UsageStats').then((m) => ({ default: m.UsageStats })), { loading: <div role="status" className="py-10 text-center text-sm text-mu">Loading stats…</div> })
+const ArenaTab = retryable(() => import('./Arena').then((m) => ({ default: m.ArenaTab })), { loading: <div role="status" className="py-10 text-center text-sm text-mu">Loading the arena…</div> })
 // The Endpoints and Tools tabs are the heaviest remaining bodies in this
 // file. Like UsageStats and Arena above, they live in their own modules so
 // the Settings chunk only carries them once their tab is opened; hovering
 // or focusing the tab button warms the chunk first (see warmTab below).
-const EpsTab = lazy(() => import('./settingsEndpoints').then((m) => ({ default: m.EpsTab })))
-const ToolsTab = lazy(() => import('./settingsTools').then((m) => ({ default: m.ToolsTab })))
+const EpsTab = retryable(() => import('./settingsEndpoints').then((m) => ({ default: m.EpsTab })), { loading: <div role="status" className="py-10 text-center text-sm text-mu">Loading endpoints…</div> })
+const ToolsTab = retryable(() => import('./settingsTools').then((m) => ({ default: m.ToolsTab })), { loading: <div role="status" className="py-10 text-center text-sm text-mu">Loading tools…</div> })
 const warmTab = (k: string) => {
   if (k === 'eps') void import('./settingsEndpoints').catch(() => {})
   else if (k === 'tools') void import('./settingsTools').catch(() => {})
@@ -1249,9 +1250,9 @@ function LibraryTab() {
   )
 }
 
-const ArenaView = () => <Suspense fallback={<div role="status" className="py-10 text-center text-sm text-mu">Loading the arena…</div>}><ArenaTab /></Suspense>
-const EpsView = () => <Suspense fallback={<div role="status" className="py-10 text-center text-sm text-mu">Loading endpoints…</div>}><EpsTab /></Suspense>
-const ToolsView = () => <Suspense fallback={<div role="status" className="py-10 text-center text-sm text-mu">Loading tools…</div>}><ToolsTab /></Suspense>
+const ArenaView = () => <ArenaTab />
+const EpsView = () => <EpsTab />
+const ToolsView = () => <ToolsTab />
 const VIEWS: Record<string, () => ReactNode> = { features: FeaturesTab, eps: EpsView, prompts: QualitiesTab, skills: SkillsTab, pls: Pls, cmds: Cmds, workspace: WorkspaceTab, tools: ToolsView, mcp: McpTab, memory: MemoryTab, widgets: WidgetsTab, library: LibraryTab, look: AppearanceSettings, chats: Chats, voice: VoiceTab, keys: KeysTab, data: DataTab, adv: AdvancedTab, arena: ArenaView }
 
 export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => void }) {
@@ -1342,7 +1343,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
               {query.trim() ? <div className="max-h-48 overflow-y-auto rounded-md border border-bor">{results.map(result => <button key={result.target} onClick={() => openResult(result.target)} className="block w-full px-3 py-2 text-left text-sm hover:bg-hov">{result.title}<span className="ml-2 text-xs text-mu">{result.section}</span></button>)}{!results.length && <p className="p-3 text-sm text-mu">No settings found.</p>}</div> : <SearchSelect ariaLabel="Settings section" value={active} set={setTab} opts={SETTINGS_TABS.filter(([k]) => showOff || tabs.some(([v]) => v === k)).map(([k, l]) => [k, `${l}${tabs.some(([v]) => v === k) ? '' : ' (off)'}`] as [string, string])} />}
             </div>
             {disabledFeature ? <div className="space-y-3"><h2 className="text-lg font-semibold">{featureLabel} is off</h2><p className="text-sm text-mu">Turn it on in Features to use its settings.</p><Btn v="soft" onClick={() => setTab(`features#feature-${disabledFeature}`)}>Open Features</Btn></div> : active === 'stats'
-              ? <Suspense fallback={<div role="status" className="py-10 text-center text-sm text-mu">Loading stats…</div>}><UsageStats onOpenChat={(chatId, messageId) => { useS.getState().patch({ chat: chatId, flashMsg: messageId, activeProject: '' }); setTab('') }} /></Suspense>
+              ? <UsageStats onOpenChat={(chatId, messageId) => { useS.getState().patch({ chat: chatId, flashMsg: messageId, activeProject: '' }); setTab('') }} />
               : <ErrorBoundary compact title="These settings could not render"><V /></ErrorBoundary>}
           </div>
         </div>

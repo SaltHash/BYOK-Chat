@@ -1,4 +1,4 @@
-import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye } from 'lucide-react'
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
@@ -19,7 +19,7 @@ import { Btn, Chip, Input, Pill, cx, ImageLightbox, PdfLightbox, TextLightbox, Z
 import { Composer } from './Composer'
 import { Header } from './Header'
 import { MessageActions } from './ReplyActions'
-import { loadChunk } from '../chunkLoad'
+import { retryable } from '../chunkLoad'
 import { ArtifactList } from './Artifact'
 import { replyBlocks, roundEmbeds, type ReplyBlock, type ReplyEmbed } from '../replyLayout'
 import { PathSwitch } from './PathSwitch'
@@ -37,19 +37,19 @@ import { WorkspaceCard } from './Workspace'
  * load on first use through the same chunk-recovery path as the markdown
  * renderer; a chunk that cannot be fetched leaves the reply readable without
  * the figure or the cards instead of failing the conversation. */
-const GraphEmbedCard = lazy(() => loadChunk(() => import('./Graph')).then((m) => ({ default: m.GraphEmbedCard })))
-const ResearchTierPicker = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchTierPicker })))
-const ResearchQuestionsCard = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchQuestionsCard })))
-const ResearchPlanCard = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchPlanCard })))
-const ResearchProgressCard = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchProgressCard })))
-const ResearchTile = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchTile })))
-const ResearchPanel = lazy(() => loadChunk(() => import('./Research')).then((m) => ({ default: m.ResearchPanel })))
+const GraphEmbedCard = retryable(() => import('./Graph').then((m) => ({ default: m.GraphEmbedCard })), { fallback: null })
+const ResearchTierPicker = retryable(() => import('./Research').then((m) => ({ default: m.ResearchTierPicker })), { fallback: null })
+const ResearchQuestionsCard = retryable(() => import('./Research').then((m) => ({ default: m.ResearchQuestionsCard })), { fallback: null })
+const ResearchPlanCard = retryable(() => import('./Research').then((m) => ({ default: m.ResearchPlanCard })), { fallback: null })
+const ResearchProgressCard = retryable(() => import('./Research').then((m) => ({ default: m.ResearchProgressCard })), { fallback: null })
+const ResearchTile = retryable(() => import('./Research').then((m) => ({ default: m.ResearchTile })), { fallback: null })
+const ResearchPanel = retryable(() => import('./Research').then((m) => ({ default: m.ResearchPanel })))
 /* Conditional surfaces (audit F6): the project overview, the no-endpoint
  * tutorial, and the workspace side panel only render in specific states, so
  * they load on first need instead of weighing the entry chunk for every chat. */
-const ProjectOverview = lazy(() => loadChunk(() => import('./ProjectOverview')).then((m) => ({ default: m.ProjectOverview })))
-const Tutorial = lazy(() => loadChunk(() => import('./Extra')).then((m) => ({ default: m.Tutorial })))
-const WorkspacePanel = lazy(() => loadChunk(() => import('./Workspace')).then((m) => ({ default: m.WorkspacePanel })))
+const ProjectOverview = retryable(() => import('./ProjectOverview').then((m) => ({ default: m.ProjectOverview })))
+const Tutorial = retryable(() => import('./Extra').then((m) => ({ default: m.Tutorial })))
+const WorkspacePanel = retryable(() => import('./Workspace').then((m) => ({ default: m.WorkspacePanel })))
 import { SourcesPanel, scrollToSource } from './Sources'
 import { claimForCitation, collectMessageSources, linkifyCitations, messageForCopy, parsePageExcerpt, parseSearchEvidence, stripCitations, type CiteSource } from '../citations'
 import { findWritingPath, extractWorkspaceIds, type WorkspaceCallLike } from '../workspace'
@@ -1010,7 +1010,7 @@ function ReplyEmbedView({ embed, inColumn = false }: { embed: ReplyEmbed; inColu
     : embed.call.placement === 'left' ? 'float-left mb-3 w-full sm:mr-5 sm:w-[min(52%,23rem)]'
       : embed.call.placement === 'right' ? 'float-right mb-3 w-full sm:ml-5 sm:w-[min(52%,23rem)]'
         : 'clear-both mt-3'
-  return <div className={side}><Suspense fallback={null}><GraphEmbedCard call={embed.call} /></Suspense></div>
+  return <div className={side}><GraphEmbedCard call={embed.call} /></div>
 }
 
 const isSideGraph = (embed: ReplyEmbed) => embed.kind === 'graph' && (embed.call.placement === 'left' || embed.call.placement === 'right')
@@ -1436,13 +1436,13 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
           This reply stopped when the tab closed and could not be resumed automatically. Send a message or regenerate to continue.
         </div>
       )}
-      {m.research && <Suspense fallback={null}>
+      {m.research && <>
         <ResearchTierPicker msg={m} />
         <ResearchQuestionsCard msg={m} />
         <ResearchPlanCard msg={m} />
         <ResearchProgressCard msg={m} />
         <ResearchTile msg={m} onOpen={() => onOpenResearch(m.id)} />
-      </Suspense>}
+      </>}
       {/* The reply explains itself first. Model, effort and process sit under
           the answer as one quiet attribution line instead of a header that
           pushes the prose down. */}
@@ -2193,7 +2193,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
       )}
       <div ref={rowRef} className="flex min-h-0 flex-1 flex-col sm:flex-row">
         {project ? (
-          <Suspense fallback={null}><ProjectOverview project={project} cfg={cfg} /></Suspense>
+          <ProjectOverview project={project} cfg={cfg} />
         ) : (
         <>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -2268,7 +2268,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
             ) : (
               <div className="absolute inset-x-0 top-0 flex overflow-y-auto" style={{ bottom: `calc(50% + ${composerH / 2 + 24}px)` }}>
                 {!s.eps.some(usable) ? (
-                  <div className="m-auto w-full"><Suspense fallback={null}><Tutorial cfg={cfg} /></Suspense></div>
+                  <div className="m-auto w-full"><Tutorial cfg={cfg} /></div>
                 ) : (
                   <div className="m-auto mx-auto flex w-full max-w-xl flex-col items-center gap-6 px-4 py-4 text-center">
                     <div className="grid w-full gap-2 sm:grid-cols-2">
@@ -2342,7 +2342,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           <>
             <div role="separator" aria-orientation="vertical" aria-label="Resize workspace panel" onPointerDown={startResize} className="hidden w-4 shrink-0 cursor-col-resize sm:block" />
             <aside aria-label="Workspace side panel" style={wide ? { flex: `0 0 ${workspaceFrac * 100}%`, maxWidth: '70%', minWidth: '15%' } : { height: '45dvh', width: '100%' }} className="panel-shell flex min-h-0 shrink-0 flex-col border-t border-bor bg-surf/40 sm:border-l sm:border-t-0">
-              <Suspense fallback={null}><WorkspacePanel key={`${workspaceMsg.id}:${workspaceMsg.ai ?? 0}:${workspaceId}`} msg={workspaceMsg} live={liveTools[workspaceMsg.id]} workspace={workspace} selectedRevisionId={selectedRevId ?? workspace.revisions[workspace.revisions.length - 1]?.id ?? null} setSelectedRevisionId={(id) => s.patch({ selectedRevision: { ...s.selectedRevision, [workspaceId]: id } })} onClose={() => { panelClosed.current = true; setWorkspacePanel(null) }} initialFilePath={workspacePanel.initialFilePath} initialView={workspacePanel.initialView} focus={workspacePanel.focus ?? 0} sharedOf={sharedWorkspaceOf} /></Suspense>
+              <WorkspacePanel key={`${workspaceMsg.id}:${workspaceMsg.ai ?? 0}:${workspaceId}`} msg={workspaceMsg} live={liveTools[workspaceMsg.id]} workspace={workspace} selectedRevisionId={selectedRevId ?? workspace.revisions[workspace.revisions.length - 1]?.id ?? null} setSelectedRevisionId={(id) => s.patch({ selectedRevision: { ...s.selectedRevision, [workspaceId]: id } })} onClose={() => { panelClosed.current = true; setWorkspacePanel(null) }} initialFilePath={workspacePanel.initialFilePath} initialView={workspacePanel.initialView} focus={workspacePanel.focus ?? 0} sharedOf={sharedWorkspaceOf} />
             </aside>
           </>
         )}
@@ -2350,7 +2350,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           <>
             <div role="separator" aria-orientation="vertical" aria-label="Resize research panel" onPointerDown={startResize} className="hidden w-4 shrink-0 cursor-col-resize sm:block" />
             <aside aria-label="Research side panel" style={wide ? { flex: `0 0 ${workspaceFrac * 100}%`, maxWidth: '70%', minWidth: '15%' } : { height: '45dvh', width: '100%' }} className="panel-shell flex min-h-0 shrink-0 flex-col border-t border-bor bg-surf/40 sm:border-l sm:border-t-0">
-              <Suspense fallback={null}><ResearchPanel key={`${researchMsg.id}:${researchMsg.research?.finishedAt ?? 0}`} msg={researchMsg} onClose={() => s.patch({ researchPanel: null })} /></Suspense>
+              <ResearchPanel key={`${researchMsg.id}:${researchMsg.research?.finishedAt ?? 0}`} msg={researchMsg} onClose={() => s.patch({ researchPanel: null })} />
             </aside>
           </>
         )}
