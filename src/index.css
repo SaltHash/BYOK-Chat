@@ -13,7 +13,6 @@
   --color-code: var(--code);
   --color-codeh: var(--codeh);
   --color-bor: var(--bor);
-  --color-bors: var(--bors);
   /* Syntax/chart accent colours, exposed as utilities so diff figures and
      stat text can use the active theme's own green/amber/blue/violet. */
   --color-c2: var(--c2);
@@ -561,6 +560,23 @@ html[data-mode="dark"] canvas.artifact-canvas { filter: brightness(0.92); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-composer { background: var(--surf); }
+}
+
+/* An active composer takes one small step from its resting border toward the
+ * strong edge, keeping the resting transparency. On normal this is the
+ * resting 90% border with only 6% of the strong edge mixed in, so the shift
+ * is felt rather than seen; on a box this large a full step read as a second,
+ * louder surface. */
+.composer-shell:not(.glass-composer):focus-within {
+  border-color: color-mix(in srgb, var(--bor) 84%, var(--bors) 6%, transparent 10%);
+}
+
+/* The glass composer stays on its own resting edge (the raised colour at
+ * 70%) while active: it mixes in a little of the strong edge and lifts the
+ * same edge's alpha to 78%, staying see-through instead of snapping to an
+ * opaque slab or jumping to a different hue. */
+.composer-shell.glass-composer:focus-within {
+  border-color: color-mix(in srgb, var(--hov) 68%, var(--bors) 10%, transparent 22%);
 }
 
 /* Mention pills: the composer renders these inline as atomic, non-editable
