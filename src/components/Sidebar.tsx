@@ -560,14 +560,15 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   const safeWidth = clampSidebarWidth(width)
   /* One chat button. Opening it from a chat starts a chat of the default kind;
    * pressed while a new chat is on screen, it flips that chat between temporary
-   * and regular instead. `newChatTemp` is the kind the button shows, so the icon
-   * always matches what the click gives you. */
+   * and regular instead. `newChatTemp` is the current kind, so the icon shows the
+   * kind the click gives you: plus for permanent, clock for temporary. */
   const curChat = s.chat ? s.chats.find((c) => c.id === s.chat) : undefined
   const inNewChat = !curChat || curChat.msgs.length === 0
   const defaultTemp = s.prefs.temporaryByDefault === true
   const newChatTemp = inNewChat
     ? curChat ? curChat.temporary === true : s.newChatPending ? s.newChatPending === 'temporary' : defaultTemp
     : defaultTemp
+  const iconTemp = inNewChat ? !newChatTemp : newChatTemp
   const startChat = () => {
     s.newChat(inNewChat ? !newChatTemp : defaultTemp)
     focusComposer()
@@ -588,8 +589,8 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
            * shrinks as the incoming one arrives, so one button reads as the pair
            * it replaced without either glyph popping. */}
           <span aria-hidden="true" className="relative grid size-4 shrink-0 place-items-center">
-            <Plus size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', newChatTemp ? '-rotate-90 scale-50 opacity-0' : 'rotate-0 scale-100 opacity-100')} />
-            <Clock size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', newChatTemp ? 'rotate-0 scale-100 opacity-100' : 'rotate-90 scale-50 opacity-0')} />
+            <Plus size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', iconTemp ? '-rotate-90 scale-50 opacity-0' : 'rotate-0 scale-100 opacity-100')} />
+            <Clock size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', iconTemp ? 'rotate-0 scale-100 opacity-100' : 'rotate-90 scale-50 opacity-0')} />
           </span>
           {inNewChat ? (newChatTemp ? 'Convert to permanent' : 'Convert to temporary') : 'New chat'}
         </button>
