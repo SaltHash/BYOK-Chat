@@ -129,7 +129,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
      re-render the whole list. Actions are stable, so subscribing to them is
      free and keeps the call sites unchanged. */
   const s = useS(useShallow((st) => ({
-    chats: st.chats, chat: st.chat, busyChats: st.busyChats, doneChats: st.doneChats, projects: st.projects, activeProject: st.activeProject, prefs: st.prefs,
+    chats: st.chats, chat: st.chat, newChatPending: st.newChatPending, busyChats: st.busyChats, doneChats: st.doneChats, projects: st.projects, activeProject: st.activeProject, prefs: st.prefs,
     themeMode: st.themeMode, themeLight: st.themeLight, themeDark: st.themeDark, customLightColors: st.customLightColors, customDarkColors: st.customDarkColors, libraryShow: st.libraryShow,
     eps: st.eps, pls: st.pls, qualities: st.qualities, cmds: st.cmds, tools: st.tools, memories: st.memories, widgets: st.widgets, features: st.features,
     patch: st.patch, newChat: st.newChat, renameProject: st.renameProject, delProject: st.delProject, openProject: st.openProject, moveChat: st.moveChat, promoteChat: st.promoteChat,
@@ -558,11 +558,41 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   const item = 'side-item group flex w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm hover:bg-hov'
   const libRow = 'side-item group flex w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors hover:bg-surf'
   const safeWidth = clampSidebarWidth(width)
+  /* One chat button. Opening it from a chat starts a chat of the default kind;
+   * pressed while a new chat is on screen, it flips that chat between temporary
+   * and regular instead. `newChatTemp` is the kind the button shows, so the icon
+   * always matches what the click gives you. */
+  const curChat = s.chat ? s.chats.find((c) => c.id === s.chat) : undefined
+  const inNewChat = !curChat || curChat.msgs.length === 0
+  const defaultTemp = s.prefs.temporaryByDefault === true
+  const newChatTemp = inNewChat
+    ? curChat ? curChat.temporary === true : s.newChatPending ? s.newChatPending === 'temporary' : defaultTemp
+    : defaultTemp
+  const startChat = () => {
+    s.newChat(inNewChat ? !newChatTemp : defaultTemp)
+    focusComposer()
+    onNavigate()
+  }
   return (
     <aside ref={asideRef} aria-label="Chats and projects" style={{ width: safeWidth, maxWidth: '90vw', padding: 'var(--ui-side-pad)', gap: 'var(--ui-side-gap)' }} className="side-shell z-20 flex min-w-0 shrink-0 flex-col border-r border-bor bg-side max-md:fixed max-md:inset-y-0 max-md:left-0">
       <div className="flex gap-2">
-        <Btn v="soft" icon={s.prefs.temporaryByDefault ? Clock : Plus} title={s.prefs.temporaryByDefault ? 'New temporary chat' : 'New chat'} className="flex-1 border border-ac/30 bg-ac/10 text-tx hover:border-ac/50 hover:bg-ac/15" onClick={() => { s.newChat(); focusComposer(); onNavigate() }}>{s.prefs.temporaryByDefault ? 'Temporary chat' : 'New chat'}</Btn>
-        <Btn icon={s.prefs.temporaryByDefault ? Plus : Clock} title={s.prefs.temporaryByDefault ? 'New regular chat' : 'New temporary chat'} onClick={() => { s.newChat(!s.prefs.temporaryByDefault); focusComposer(); onNavigate() }} />
+        <button
+          type="button"
+          onClick={startChat}
+          title={inNewChat
+            ? newChatTemp ? 'Switch to a regular chat' : 'Switch to a temporary chat'
+            : newChatTemp ? 'New temporary chat' : 'New chat'}
+          className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-tx transition-colors hover:bg-hov focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40"
+        >
+          {/* Both marks share one slot and cross over: the outgoing one turns and
+           * shrinks as the incoming one arrives, so one button reads as the pair
+           * it replaced without either glyph popping. */}
+          <span aria-hidden="true" className="relative grid size-4 shrink-0 place-items-center">
+            <Plus size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', newChatTemp ? '-rotate-90 scale-50 opacity-0' : 'rotate-0 scale-100 opacity-100')} />
+            <Clock size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', newChatTemp ? 'rotate-0 scale-100 opacity-100' : 'rotate-90 scale-50 opacity-0')} />
+          </span>
+          New chat
+        </button>
         <Btn icon={PanelLeftClose} title="Hide sidebar" onClick={toggle} />
       </div>
       <SearchInput value={q} set={setQ} label="Search titles and messages" placeholder="Search titles and messages" />
