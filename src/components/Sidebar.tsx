@@ -580,7 +580,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
           type="button"
           onClick={startChat}
           title={inNewChat
-            ? newChatTemp ? 'Switch to a regular chat' : 'Switch to a temporary chat'
+            ? newChatTemp ? 'Convert to permanent' : 'Convert to temporary'
             : newChatTemp ? 'New temporary chat' : 'New chat'}
           className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-tx transition-colors hover:bg-hov focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40"
         >
@@ -591,7 +591,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
             <Plus size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', newChatTemp ? '-rotate-90 scale-50 opacity-0' : 'rotate-0 scale-100 opacity-100')} />
             <Clock size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', newChatTemp ? 'rotate-0 scale-100 opacity-100' : 'rotate-90 scale-50 opacity-0')} />
           </span>
-          New chat
+          {inNewChat ? (newChatTemp ? 'Convert to permanent' : 'Convert to temporary') : 'New chat'}
         </button>
         <Btn icon={PanelLeftClose} title="Hide sidebar" onClick={toggle} />
       </div>
