@@ -26,7 +26,7 @@ const cleanCall = (value) => {
   if (!isObj(value)) return null
   // Keep the indicator (which tool ran, whether it failed, how long it took),
   // never its input or output.
-  const { arguments: _args, result: _result, ...rest } = value
+  const { arguments: _args, result: _result, recallStub: _stub, ...rest } = value
   return rest
 }
 

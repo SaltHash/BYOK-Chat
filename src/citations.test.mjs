@@ -60,3 +60,18 @@ test('extracts cited ids, checks coverage, and linkifies only known sources', ()
   assert.match(out, /\[S9\]/)
   assert.equal((out.match(/one\.example\/a/g) || []).length, 2)
 })
+
+test('recalled results contribute their sources like fresh calls', () => {
+  const recalledSearch = evidence().replace('[Source S1]', '[Source S7]').replace('[Source S2]', '[Source S8]')
+  const sources = c.collectMessageSources([
+    { calls: [{ name: 'recall_tool_result', arguments: '{"name":"search"}', result: recalledSearch }] },
+  ])
+  assert.deepEqual(sources.map((s) => s.citeId), ['S7', 'S8'])
+  assert.equal(sources[0].url, 'https://one.example/a')
+  const page = 'Page excerpt [Source S9] for https://three.example/page.\nTitle: Third\n<page_excerpt>\nbody text\n</page_excerpt>'
+  const withPage = c.collectMessageSources([
+    { calls: [{ name: 'recall_tool_result', arguments: '{"name":"fetch_page"}', result: page }] },
+  ])
+  assert.deepEqual(withPage.map((s) => s.citeId), ['S9'])
+  assert.deepEqual(c.citationCoverage('see [S9]', withPage).unknown, [])
+})

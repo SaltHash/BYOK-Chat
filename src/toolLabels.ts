@@ -5,6 +5,7 @@
 export const TOOL_LABELS: Record<string, string> = {
   ask: 'Question',
   search: 'Web search',
+  recall_tool_result: 'Recalled result',
   fetch_page: 'Page reader',
   time: 'Time',
   date: 'Date',

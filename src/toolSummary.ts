@@ -157,6 +157,7 @@ function phraseOf(call: TrailCall): string {
     case 'inline_poll': return 'added a question card'
     case 'prompt_chip': return 'added follow-up options'
     case 'use_skill': return 'loaded a skill'
+    case 'recall_tool_result': return 'recalled an earlier result'
     case 'create_skill': return 'saved a skill'
     case 'count': return 'counted text'
     case 'json': return 'formatted JSON'
@@ -181,6 +182,7 @@ function failedPhrase(call: TrailCall): string {
   const path = str(a.path)
   switch (call.name) {
     case 'search': return 'a web search failed'
+    case 'recall_tool_result': return 'a recall failed'
     case 'fetch_page': return 'a page read failed'
     case 'workspace_upsert': {
       const action = str(a.action) || 'create'

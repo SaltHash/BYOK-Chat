@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const { TOOLS } = await import('./meta.ts')
-const { executeTool, executeToolCalls, runToolLoop, stream, toolsFor, wire, searchWeb, fetchPage, formatPage, clearSessionCache, MAX_TOOL_RESULT_CHARS, TOOL_BUDGET_NOTE } = await import('./engine.ts')
+const { executeTool, executeToolCalls, runToolLoop, stream, toolsFor, wire, searchWeb, fetchPage, formatPage, clearSessionCache, MAX_TOOL_RESULT_CHARS, TOOL_BUDGET_NOTE, RECALL_TOOL_NAME } = await import('./engine.ts')
+const { recallEntries, recallCatalogue, findRecall, truncatedArgs, RECALL_ARG_CHARS } = await import('./toolRecall.ts')
 const store = await import('./store.ts')
 const { normSearch, searchCountOf, readerKeyOf, fetchOptsOf, pageSummaryEffortOf, helperEffortOf } = store
 const jsonResponse = (value) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
@@ -1499,4 +1500,46 @@ test('tool loop ignores provider reasoning deltas and keeps the text and tool fl
     assert.equal('reasoning' in result.rounds[0], false)
     assert.equal('finalReasoning' in result, false)
   } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
+})
+
+test('recall pulls an earlier result back by name and truncated arguments', () => {
+  const longQuery = `browser memory benchmark ${'x'.repeat(200)}`
+  const msgs = [
+    { id: 'a1', r: 'assistant', t: '', toolRounds: [{ text: '', calls: [
+      { id: 'c1', name: 'search', arguments: JSON.stringify({ query: longQuery, count: 4 }), result: 'evidence one' },
+      { id: 'c2', name: 'fetch_page', arguments: JSON.stringify({ url: 'https://example.com/a' }), result: 'page text' },
+    ] }] },
+    { id: 'a2', r: 'assistant', t: '', toolRounds: [{ text: '', calls: [
+      { id: 'c3', name: 'search', arguments: JSON.stringify({ query: 'vivaldi memory' }), result: 'evidence two' },
+      { id: 'c4', name: RECALL_TOOL_NAME, arguments: JSON.stringify({ name: 'search' }), result: 'evidence one' },
+    ] }] },
+  ]
+  // Each argument value is cut at 100 characters for matching and listing.
+  assert.equal(RECALL_ARG_CHARS, 100)
+  const cut = truncatedArgs({ query: longQuery })
+  assert.equal(cut.query.length, 101)
+  assert.ok(cut.query.endsWith('…'))
+  // A partial lookup with only the query finds the first search, even though
+  // the stored call also carried a count.
+  const hit = findRecall(msgs, 'search', { query: longQuery })
+  assert.equal(hit.status, 'found')
+  assert.equal(hit.entry.result, 'evidence one')
+  // No arguments at all is ambiguous when the tool ran more than once.
+  assert.equal(findRecall(msgs, 'search', {}).status, 'ambiguous')
+  // A miss names the same-name calls so the model can correct itself.
+  const miss = findRecall(msgs, 'search', { query: 'librewolf' })
+  assert.equal(miss.status, 'missing')
+  assert.equal(miss.candidates.length, 2)
+  // The catalogue lists earlier calls, newest first, and never lists a
+  // recall call itself.
+  const cat = recallCatalogue(msgs, {})
+  assert.ok(cat.startsWith('# Earlier tool results (recallable)'))
+  assert.ok(cat.includes('vivaldi memory'))
+  // No catalogue line lists a recall call itself (the intro names the tool).
+  assert.ok(!cat.split('\n').some((line) => line.startsWith('- recall_tool_result')))
+  assert.ok(cat.indexOf('vivaldi memory') < cat.indexOf('browser memory benchmark'))
+  // The recall tool is offered only when explicitly enabled (hidden, like
+  // use_skill), and the user-facing tool list does not gain it.
+  assert.ok(toolsFor({ [RECALL_TOOL_NAME]: true }, 'openai').some((t) => t.function.name === RECALL_TOOL_NAME))
+  assert.ok(!toolsFor(enabled, 'openai').some((t) => t.function.name === RECALL_TOOL_NAME))
 })

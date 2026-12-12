@@ -37,7 +37,7 @@ export function subscribeStorageWarning(callback: () => void): () => void {
 
 /** Persist payload version — single source for the zustand persist wrapper,
  *  durable migration metadata, and sync payloads. */
-export const STORE_VERSION = 33
+export const STORE_VERSION = 34
 
 export const isQuotaError = (x: unknown) =>
   !!x && ((x as { name?: unknown }).name === 'QuotaExceededError' || (x as { code?: unknown }).code === 22 || /quota/i.test(String((x as { message?: unknown })?.message ?? '')))
@@ -189,6 +189,10 @@ const PERSIST_LEAN = {
   alternatives: false,
   keepLog: true,
   logChars: 2000,
+  // The local copy keeps the small recall stub (truncated arguments and
+  // result size) so an earlier call can still be listed and recalled after
+  // a reload; sync copies keep it off and never carry the stub.
+  keepRecallStub: true,
 } as const
 
 export const pruneChatForPersist = <C extends PersistChat>(chat: C): C => {

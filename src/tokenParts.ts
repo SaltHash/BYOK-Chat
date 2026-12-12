@@ -22,9 +22,10 @@
  */
 
 import type { Attempt, Chat, Ep, Message } from './store'
+import { RECALL_HEADING, RECALL_TOOL_NAME } from './toolRecall'
 import { attemptCost } from './usage'
 
-export type TokenPartId = 'system' | 'skills' | 'toolDefs' | 'history' | 'docs' | 'prompt' | 'toolCalls' | 'reply' | 'reasoning'
+export type TokenPartId = 'system' | 'skills' | 'toolDefs' | 'history' | 'docs' | 'prompt' | 'toolCalls' | 'recall' | 'reply' | 'reasoning'
 export type TokenPartKind = 'input' | 'output'
 
 export type TokenPartDef = {
@@ -45,6 +46,7 @@ export const TOKEN_PARTS: TokenPartDef[] = [
   { id: 'docs', label: 'Attached files', kind: 'input', color: 'var(--c5)', note: 'Text extracted from the files attached to these messages.' },
   { id: 'prompt', label: 'Your message', kind: 'input', color: 'var(--c4)', note: 'The message a reply answered, without its attachments.' },
   { id: 'toolCalls', label: 'Tool calls', kind: 'input', color: 'var(--c3)', note: 'Tool arguments and results sent back to the model.' },
+  { id: 'recall', label: 'Recalled results', kind: 'input', color: 'var(--c1, var(--c5))', note: 'The short list of earlier tool calls sent with every request, plus any earlier result pulled back for this reply instead of running the call again.' },
   { id: 'reply', label: 'Reply', kind: 'output', color: 'var(--ac)', note: 'Answer text shown in the chat.' },
   { id: 'reasoning', label: 'Reasoning', kind: 'output', color: 'var(--c4)', note: 'Hidden output the provider bills: reasoning and tool-call arguments.' },
 ]
@@ -95,6 +97,23 @@ const toolChars = (m: Message): number =>
   (m.toolRounds ?? []).reduce((n, round) =>
     n + (round.calls ?? []).reduce((a, c) => a + (c.arguments?.length ?? 0) + String(c.result ?? '').length, 0), 0)
 
+/** Characters of this reply's tool payloads that were recall results rather
+ *  than fresh calls. Recall calls are excluded from the tool-call estimate
+ *  and counted on their own part instead. */
+const recallResultChars = (m: Message): number =>
+  (m.toolRounds ?? []).reduce((n, round) =>
+    n + (round.calls ?? []).filter((c) => c.name === RECALL_TOOL_NAME).reduce((a, c) => a + String(c.result ?? '').length, 0), 0)
+
+/** The short recall catalogue rides at the end of the system prompt (see
+ *  store.ts) but is its own small fixed cost, so it is measured apart from
+ *  the system text. Only the tail from its heading counts: everything before
+ *  it belongs to the system prompt. */
+const recallCatalogueChars = (sys: string): number => {
+  if (!sys) return 0
+  const at = sys.indexOf(RECALL_HEADING)
+  return at < 0 ? 0 : sys.length - at
+}
+
 /** The skill catalog is appended to the system prompt, but it is a separate
  *  fixed cost the reader can act on (turn skills off, trim descriptions), so
  *  it gets its own part instead of hiding inside the system prompt. */
@@ -111,18 +130,40 @@ const systemAndSkillsTokens = (
   if (sys !== '') {
     const at = sys.indexOf(SKILLS_SECTION)
     const skillChars = at < 0 ? 0 : sys.length - at
-    return { system: est(sys.length - skillChars, cpt), skills: est(skillChars, cpt) }
+    // The recall catalogue (see recallTokensOf) is its own part too; without
+    // cutting it out here it would inflate the system prompt and be counted
+    // twice once the recall part adds it back.
+    const recallChars = recallCatalogueChars(sys)
+    const rest = Math.max(0, sys.length - skillChars - recallChars)
+    return { system: est(rest, cpt), skills: est(skillChars, cpt) }
   }
   const frozenTotal = count(m.sysTokens)
   const skills = count(m.skillTokens) || fallbackSkillTokens
-  return { system: Math.max(0, frozenTotal - skills), skills }
+  const system = Math.max(0, frozenTotal - skills - count(m.recallTokens))
+  return { system, skills }
 }
 
 /** Tool-round tokens: measured from the payloads when they are still on the
- *  message, else the count frozen when the reply finished (`toolTokens`). */
+ *  message, else the count frozen when the reply finished (`toolTokens`).
+ *  Recall calls/results are left out here: they are measured on the recall
+ *  part below, and the frozen tool count already excludes them. */
 const toolRoundTokens = (m: Message, cpt: number): number => {
   const chars = toolChars(m)
-  return chars > 0 ? est(chars, cpt) : count(m.toolTokens)
+  if (chars > 0) return est(Math.max(0, chars - recallResultChars(m)), cpt)
+  return count(m.toolTokens)
+}
+
+/** Recall tokens for one reply: the standing catalogue (from the system
+ *  text when it survives, else the count frozen as `recallTokens`) plus the
+ *  earlier results this reply actually pulled back. */
+const recallTokensOf = (m: Message, cpt: number): number => {
+  const sys = m.sys ?? ''
+  const catalogue = sys !== '' ? est(recallCatalogueChars(sys), cpt) : count(m.recallTokens)
+  const pulled = est(recallResultChars(m), cpt)
+  // On a live reply the frozen count covers both halves from the start;
+  // with the payloads dropped the catalogue half of it is all that remains.
+  if (sys === '' && pulled === 0) return catalogue
+  return catalogue + pulled
 }
 
 const est = (chars: number, cpt: number): number => (chars > 0 ? Math.ceil(chars / cpt) : 0)
@@ -299,6 +340,7 @@ export function tokenSplit({ chats, chatId, eps = [], charsPerToken = 4, include
     estimates.docs = est(earlierDocs + askDocs, cpt)
     estimates.prompt = est(Math.max(0, askChars - askDocs), cpt)
     estimates.toolCalls = toolRoundTokens(m, cpt)
+    estimates.recall = recallTokensOf(m, cpt)
     // A reply restored from sync can have no text left to measure. Its prompt
     // tokens were still sent with the message it answered, so they land there
     // instead of making the bars disagree with the reported totals.

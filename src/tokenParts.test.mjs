@@ -42,7 +42,7 @@ test('a reply splits reported tokens across the parts that spent them', () => {
   assert.equal(s.totals.input, 650)
   assert.deepEqual(
     s.parts.filter((p) => p.kind === 'input').map((p) => p.id),
-    ['system', 'skills', 'toolDefs', 'history', 'docs', 'prompt', 'toolCalls'],
+    ['system', 'skills', 'toolDefs', 'history', 'docs', 'prompt', 'toolCalls', 'recall'],
   )
   // The estimates (281 tokens) scale to the reported 650, and integer rounding
   // stays on the largest part so the bars add up exactly.
@@ -103,4 +103,24 @@ test('failed attempts are never billable and research helpers are named', () => 
   assert.equal(isResearchHelper({ n: 'Alpha', m: 'm1', detail: 'The planning reply had no usable JSON, so asked for one strict planning turn.' }), true)
   assert.equal(isResearchHelper({ n: 'Alpha', m: 'm1' }), false)
   assert.equal(isResearchHelper({ n: 'Context compaction', m: 'Alpha · m1' }), false)
+})
+
+test('recall tokens are counted separately from tool calls', () => {
+  // Live reply: the catalogue tail of the system text plus the result pulled
+  // back this reply. The recall payload stays out of the tool-call part.
+  const cat = '\n\n# Earlier tool results (recallable)\n- search {"query":"x"} (~400 chars)'
+  const recalled = reply('a2', [{ n: 'Alpha', m: 'm1', tout: 10 }], {
+    sys: SYS.slice(0, 100) + cat,
+    toolRounds: [{ text: '', calls: [{ id: 'r1', name: 'recall_tool_result', arguments: '{"name":"search"}', result: 'q'.repeat(400) }] }],
+  })
+  const s = split([...earlier, ask, recalled])
+  // Catalogue (71 chars -> 18 tokens) + pulled result (400 chars -> 100 tokens).
+  assert.equal(partOf(s, 'recall').tokens, 118)
+  assert.equal(partOf(s, 'toolCalls').tokens, 5)
+  assert.equal(partOf(s, 'system').tokens, 26)
+  // Saved reply: the payloads are gone, the frozen recall count stands in.
+  const saved = reply('a3', [{ n: 'Alpha', m: 'm1', tout: 10 }], { sys: undefined, toolRounds: undefined, recallTokens: 118, toolTokens: 100 })
+  const s2 = split([...earlier, ask, saved])
+  assert.equal(partOf(s2, 'recall').tokens, 118)
+  assert.equal(partOf(s2, 'toolCalls').tokens, 100)
 })

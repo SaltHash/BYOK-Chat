@@ -173,6 +173,13 @@ export function collectMessageSources(rounds?: { calls: { name: string; argument
       } else if (call.name === 'fetch_page' && call.result) {
         const s = parsePageExcerpt(call.result)
         if (s) addSource(s)
+      } else if (call.name === 'recall_tool_result' && call.result) {
+        // A recalled result carries the earlier call's evidence text (with
+        // fresh ids assigned for this reply), so its sources resolve here
+        // exactly like a fresh search or page read would.
+        for (const s of parseSearchEvidence(call.result).sources) addSource(s)
+        const page = parsePageExcerpt(call.result)
+        if (page) addSource(page)
       }
     }
   }

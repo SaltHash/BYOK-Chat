@@ -24,7 +24,8 @@ import { withPinnedStandIn } from './pinnedWire'
 import { PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_MIN_SEARCHES, RESEARCH_REPORT_ASK, RESEARCH_TIERS, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, parseResearchPlan, planPreview, parseResearchRequest, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchMinAsk, researchKeepFullRounds, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTierId } from './research'
 export { tierOf, RESEARCH_TIERS }
 export type { ResearchState, ResearchTierId, ResearchPlan, ResearchPlanStep, ResearchQuestion, ResearchAnswer } from './research'
-import { collectMessageSources, citationCoverage, citationRule, createCiteIds, mergeSources } from './citations'
+import { collectMessageSources, citationCoverage, citationRule, createCiteIds, mergeSources, parseSearchEvidence, parsePageExcerpt } from './citations'
+import { RECALL_TOOL_NAME, recallCatalogue, findRecall, type RecallEntry } from './toolRecall'
 import { appendHint, getErrorCode, classifyModelError, type ErrorCode } from './errors'
 import { toggleBookmark } from './bookmarks'
 import { celebrate, normGlobalPrompt, normQualities, normQualityFavs, normQualityList, DEFAULT_QUALITIES, DEFAULT_QUALITY_FAVS, type GlobalPrompt, type Quality } from './flair'
@@ -84,7 +85,7 @@ export type Attempt = { n: string; m: string; detail?: string; ms?: number; err?
 export type Try = Attempt
 export type Attachment = { name: string; kind: 'img' | 'pdf' | 'txt' | 'media'; size: string; mime?: string; data?: string; text?: string; source?: string; pages?: number; /** Original extracted character count, before the per-file budget. */ chars?: number; /** The text in the prompt is a head/tail excerpt, not the whole file. */ truncated?: boolean; /** Neutral name shown to the model instead of the real file name. */ modelName?: string }
 export type Att = Attachment
-export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; /** System-prompt, skill-catalog, tool-definition and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; skillTokens?: number; toolDefTokens?: number; toolTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Sent in bare bones mode: only this message, with no system prompt, skill catalog, tool definitions or earlier turns. */ bare?: boolean; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
+export type Message = { id: string; r: 'user' | 'assistant'; t: string; at?: number; by?: string; /** Exact endpoint/model metadata captured when the reply is generated. */ epName?: string; model?: string; modelLabel?: string; effort?: string; /** Total input and output tokens across the reply. */ tokens?: number; /** Output tokens only, shown in the reply footer. */ tokensOut?: number; /** Total response time in milliseconds. */ took?: number; tps?: number; log?: Attempt[]; att?: Attachment[]; err?: boolean; trunc?: boolean; capped?: boolean; full?: string; ctx?: string[]; fx?: string; cmd?: string;  alts?: Snap[]; ai?: number; historyTokens?: number; explicitTokens?: number; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; sys?: string; /** System-prompt, skill-catalog, tool-definition and tool-round tokens frozen when the reply finished: the saved copy drops the text they measured. */ sysTokens?: number; skillTokens?: number; toolDefTokens?: number; toolTokens?: number; /** Recall catalogue plus pulled-back results, frozen when the reply finished (see toolRecall). */ recallTokens?: number; workspaceIds?: string[]; research?: ResearchState; /** The reader asked for a web search or a deep-research run with this prompt. Stored on the message, so no @call syntax is needed in its text. */ intent?: 'search' | 'research'; /** Sent in bare bones mode: only this message, with no system prompt, skill catalog, tool definitions or earlier turns. */ bare?: boolean; /** Kept visible under the header and added to the model context (see prefs.pinContext). */ pin?: boolean; /** This reply was interrupted by a closed tab and is waiting to resume. */ interrupted?: boolean; /** Sibling continuations after this message (see conversationTree). */ fork?: Fork }
 export type Msg = Message
 export type Snap = { t: string; by?: string; epName?: string; model?: string; modelLabel?: string; effort?: string; tokens?: number; tokensOut?: number; took?: number; tps?: number; log?: Try[]; err?: boolean; toolRounds?: { text: string; calls: ToolResult[] }[]; toolFinal?: string; workspaceIds?: string[] }
 export type ReplyMetric = 'tps' | 'tokens' | 'time' | 'cost'
@@ -602,8 +603,13 @@ const ZERO = (): Stats => ({ tin: 0, tout: 0, historyIn: 0, explicitIn: 0, sent:
 /** Two small counts frozen on a completed reply. The saved copy drops the
  *  system prompt and the tool payloads they measured (see storage/lean.ts), so
  *  the token breakdown would otherwise lose its largest parts on reload. */
-const frozenTokens = (system: string, rounds: { calls?: { arguments?: string; result?: string }[] }[], charsPerToken: number, toolDefChars = 0) => {
-  const chars = rounds.reduce((n, r) => n + (r.calls ?? []).reduce((a, c) => a + (c?.arguments?.length ?? 0) + String(c?.result ?? '').length, 0), 0)
+const frozenTokens = (system: string, rounds: { calls?: { name?: string; arguments?: string; result?: string }[] }[], charsPerToken: number, toolDefChars = 0, recallChars = 0) => {
+  // Recall calls/results are counted on their own part (see tokenParts), so
+  // the tool total freezes without them and the recall total with them.
+  const isRecall = (name?: string) => name === RECALL_TOOL_NAME
+  const calls = (rounds ?? []).flatMap((r) => r.calls ?? [])
+  const chars = calls.filter((c) => !isRecall(c?.name)).reduce((a, c) => a + (c?.arguments?.length ?? 0) + String(c?.result ?? '').length, 0)
+  const recallResultChars = calls.filter((c) => isRecall(c?.name)).reduce((a, c) => a + String(c?.result ?? '').length, 0)
   const cpt = Math.min(10, Math.max(1, Number(charsPerToken) || 4))
   // The skill catalog is appended to the system prompt; freeze its share so
   // the breakdown can still separate it after the prompt text is pruned.
@@ -614,6 +620,7 @@ const frozenTokens = (system: string, rounds: { calls?: { arguments?: string; re
     ...(skillChars > 0 ? { skillTokens: Math.max(1, Math.ceil(skillChars / cpt)) } : {}),
     ...(toolDefChars > 0 ? { toolDefTokens: Math.max(1, Math.ceil(toolDefChars / cpt)) } : {}),
     ...(chars > 0 ? { toolTokens: Math.max(1, Math.ceil(chars / cpt)) } : {}),
+    ...(recallChars + recallResultChars > 0 ? { recallTokens: Math.max(1, Math.ceil((recallChars + recallResultChars) / cpt)) } : {}),
   }
 }
 /* The permanent usage ledger is read once at store creation. It lives in its
@@ -2555,6 +2562,9 @@ export const useS = create<S>()(
         // search numbered its own results from S1, and the model's [S1] was
         // ambiguous. Kept across endpoint retries so ids stay stable.
         const citeIds = createCiteIds()
+        // Chars of recall catalogue sent in the system prompt (the token
+        // breakdown counts it separately from the system text).
+        let recallChars = 0
         // Context budgeting: the wire payload (not stored history) is trimmed
         // oldest-first so system + history fits the meter's limit minus a
         // reserve for the reply. The trim is reported in the process log.
@@ -2713,6 +2723,17 @@ export const useS = create<S>()(
             const citeStyle = normSearch(g.search).citeStyle
             system += `${system ? '\n\n' : ''}${citationRule({ inline: citeStyle !== 'off' })}`
           }
+          // Recall catalogue: the short list of earlier tool calls in this chat
+          // (name plus truncated arguments). It rides at the end of the
+          // system prompt so the token breakdown can measure it on its own
+          // part; the full results are only sent when the model pulls one back.
+          if (GF.tools && recallChars === 0) {
+            const cat = recallCatalogue(hist(), {})
+            if (cat.trim()) {
+              recallChars = cat.length
+              system += `${system ? '\n\n' : ''}${cat}`
+            }
+          }
         }
         // Which workspace this chat is working in. Without it the model has
         // no id to reuse and starts a second workspace, which made the files
@@ -2823,6 +2844,11 @@ export const useS = create<S>()(
                 // sandbox without its key or endpoint is not offered: an
                 // uncallable tool only invites the model to claim it ran code.
                 if (toolsAllowed && normCodeRun(g.codeRun).on && codeLanguagesOf(g.codeRun).length) base.run_code = true
+                // recall_tool_result is a hidden model capability (like use_skill):
+                // it only exists when tools are allowed and this chat already
+                // has earlier calls worth pulling back. Bare bones already
+                // returns {} above, so it stays off there.
+                if (toolsAllowed && recallCatalogue(hist(), {}).trim()) base[RECALL_TOOL_NAME] = true
                 // use_skill is a hidden model capability (not listed in Settings
                 // → Tools), and it does not depend on the Tools feature: skills
                 // still load in a chat with every tool switched off.
@@ -2858,6 +2884,52 @@ export const useS = create<S>()(
                   return `Skill: ${def.name}\n${def.instructions}`
                 },
                 [SKILL_CREATE_TOOL_NAME]: createSkillHandler,
+                // Pull back an earlier reply's tool result by name and
+                // arguments (each compared cut at 100 characters) instead of
+                // running the same search or page read again. The search is
+                // over the chat history excluding this live partial, so a
+                // call made in this very reply is never its own source.
+                [RECALL_TOOL_NAME]: ({ name: recallName, arguments: recallArgs }: { name?: string; arguments?: Record<string, unknown> }) => {
+                  const wanted = typeof recallName === 'string' ? recallName.trim() : ''
+                  if (!wanted) throw Error('Provide the exact earlier tool name to recall.')
+                  const prior = hist()
+                  const lookup = findRecall(prior, wanted, recallArgs ?? {})
+                  const listed = (e: RecallEntry) => `${e.name} ${JSON.stringify(e.args)}`
+                  if (lookup.status === 'missing') {
+                    if (!lookup.candidates.length) throw Error(`No earlier ${wanted} call in this chat to recall. Run the ${wanted} call instead.`)
+                    throw Error(`No earlier ${wanted} call matching ${JSON.stringify(recallArgs ?? {})}. Earlier ${wanted} calls were: ${lookup.candidates.map(listed).join('; ')}. Use one of those exact argument sets, or run a fresh ${wanted} call.`)
+                  }
+                  if (lookup.status === 'ambiguous') {
+                    throw Error(`Several earlier ${wanted} calls match. Narrow it with more arguments. Matches: ${lookup.matches.map(listed).join('; ')}.`)
+                  }
+                  const entry = lookup.entry
+                  if (entry.stub || !entry.result) {
+                    return `Earlier ${entry.name} call ${JSON.stringify(entry.args)} ran before this chat was saved, so only its summary survived (~${entry.resultChars.toLocaleString()} chars) and the full result is gone. Run ${entry.name} again with these arguments to fetch it fresh; do not repeat this recall.`
+                  }
+                  // A recalled search/page result carries source ids from the
+                  // reply that made it. Those ids would collide or dangle in
+                  // this reply, so number its sources afresh with this
+                  // reply's citeIds and rewrite the ids in the text; the
+                  // collections in citations.ts then resolve them normally.
+                  let text = entry.result
+                  if (entry.name === 'search') {
+                    const { sources } = parseSearchEvidence(text)
+                    if (sources.length) {
+                      text = text.replace(/\[Source (S\d+)\]/g, (_m, old: string) => {
+                        const src = sources.find((s) => s.citeId === old)
+                        return src ? `[Source ${citeIds.idFor(src.url)}]` : _m
+                      })
+                    }
+                  } else if (entry.name === 'fetch_page') {
+                    const page = parsePageExcerpt(text)
+                    if (page?.url) {
+                      const fresh = citeIds.idFor(page.url)
+                      const prefs = normSearch(get().search)
+                      text = formatPage({ url: page.url, title: page.title, text: page.snippet }, { citeId: fresh, inlineCites: prefs.citeStyle !== 'off' })
+                    }
+                  }
+                  return `Recalled result of an earlier ${entry.name} call ${JSON.stringify(entry.args)} (arguments cut at 100 characters). Reuse it instead of repeating the call unless it is stale:\n${text}`
+                },
                 search: async ({ query, count }: { query: string; count?: number }) => {
                   const prefs = normSearch(get().search)
                   if (typeof query !== 'string') throw Error('query must be a string')
@@ -3109,7 +3181,7 @@ export const useS = create<S>()(
                 const mode = p.effects.safety === 'ask' ? 'restricted' : normToolMode(g.toolMode)
                 // Skills are a model capability rather than a user-facing tool
                 // (see enabledTools), so the tool lock never withholds one.
-                if (call.name === SKILL_TOOL_NAME || call.name === SKILL_CREATE_TOOL_NAME) return true
+                if (call.name === SKILL_TOOL_NAME || call.name === SKILL_CREATE_TOOL_NAME || call.name === RECALL_TOOL_NAME) return true
                 // Off can be chosen while a reply is in flight; refuse at the
                 // boundary instead of letting a queued call slip through.
                 if (mode === 'off') return false
@@ -3143,7 +3215,7 @@ export const useS = create<S>()(
               // the tool result — a newly created workspace only has an id in
               // its result).
               const workspaceIds = extractWorkspaceIds(toolRounds.flatMap((r) => r.calls))
-              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt, toolDefChars), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut + ((x as any).cacheRead ?? 0) + ((x as any).cacheWrite ?? 0), tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
+              edit(id, mid, (m) => ({ ...m, ...frozenTokens(system, toolRounds, budgetOf().cpt, toolDefChars, recallChars), ...(speed != null ? { tps: speed } : {}), tokens: responseTokensIn + responseTokensOut + ((x as any).cacheRead ?? 0) + ((x as any).cacheWrite ?? 0), tokensOut: responseTokensOut, took: elapsed, effort, toolRounds, ...(toolRounds.length ? { toolFinal: x.text } : {}), ...(x.finish === 'length' || x.finish === 'max_tokens' ? { trunc: true } : {}), ...((x as { capped?: boolean }).capped ? { capped: true } : {}), workspaceIds: [...new Set([...(m.workspaceIds ?? []), ...workspaceIds])] }))
               break
             } catch (x: any) {
               if (r.stopped) break

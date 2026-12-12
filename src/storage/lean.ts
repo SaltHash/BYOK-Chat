@@ -18,6 +18,8 @@
  * No DOM, no store imports (persistence.ts and the sync modules both use it).
  */
 
+import { RECALL_TOOL_NAME, truncatedArgsJson } from '../toolRecall'
+
 type Obj = Record<string, unknown>
 
 export type LeanMessageOptions = {
@@ -37,6 +39,11 @@ export type LeanMessageOptions = {
   keepLog?: boolean
   /** Chars kept from each step's detail text (and its error). */
   logChars?: number
+  /** Keep a small recall stub on each call this copy saves: the truncated
+   *  arguments and the size of the dropped result, so a later reply can
+   *  still list the call and answer a recall honestly. Local copies only:
+   *  a stub never travels with sync (see PERSIST_LEAN). */
+  keepRecallStub?: boolean
 }
 
 export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -83,6 +90,22 @@ export function leanCall(value: unknown, opts: LeanMessageOptions = {}): Obj | n
   const argChars = Math.max(0, Number(opts.toolArgChars ?? 0) || 0)
   if (resultChars > 0 && typeof value.result === 'string') out.result = clip(value.result, resultChars)
   if (argChars > 0 && typeof value.arguments === 'string') out.arguments = clip(value.arguments, argChars)
+  // Recall needs to survive the save that drops the result: name, truncated
+  // arguments (each value cut at 100 chars by toolRecall) and the dropped
+  // size, never the text itself. Recall calls are skipped: they carry their
+  // own result, and listing them would list a copy of a copy.
+  if (opts.keepRecallStub && typeof value.name === 'string' && value.name && value.name !== RECALL_TOOL_NAME) {
+    const args = truncatedArgsJson(typeof value.arguments === 'string' ? value.arguments : value.arguments)
+    const resultCharsCount = typeof value.result === 'string' ? value.result.length : 0
+    if (args || resultCharsCount > 0) {
+      out.recallStub = {
+        name: value.name,
+        ...(args ? { arguments: args } : {}),
+        ...(resultCharsCount > 0 ? { resultChars: resultCharsCount } : {}),
+        ...(value.error === true ? { error: true } : {}),
+      }
+    }
+  }
   return out
 }
 
