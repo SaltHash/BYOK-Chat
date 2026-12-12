@@ -7,7 +7,7 @@ import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
 import { focusComposer, startPointerDrag } from '../hooks'
 import { useProcessLogEpoch } from '../uiSignals'
 import { followStep, stickAfterScroll } from '../throttle'
-import { FADE_MAX_TAIL, FADE_SPREAD, FADE_TAIL, fadeCutoff, fadeDelay, splitFadeUnits, splitWordGap } from '../streamFade'
+import { FADE_MAX_TAIL, FADE_SPREAD, FADE_TAIL, delayFor, fadeCutoff, newDelayMemo, resetDelayMemo, splitFadeUnits, splitWordGap } from '../streamFade'
 import { arrivalFadeMs, fadeMsOf, wordCount } from '../replyFade'
 import { CI, fmtDuration } from '../meta'
 import { toolLabel } from '../toolLabels'
@@ -595,7 +595,7 @@ const openTrails = new Map<string, boolean>()
  * leaves them alone and a release only re-parses the block at the end. The
  * block that just finished is kept in the live part for one more block, so its
  * last words can finish fading before it is committed as settled text. */
-function LiveBlocks({ text, fade, cites, fadeFrom = 0, fadeTail = FADE_TAIL }: { text: string; fade: number; cites?: CiteMap; fadeFrom?: number; fadeTail?: number }) {
+function LiveBlocks({ text, fade, cites, fadeFrom = 0, fadeTail = FADE_TAIL, sealed = false }: { text: string; fade: number; cites?: CiteMap; fadeFrom?: number; fadeTail?: number; /** A tool round closed this part: nothing more arrives, so no block is live. */ sealed?: boolean }) {
   const [settled, setSettled] = useState<string[]>([])
   const settledLen = settled.reduce((n, part) => n + part.length, 0)
   /* A retry can hand us a shorter buffer than the blocks already committed;
@@ -624,11 +624,16 @@ function LiveBlocks({ text, fade, cites, fadeFrom = 0, fadeTail = FADE_TAIL }: {
    * it will become instead of flashing its raw syntax. Settled blocks are
    * complete already, and carry no fade: their words were faded while they were
    * the live part. */
+  const newest = parts.length - 1
   return <>{parts.map((part, i) => {
-    const live = i >= valid.length
-    const from = live ? Math.max(0, fromInTail - before) : 0
+    const live = !sealed && i >= valid.length
+    const from = live ? Math.max(0, fromInTail - before) : Infinity
     if (live) before += wordCount(part)
-    return <Md key={i} t={part} blocks cites={cites} live={live} fade={live ? fade : 0} fadeFrom={from} fadeTail={fadeTail} />
+    /* The newest two blocks keep their fade spans after settling, so words
+     * still animating at the moment of commit do not snap. Their props are
+     * constant (fadeFrom Infinity, fixed tail), so the memoised Md skips them. */
+    const fading = live || i >= newest - 1
+    return <Md key={i} t={part} blocks cites={cites} live={live} fade={fading ? fade : 0} fadeFrom={from} fadeTail={live ? fadeTail : FADE_TAIL} />
   })}</>
 }
 
@@ -692,7 +697,13 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
    * without turning every settled word of a long reply into a span. */
   const burstFrom = wordCount(text.slice(0, Math.max(0, Math.min(paced.from, text.length))))
   const burstWords = wordCount(text, Math.max(0, Math.min(paced.from, text.length)))
-  const fadeTail = Math.max(FADE_TAIL, Math.min(FADE_MAX_TAIL, burstWords))
+  /* The window never shrinks while words may still be animating: a smaller one
+   * would drop the spans of words from the last burst mid-fade. */
+  const tailMemo = useRef({ tail: FADE_TAIL, at: 0 })
+  const wantTail = Math.max(FADE_TAIL, Math.min(FADE_MAX_TAIL, burstWords))
+  const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  if (wantTail >= tailMemo.current.tail || nowMs - tailMemo.current.at > 900) tailMemo.current = { tail: wantTail, at: nowMs }
+  const fadeTail = tailMemo.current.tail
   /* The pieces around the rounds that have already committed, cut from the
    * paced text at the offsets the saved rounds mark. Rounds that the paced
    * text has not reached yet are still shown by the activity indicator.
@@ -710,11 +721,17 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
     <div className={cx('sd-stream md leading-7', !md && 'whitespace-pre-wrap')} style={style}>
       {parts.map((part, i) => {
         const live = i === parts.length - 1
+        // Only the newest two pieces can still have words fading in.
+        const fading = i >= parts.length - 2 ? fadeMs : 0
+        const offset = text.length - part.text.length
         return (
           <Fragment key={i}>
-            {part.text && (live
-              ? md ? <LiveBlocks text={part.text} fade={fadeMs} cites={cites} fadeFrom={Math.max(0, burstFrom - wordCount(text.slice(0, Math.max(0, text.length - part.text.length))))} fadeTail={fadeTail} /> : <StreamedText text={part.text} fadeMs={fadeMs} from={paced.from - (text.length - part.text.length)} />
-              : md ? <Md t={part.text} blocks cites={cites} /> : <span>{part.text}</span>)}
+            {/* A piece sealed by a tool round keeps the component it was
+                streamed with. Swapping it for a plain <Md>/<span> destroyed the
+                fade spans and re-created every text node at the handoff. */}
+            {part.text && (md
+              ? <LiveBlocks text={part.text} fade={fading} cites={cites} sealed={!live} fadeFrom={live ? Math.max(0, burstFrom - wordCount(text.slice(0, Math.max(0, offset)))) : Infinity} fadeTail={live ? fadeTail : FADE_TAIL} />
+              : <StreamedText text={part.text} fadeMs={fading} from={live ? paced.from - offset : Infinity} tail={live ? fadeTail : FADE_TAIL} />)}
             {part.calls.length > 0 && <ToolTrail calls={part.calls} stateKey={`${mid}:${i}`} />}
             {/* A figure the round already produced is drawn as soon as the round
                 commits, not when the last word lands: the prose written beside
@@ -732,14 +749,16 @@ function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: 
   )
 }
 
-function StreamedText({ text, fadeMs, from = 0 }: { text: string; fadeMs: number; from?: number }) {
+function StreamedText({ text, fadeMs, from = 0, tail = FADE_TAIL }: { text: string; fadeMs: number; from?: number; tail?: number }) {
+  const memo = useRef(newDelayMemo())
+  resetDelayMemo(memo.current, text.length)
   // Fade off: one text node, no per-word spans to build or lay out.
   if (!fadeMs) return <>{text}</>
   /* Only the newest words keep a span, as in the markdown plugin: a word needs
    * one only while it is new, and the rest of a long reply would otherwise be
    * rebuilt as hundreds of spans on every released word. */
   const units = splitFadeUnits(text)
-  const cutoff = fadeCutoff(units.length)
+  const cutoff = fadeCutoff(units.length, tail)
   const at = Math.max(0, from)
   let base = units.length
   for (let i = 0, pos = 0; i < units.length; i++) {
@@ -760,7 +779,7 @@ function StreamedText({ text, fadeMs, from = 0 }: { text: string; fadeMs: number
         const { word, gap } = splitWordGap(unit)
         return (
           <Fragment key={i}>
-            <span className="sd-fade" style={{ '--sd-fade-delay': `${fadeDelay(i, burst, units.length - burst)}ms` } as CSSProperties}>{word}</span>
+            <span className="sd-fade" style={{ '--sd-fade-delay': `${delayFor(memo.current, i, burst, units.length - burst)}ms` } as CSSProperties}>{word}</span>
             {gap}
           </Fragment>
         )
@@ -836,7 +855,7 @@ function useElapsedSince(start: number, on = true): string {
  * newest thing happening. It is only mounted while the reply is waiting on
  * something (see `active`), so it has no finished form: a settled step keeps
  * its place in the trail, where it stays readable afterwards. */
-function ActionIndicator({ calls, block, startedAt }: { calls: TrailCall[]; block?: boolean; startedAt: number }) {
+function ActionIndicator({ calls, block, startedAt, hidden = false }: { calls: TrailCall[]; block?: boolean; startedAt: number; /** Text is arriving: keep the row's space, fade it out. */ hidden?: boolean }) {
   const searchPrefs = useS((s) => s.search)
   const activity = activityOf(calls, { perSearch: (c) => searchCountOf(searchPrefs, trailArgs(c.arguments).count) })
   // One clock for the whole response, not the current step: it counts from when
@@ -848,7 +867,8 @@ function ActionIndicator({ calls, block, startedAt }: { calls: TrailCall[]; bloc
   // assistive tech.
   return (
     <span
-      className={cx('activity', block && 'mt-2 block')}
+      className={cx('activity transition-opacity duration-200', block && 'mt-2 block', hidden && 'opacity-0')}
+      aria-hidden={hidden || undefined}
       data-live=""
     >
       <MorphIcon kind={activity.kind} />
@@ -1408,7 +1428,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
                 </div>
               )}
               <span className="sr-only" role="status">{announceDone ? 'Reply finished' : ''}</span>
-              {active && <ActionIndicator calls={runningCalls} block={!!m.t} startedAt={m.at ?? Date.now()} />}
+              {runningNow && <ActionIndicator calls={runningCalls} block={!!m.t || !!liveChunks?.length} startedAt={m.at ?? Date.now()} hidden={!active} />}
             </>
           )
         })()}
@@ -1844,6 +1864,17 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     }
   }, [])
   useEffect(() => () => followBottom.cancel(), [followBottom])
+  /* Anything that makes the transcript taller (streamed words, an expanded
+   * trail, a figure loading) keeps a reader who is at the end at the end. */
+  const colRef = useRef<HTMLDivElement>(null)
+  const hasMsgs = !!c?.msgs.length
+  useEffect(() => {
+    const el = colRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => { if (stick.current) followBottom.call() })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [hasMsgs, s.chat, followBottom])
   useEffect(() => {
     // A sidebar jump owns the scroll position for its highlight window.
     if (useS.getState().flashMsg) return
@@ -2232,7 +2263,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               other chat does, so the two canvases never look alike. */}
           <div ref={box} onScroll={(e) => { if (quote) setQuote(null); onScrollBox(e) }} onMouseUp={captureQuote} className="absolute inset-0 overflow-y-auto overflow-x-auto" style={{ paddingBottom: composerH + (empty ? 32 : 56) }}>
             {c && c.msgs.length ? (
-              <div className="mx-auto flex flex-col" style={{ maxWidth: CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: 'var(--ui-msg-gap)' }}>
+              <div ref={colRef} className="mx-auto flex flex-col" style={{ maxWidth: CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: 'var(--ui-msg-gap)' }}>
                 {windowFrom > 0 && (
                   <div className="flex justify-center pb-2">
                     <Pill onClick={showEarlier}>

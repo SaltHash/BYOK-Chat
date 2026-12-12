@@ -42,12 +42,12 @@ const WHOLE = new Set(['pre', 'table', 'blockquote', 'img'])
 const MATH = /(^|\s)(katex|katex-display|math|math-inline|math-display|mermaid)(\s|$)/
 
 /** How many of a document's most recent units keep a fade span. */
-export const FADE_TAIL = 64
+export const FADE_TAIL = 480
 /** The largest window a single burst may fade. A fast model can hand over a
  *  whole page in one frame; staggering that many words is still cheap because
  *  each span animates only opacity and transform, but past this the wave is
  *  longer than a reader will wait, so it is capped. */
-export const FADE_MAX_TAIL = 320
+export const FADE_MAX_TAIL = 640
 /** Milliseconds between neighbouring words inside one release burst. */
 export const FADE_STEP = 9
 /** Longest delay any word in a burst may carry. */
@@ -71,6 +71,41 @@ export function fadeDelay(index: number, from: number, count = 0, step: number =
    * the same wall time whatever the burst size. */
   const per = count > 1 ? Math.min(step, spread / (count - 1)) : step
   return Math.round(Math.min(dx * per, spread))
+}
+
+/* The window start slides in steps, not one word at a time. react-markdown
+ *  keys generated siblings `tag-count`, so every time the first span collapses
+ *  into plain text all later spans are renumbered and React hands the newest
+ *  word the DOM node of an older, finished one: it shows with no fade. Fewer,
+ *  larger steps make that (rare) renumbering a once-per-64-words event. */
+export const FADE_SNAP = 64
+export function fadeWindowStart(total: number, tail: number = FADE_TAIL): number {
+  return Math.floor(fadeCutoff(total, tail) / FADE_SNAP) * FADE_SNAP
+}
+
+/** A unit's delay is decided once, when its span first appears. Recomputing it
+ *  on later frames changed `animation-delay` on a running animation, which
+ *  rewinds or fast-forwards it. */
+export type DelayMemo = { map: Map<number, number>; len: number }
+export const newDelayMemo = (): DelayMemo => ({ map: new Map(), len: 0 })
+/** Forget everything when the document restarted (a retry rewrote it shorter). */
+export function resetDelayMemo(memo: DelayMemo, len: number): void {
+  if (len < memo.len) memo.map.clear()
+  memo.len = len
+}
+export function delayFor(memo: DelayMemo | undefined, index: number, burst: number, count: number): number {
+  const fresh = fadeDelay(index, burst, count)
+  if (!memo) return fresh
+  const known = memo.map.get(index)
+  if (known !== undefined) return known
+  memo.map.set(index, fresh)
+  if (memo.map.size > 4096) {
+    for (const k of memo.map.keys()) {
+      if (k < index - 1024) memo.map.delete(k)
+      else break
+    }
+  }
+  return fresh
 }
 
 type Node = {
@@ -177,14 +212,15 @@ function collect(n: Node, out: Unit[], from: number): number {
 /** Wrap (or class-name) only the units at or after `keep`'s cutoff. `from` is
  *  the first unit of the newest release burst: units before it still keep a
  *  span (so a re-parse reuses their DOM), but they carry no delay. */
-function fadeTail(tree: Node, keep: number, from: number): void {
+function fadeTail(tree: Node, keep: number, from: number, memo?: DelayMemo): void {
   const units: Unit[] = []
   const total = collect(tree, units, 0)
-  const cutoff = fadeCutoff(total, keep)
+  const cutoff = fadeWindowStart(total, keep)
   if (total <= cutoff) return
-  const burst = Math.max(cutoff, Number.isFinite(from) ? Math.max(0, from) : 0)
+  /* `Infinity` means "nothing was released now": every delay is 0. */
+  const burst = from === Infinity ? Infinity : Math.max(cutoff, Number.isFinite(from) ? Math.max(0, from) : 0)
   /* How many units this burst released: the delay wave is fitted to it. */
-  const count = Math.max(0, total - burst)
+  const count = burst === Infinity ? 0 : Math.max(0, total - burst)
   /* Replacements are applied per parent, from the last child backwards, so the
    * offsets of the ones still to do stay valid. */
   const edits = new Map<Node, { index: number; nodes: Node[] }[]>()
@@ -196,7 +232,7 @@ function fadeTail(tree: Node, keep: number, from: number): void {
 
   for (const unit of units) {
     if (!unit.units) {
-      if (unit.start >= cutoff && unit.node) addFadeClass(unit.node, fadeDelay(unit.start, burst, count))
+      if (unit.start >= cutoff && unit.node) addFadeClass(unit.node, delayFor(memo, unit.start, burst, count))
       continue
     }
     const from = cutoff - unit.start
@@ -212,7 +248,7 @@ function fadeTail(tree: Node, keep: number, from: number): void {
           nodes.push({ type: 'text', value: plain })
           plain = ''
         }
-        const delay = fadeDelay(unit.start + u, burst, count)
+        const delay = delayFor(memo, unit.start + u, burst, count)
         const { word, gap } = splitWordGap(part)
         nodes.push({ type: 'element', tagName: 'span', properties: { className: [FADE], ...(delay > 0 ? { style: `--sd-fade-delay:${delay}ms` } : {}) }, children: [{ type: 'text', value: word }] })
         // The gap is its own text node, never part of the span: see splitWordGap.
@@ -231,7 +267,7 @@ function fadeTail(tree: Node, keep: number, from: number): void {
   }
 }
 
-export function rehypeFade(tail: number = FADE_TAIL, from = 0) {
+export function rehypeFade(tail: number = FADE_TAIL, from = 0, memo?: DelayMemo) {
   const keep = typeof tail === 'number' && Number.isFinite(tail) && tail > 0 ? tail : FADE_TAIL
-  return (tree: Node) => { fadeTail(tree, keep, from) }
+  return (tree: Node) => { fadeTail(tree, keep, from, memo) }
 }

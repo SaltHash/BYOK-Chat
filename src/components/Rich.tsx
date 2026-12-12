@@ -1,4 +1,4 @@
-import { createElement, memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, createElement, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -7,7 +7,7 @@ import remarkEmoji from 'remark-emoji'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remend from 'remend'
-import { FADE_TAIL, rehypeFade } from '../streamFade'
+import { FADE_TAIL, newDelayMemo, rehypeFade, resetDelayMemo, type DelayMemo } from '../streamFade'
 import { Check, Copy, FileText, ImageOff } from 'lucide-react'
 import { Btn, cx, ImageLightbox, TextLightbox, ZoomableImage } from './ui'
 import { loadChunk } from '../chunkLoad'
@@ -16,6 +16,12 @@ import { friendlyFileName, promptNameOf } from '../attachments'
 import type { CiteSource } from '../citations'
 
 export type CiteMap = { sources: CiteSource[]; onCite?: (citeId: string) => void }
+
+/* Per-render state the element renderers need. It travels through context so
+ * the renderers themselves are module-level and keep one identity: a renderer
+ * rebuilt per render is a new component type to React, which remounts every
+ * element it draws (and replays any fade on them). */
+const RichCtx = createContext<{ bare: boolean; cites?: CiteMap; live: boolean }>({ bare: false, live: false })
 
 /** A file citation in a reply ([Paste 1], [Image 2], or an older [file-1]).
  *  Clicking it opens the file it names. The attachment is resolved on click:
@@ -368,7 +374,7 @@ function RemoteImage({ src, alt, title, className }: { src?: string; alt?: strin
   )
 }
 
-const makeC = (bare: boolean, cites: CiteMap | undefined, live: boolean): any => ({
+const makeC = (): any => ({
   h1: E('h1', 'mb-3 mt-8 font-display text-[1.6rem] font-semibold leading-tight tracking-[-0.015em]'),
   h2: E('h2', 'mb-2.5 mt-7 font-display text-xl font-semibold tracking-[-0.01em]'),
   h3: E('h3', 'mb-2 mt-5 font-display text-lg font-semibold'),
@@ -386,7 +392,8 @@ const makeC = (bare: boolean, cites: CiteMap | undefined, live: boolean): any =>
   li: E('li', 'pl-1 [&>ol]:my-1 [&>p]:my-1 [&>ul]:my-1'),
   input: ({ type, checked }: any) => (type === 'checkbox'
     ? <span role="checkbox" aria-label="Task complete" aria-checked={!!checked} aria-disabled="true" className={cx('mr-2 inline-grid size-4 translate-y-0.5 place-items-center rounded border', checked ? 'border-ac bg-ac text-acx' : 'border-mu/50 text-transparent')}>{checked && <Check size={12} strokeWidth={3} />}</span> : null),
-  a: ({ node, href, children, ...p }: any) => {
+  a: function MdLink({ node, href, children, ...p }: any) {
+    const { cites, live } = useContext(RichCtx)
     // Attachment citations ([file-1], [file-2.pdf]) render as their own pill:
     // neutral surface, file icon, no link behaviour and no source styling.
     if (typeof href === 'string' && href.startsWith('#file-cite:')) {
@@ -434,9 +441,12 @@ const makeC = (bare: boolean, cites: CiteMap | undefined, live: boolean): any =>
     </a>
     : <a {...p} href={href} target="_blank" rel="noopener noreferrer nofollow" className={link}>{children}</a>)
   },
-  img: ({ node, src, alt, title, className }: any) => (live && !src
+  img: function MdImg({ node, src, alt, title, className }: any) {
+    const { live } = useContext(RichCtx)
+    return (live && !src
     ? <span className={cx('my-3 inline-flex items-center gap-2 rounded-xl border border-bor bg-surf px-3 py-2 text-xs text-mu', className)}><ImageOff size={14} className="shrink-0 text-ac" aria-hidden="true" />{alt ? `Loading ${alt}…` : 'Loading image…'}</span>
-    : <RemoteImage src={src} alt={alt} title={title} className={className} />),
+    : <RemoteImage src={src} alt={alt} title={title} className={className} />)
+  },
   /* The fade plugin marks a table as one unit when it appears mid-stream, so
    * the class belongs on the scroll card rather than inside it: otherwise the
    * rounded surface sits fully opaque for a beat while the rows fade in. */
@@ -450,12 +460,16 @@ const makeC = (bare: boolean, cites: CiteMap | undefined, live: boolean): any =>
   dt: E('dt', 'font-semibold'),
   dd: E('dd', 'ml-5 text-mu'),
   section: ({ node, className, ...p }: any) => createElement('section', { ...p, className: cx('data-footnotes' in p && 'mt-6 text-sm text-mu [&_h2]:sr-only [&_ol]:list-decimal [&_ol]:pl-5', className) }),
-  pre: ({ node, children, className }: any) => {
+  pre: function MdPre({ node, children, className }: any) {
+    const { bare } = useContext(RichCtx)
     const c = node?.children?.[0]
     const lang = /language-([\w+-]+)/.exec((c?.properties?.className ?? []).join(' '))?.[1] ?? ''
     return <Code lang={lang} code={c ? txt(c).replace(/\n$/, '') : ''} node={c} bare={bare} className={className}>{children}</Code>
   },
 })
+
+/* Built once. Everything per-render is read from RichCtx. */
+const COMPONENTS = makeC()
 
 export default memo(function Rich({ t, bare = false, cites, blocks = false, live = false, fade = 0, fadeFrom = 0, fadeTail = FADE_TAIL }: { t: string; bare?: boolean; cites?: CiteMap; blocks?: boolean; live?: boolean; /** Fade-in duration in ms for a streaming reply; 0 disables it. */ fade?: number; /** First word of the newest release burst; earlier words fade with no delay. */ fadeFrom?: number; /** How many trailing words keep a fade span (a whole burst, not just a tail). */ fadeTail?: number }) {
   /* A block that is still streaming is never balanced markdown. `remend` — the
@@ -479,9 +493,10 @@ export default memo(function Rich({ t, bare = false, cites, blocks = false, live
   }) : t), [t, live])
   const [katexReady, setKatexReady] = useState(() => katexPlugins !== null)
   const [highlightReady, setHighlightReady] = useState(() => highlightPlugins !== null)
-  // Rebuilding the ~30 element renderers on every streamed word is pure churn;
-  // they only depend on the rarely-changing bare/cites props.
-  const components = useMemo(() => makeC(bare, cites, live), [bare, cites, live])
+  const ctx = useMemo(() => ({ bare, cites, live }), [bare, cites, live])
+  // Fade delays are fixed per word when it first appears (see streamFade.ts).
+  const delays = useRef<DelayMemo>(newDelayMemo())
+  resetDelayMemo(delays.current, t.length)
   const wantsMath = hasMath(src)
   useEffect(() => {
     if (!wantsMath || katexReady) return
@@ -510,17 +525,19 @@ export default memo(function Rich({ t, bare = false, cites, blocks = false, live
     ]
     // A rehype plugin is an attacher: this wrapper builds one for the current
     // duration window and burst start, so unified still calls it with the tree.
-    return fadeOn ? [...base, () => rehypeFade(fadeTail, fadeFrom)] : base
+    return fadeOn ? [...base, () => rehypeFade(fadeTail, fadeFrom, delays.current)] : base
   }, [katexReady, highlightReady, fadeOn, fadeTail, fadeFrom])
   const body = (
+    <RichCtx.Provider value={ctx}>
     <ReactMarkdown
       remarkPlugins={BASE_PLUGINS}
       remarkRehypeOptions={{ clobberPrefix: '' }}
       rehypePlugins={rehypePlugins}
-      components={components}
+      components={COMPONENTS}
     >
       {src}
     </ReactMarkdown>
+    </RichCtx.Provider>
   )
   /* The duration the caller handed us is set here as well as on their own
    * container: a fade span reads `--sd-fade-ms` from its nearest ancestor that

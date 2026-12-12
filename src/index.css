@@ -787,7 +787,10 @@ html[data-mode="dark"] canvas.artifact-canvas { filter: brightness(0.92); }
    single release brought in carry `--sd-fade-delay` (set by the renderer), so
    a paragraph that landed in one frame resolves as a short wave rather than
    one flash; words released one at a time carry no delay. */
-.sd-fade { animation: sd-fade-in 200ms cubic-bezier(.22, 1, .36, 1) both; animation-duration: var(--sd-fade-ms, 200ms); animation-delay: var(--sd-fade-delay, 0ms); }
+/* `backwards` fill: hidden while waiting out its delay, and no persistent end
+   * state, so dropping the class afterwards (a span collapsing to plain text)
+   * changes nothing on screen. */
+.sd-fade { animation: sd-fade-in 200ms cubic-bezier(.22, 1, .36, 1) backwards; animation-duration: var(--sd-fade-ms, 200ms); animation-delay: var(--sd-fade-delay, 0ms); }
 /* A fade span is one word: inline-block gives it a transform box without
    shifting where the line breaks. The whitespace after the word is a separate
    text node in the renderer, never part of the span: an inline-block trims the
@@ -799,7 +802,7 @@ span.sd-fade { display: inline-block; }
    the body fades once as a unit. It sits on an inline container, where a
    transform would not apply, so it animates opacity alone — the word fade's
    rise would silently do nothing here and read as a different effect. */
-.sd-fade-body { animation: sd-fade-body-in 200ms ease-out both; animation-duration: var(--sd-fade-ms, 200ms); }
+.sd-fade-body { animation: sd-fade-body-in 200ms ease-out backwards; animation-duration: var(--sd-fade-ms, 200ms); }
 @keyframes sd-fade-body-in { from { opacity: 0; } to { opacity: 1; } }
 /* A streaming body is re-rendered every frame; containing it keeps that work
    from invalidating the finished replies above and below it. Layout and style
