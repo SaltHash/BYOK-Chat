@@ -1,33 +1,34 @@
 <!doctype html>
-<html lang="en" data-theme="twilight" data-mode="dark" data-t="twilight">
+<html lang="en" data-theme="ridge" data-mode="dark" data-t="ridge">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="description" content="A customizable, browser-based chat client with your own model endpoints, tools, MCP servers, and local-first storage." />
-    <meta name="theme-color" content="#0F1020" />
+    <meta name="theme-color" content="#1B1612" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="BYOK" />
 
-    <style>html { background: #0F1020; }</style>
+    <style>html { background: #1B1612; }</style>
     <script data-theme-boot>
       /* Paint the saved family and mode before the stylesheet or React can
-       * mount. Twilight with System mode is the default, so a fresh install
+       * mount. Ridge with System mode is the default, so a fresh install
        * follows the OS immediately; headless boots assume dark. The family
        * carries its own fonts, so custom presets restore their type here too. */
       (() => {
         const root = document.documentElement
         const meta = document.querySelector('meta[name="theme-color"]')
-        const families = ['twilight', 'gold', 'verdigris', 'plum']
-        const familyOfLightKey = { 'twilight-light': 'twilight', 'gold-day': 'gold', 'verdigris-day': 'verdigris', 'plum-day': 'plum' }
-        const darkKeys = { twilight: 'twilight', gold: 'gold', verdigris: 'verdigris', plum: 'plum' }
-        const lightKeys = { twilight: 'twilight-light', gold: 'gold-day', verdigris: 'verdigris-day', plum: 'plum-day' }
+        const families = ['ridge', 'twilight', 'gold', 'verdigris', 'plum']
+        const familyOfLightKey = { 'ridge-day': 'ridge', 'twilight-light': 'twilight', 'gold-day': 'gold', 'verdigris-day': 'verdigris', 'plum-day': 'plum' }
+        const darkKeys = { ridge: 'ridge', twilight: 'twilight', gold: 'gold', verdigris: 'verdigris', plum: 'plum' }
+        const lightKeys = { ridge: 'ridge-day', twilight: 'twilight-light', gold: 'gold-day', verdigris: 'verdigris-day', plum: 'plum-day' }
         const legacy = {
-          claude: 'gold', obsidian: 'verdigris', graphite: 'twilight', paper: 'twilight',
-          sage: 'verdigris', frost: 'twilight', sunset: 'gold', nord: 'gold',
-          amoled: 'verdigris', sepia: 'gold', porcelain: 'twilight', sand: 'gold',
+          claude: 'gold', obsidian: 'verdigris', graphite: 'ridge', paper: 'ridge',
+          sage: 'verdigris', frost: 'ridge', sunset: 'gold', nord: 'gold',
+          amoled: 'verdigris', sepia: 'gold', porcelain: 'ridge', sand: 'gold',
         }
         const backgrounds = {
+          ridge: '#1B1612', 'ridge-day': '#F5EFE6',
           twilight: '#0F1020', 'twilight-light': '#F6F6FC',
           gold: '#14120E', 'gold-day': '#FAF6EC',
           verdigris: '#0C1412', 'verdigris-day': '#F3F8F6',
@@ -38,6 +39,7 @@
         const serif = 'ui-serif, Georgia, Cambria, "Times New Roman", serif'
         const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
         const familyFonts = {
+          ridge: ['Fraunces', 'Figtree', 'IBM Plex Mono'],
           twilight: ['Gabarito', 'Onest', 'DM Mono'],
           gold: ['Fraunces', 'Instrument Sans', 'Martian Mono'],
           verdigris: ['Bricolage Grotesque', 'Hanken Grotesk', 'Spline Sans Mono'],
@@ -52,7 +54,7 @@
         const isHex = (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
         let bootFontOverrides = null
         const applyFonts = (fonts, family) => {
-          const fallback = familyFonts[family] || familyFonts.twilight
+          const fallback = familyFonts[family] || familyFonts.ridge
           const merged = { ...(fonts || {}), ...(bootFontOverrides || {}) }
           const display = merged.display || fallback[0]
           const body = merged.body || fallback[1]
@@ -69,13 +71,13 @@
           root.style.backgroundColor = background
           meta?.setAttribute('content', background)
         }
-        const twilight = () => paint(backgrounds.twilight, 'dark', 'twilight', 'twilight')
+        const ridge = () => paint(backgrounds.ridge, 'dark', 'ridge', 'ridge')
         try {
           const parsed = JSON.parse(localStorage.getItem('byok.v1') || 'null')
           const state = parsed && typeof parsed === 'object' && parsed.state && typeof parsed.state === 'object'
             ? parsed.state
             : parsed
-          if (!state || typeof state !== 'object') { twilight(); return }
+          if (!state || typeof state !== 'object') { ridge(); return }
           const storedMode = state.themeMode === 'light' || state.themeMode === 'dark' ? state.themeMode : 'system'
           const prefersDark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches : true
           const mode = storedMode === 'system' ? (prefersDark ? 'dark' : 'light') : storedMode
@@ -84,25 +86,25 @@
           const stored = mode === 'light' ? state.themeLight : state.themeDark
           if (stored === 'custom') {
             const colors = mode === 'light' ? state.customLightColors : state.customDarkColors
-            if (!colors || typeof colors !== 'object' || !paletteKeys.every((name) => isHex(colors[name]))) { twilight(); return }
+            if (!colors || typeof colors !== 'object' || !paletteKeys.every((name) => isHex(colors[name]))) { ridge(); return }
             for (const name of paletteKeys) root.style.setProperty(`--${name}`, colors[name].toLowerCase())
             if (isHex(colors.bor)) root.style.setProperty('--bor', colors.bor.toLowerCase())
             if (isHex(colors.bors)) root.style.setProperty('--bors', colors.bors.toLowerCase())
             const custom = mode === 'light' ? state.customLightTheme : state.customDarkTheme
-            const customBase = custom && typeof custom.base === 'string' ? custom.base.replace(/-day$|-light$/, '') : 'twilight'
-            applyFonts(custom && custom.fonts, families.includes(customBase) ? customBase : 'twilight')
+            const customBase = custom && typeof custom.base === 'string' ? custom.base.replace(/-day$|-light$/, '') : 'ridge'
+            applyFonts(custom && custom.fonts, families.includes(customBase) ? customBase : 'ridge')
             root.style.colorScheme = mode
             paint(colors.bg.toLowerCase(), mode, 'custom', 'custom')
             return
           }
-          const mapped = typeof stored === 'string' ? legacy[stored] || stored : 'twilight'
+          const mapped = typeof stored === 'string' ? legacy[stored] || stored : 'ridge'
           const raw = mode === 'light' ? familyOfLightKey[mapped] || mapped : mapped
-          const family = families.includes(raw) ? raw : 'twilight'
+          const family = families.includes(raw) ? raw : 'ridge'
           const key = mode === 'light' ? lightKeys[family] : darkKeys[family]
           applyFonts(null, family)
           paint(backgrounds[key], mode, family, key)
         } catch {
-          twilight()
+          ridge()
         }
       })()
     </script>

@@ -35,7 +35,7 @@ export function ToolAccessButton({ cfg }: { cfg: (target: string) => void }) {
           aria-haspopup="menu"
           aria-expanded={open}
           title={`Tool access: ${info.label}. ${info.description}`}
-          className={cx('grid size-9 place-items-center rounded-full transition-colors', open ? 'bg-hov text-tx' : 'text-mu hover:bg-hov hover:text-tx')}
+          className={cx('grid size-9 place-items-center rounded-full transition-colors opacity-70 hover:opacity-100 focus-visible:opacity-100', open ? 'bg-hov text-tx' : 'text-mu hover:bg-hov hover:text-tx')}
         >
           <Icon size={17} />
         </button>

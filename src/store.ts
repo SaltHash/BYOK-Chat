@@ -175,16 +175,16 @@ export const widgetOn = (s: { features?: Record<FeatureId, boolean>; widgets: Re
   return !!s.widgets[id]
 }
 
-export const THEME_FAMILIES = ['twilight', 'gold', 'verdigris', 'plum'] as const
+export const THEME_FAMILIES = ['ridge', 'twilight', 'gold', 'verdigris', 'plum'] as const
 export type ThemeFamily = typeof THEME_FAMILIES[number]
-/** The four shipped families. Each owns a dark and a light palette and one
+/** The five shipped families. Each owns a dark and a light palette and one
  *  set of fonts; mode never changes the type. */
-export const FAMILY_LABELS: Record<ThemeFamily, string> = { twilight: 'Twilight', gold: 'Gold', verdigris: 'Verdigris', plum: 'Plum & Rose' }
-export const THEMES = { twilight: 'Twilight', 'twilight-light': 'Twilight Light', gold: 'Gold', 'gold-day': 'Gold Day', verdigris: 'Verdigris', 'verdigris-day': 'Verdigris Day', plum: 'Plum & Rose', 'plum-day': 'Plum Day', custom: 'Custom' }
-export const DARK_THEMES = ['twilight', 'gold', 'verdigris', 'plum'] as const
-export const LIGHT_THEMES = ['twilight-light', 'gold-day', 'verdigris-day', 'plum-day'] as const
+export const FAMILY_LABELS: Record<ThemeFamily, string> = { ridge: 'Ridge', twilight: 'Twilight', gold: 'Gold', verdigris: 'Verdigris', plum: 'Plum & Rose' }
+export const THEMES = { ridge: 'Ridge', 'ridge-day': 'Ridge Day', twilight: 'Twilight', 'twilight-light': 'Twilight Light', gold: 'Gold', 'gold-day': 'Gold Day', verdigris: 'Verdigris', 'verdigris-day': 'Verdigris Day', plum: 'Plum & Rose', 'plum-day': 'Plum Day', custom: 'Custom' }
+export const DARK_THEMES = ['ridge', 'twilight', 'gold', 'verdigris', 'plum'] as const
+export const LIGHT_THEMES = ['ridge-day', 'twilight-light', 'gold-day', 'verdigris-day', 'plum-day'] as const
 /** Built-in themes that can back a custom palette. */
-export const BASE_THEMES = ['twilight', 'twilight-light', 'gold', 'gold-day', 'verdigris', 'verdigris-day', 'plum', 'plum-day'] as const
+export const BASE_THEMES = ['ridge', 'ridge-day', 'twilight', 'twilight-light', 'gold', 'gold-day', 'verdigris', 'verdigris-day', 'plum', 'plum-day'] as const
 export type BaseTheme = typeof BASE_THEMES[number]
 /** A custom palette is built from three primary colours plus a contrast knob.
  *  `overrides` are advanced per-token choices layered over the generated set,
@@ -202,9 +202,9 @@ export type CustomTheme = {
 /** Migration map for theme keys removed from the palette. The old eight map
  *  onto the family whose tone they closest matched. */
 export const LEGACY_THEME_MAP: Record<string, string> = {
-  plum: 'plum', claude: 'gold', obsidian: 'verdigris', graphite: 'twilight',
-  paper: 'twilight-light', sage: 'verdigris-day', frost: 'twilight-light', sunset: 'gold-day',
-  nord: 'gold', amoled: 'verdigris', sepia: 'gold-day', porcelain: 'twilight-light', sand: 'gold-day',
+  plum: 'plum', claude: 'gold', obsidian: 'verdigris', graphite: 'ridge',
+  paper: 'ridge-day', sage: 'verdigris-day', frost: 'ridge-day', sunset: 'gold-day',
+  nord: 'gold', amoled: 'verdigris', sepia: 'gold-day', porcelain: 'ridge-day', sand: 'gold-day',
 }
 /** Normalize a stored theme key into the palette for the requested mode. */
 export const normThemeKeyOf = (key: unknown, isDark: boolean): string | null => {
@@ -231,7 +231,7 @@ export const resolveThemeMode = (mode: ThemeMode, prefersDark = true): ResolvedM
 export const themeFamilyOf = (key: string): ThemeFamily | 'custom' => {
   if (key === 'custom') return 'custom'
   const family = key.replace(/-(light|day)$/, '')
-  return ((THEME_FAMILIES as readonly string[]).includes(family) ? family : 'twilight') as ThemeFamily
+  return ((THEME_FAMILIES as readonly string[]).includes(family) ? family : 'ridge') as ThemeFamily
 }
 export const themeModeOf = (key: string): ResolvedMode => /-(light|day)$/.test(key) ? 'light' : 'dark'
 /** The palette key for a family in a mode. */
@@ -268,7 +268,7 @@ export const themePatch = (
   if (key === 'custom') {
     const cur = mode === 'light' ? s.themeLight : s.themeDark
     const curKey = cur === 'custom' ? (mode === 'light' ? s.themeDark : s.themeLight) : cur
-    const base = (BASE_THEMES as readonly string[]).includes(curKey) ? (curKey as BaseTheme) : 'twilight'
+    const base = (BASE_THEMES as readonly string[]).includes(curKey) ? (curKey as BaseTheme) : 'ridge'
     const custom = defaultCustomTheme(base)
     if (mode === 'light') return { themeMode: 'light' as ThemeMode, themeLight: 'custom' as LightTheme, customLightTheme: custom, customLightColors: customThemeColors(custom) }
     return { themeMode: 'dark' as ThemeMode, themeDark: 'custom' as DarkTheme, customDarkTheme: custom, customDarkColors: customThemeColors(custom) }
@@ -302,6 +302,8 @@ export const THEME_COLOR_LABELS: Record<ThemeColorKey, string> = {
   c2: 'Syntax: strings', c3: 'Syntax: numbers', c4: 'Syntax: types', c5: 'Syntax: tags',
 }
 export const THEME_COLORS: Record<string, ThemeColors> = {
+'ridge': { bg: '#1B1612', side: '#15110E', surf: '#241E18', hov: '#2F2720', tx: '#EADFD0', mu: '#A39382', ac: '#D2A06B', ach: '#DDB283', acp: '#BE8D59', acx: '#1B1612', ac2: '#93A98F', ok: '#A3B987', warn: '#DDB05A', er: '#D98876', info: '#8EA9B7', code: '#130F0C', codeh: '#1D1712', c2: '#93A98F', c3: '#C9A27A', c4: '#B98C8C', c5: '#8FA2B3', bor: '#342B23', bors: '#46392E' },
+'ridge-day': { bg: '#F5EFE6', side: '#EDE4D7', surf: '#FAF6EF', hov: '#E6DBCA', tx: '#2A2019', mu: '#6E5F51', ac: '#8B5A36', ach: '#9E6A42', acp: '#774A2A', acx: '#FAF6EF', ac2: '#55704F', ok: '#55704F', warn: '#A8742A', er: '#A8483A', info: '#476A7D', code: '#EFE6D8', codeh: '#E6DBCA', c2: '#55704F', c3: '#A8742A', c4: '#8E5F6A', c5: '#476A7D', bor: '#DDD0BD', bors: '#CBBBA4' },
 'twilight': { bg: '#0F1020', side: '#14152A', surf: '#1A1C33', hov: '#23253F', tx: '#E9EAF7', mu: '#9A9DC0', ac: '#8B93FF', ach: '#A5ABFF', acp: '#6E76E8', acx: '#0F1020', ac2: '#FFB38A', ok: '#4ADE9B', warn: '#F5C04A', er: '#F0645F', info: '#7FB2FF', code: '#1A1C33', codeh: '#23253F', c2: '#4ade9b', c3: '#ffb38a', c4: '#7fb2ff', c5: '#84a7ff', bor: '#34375A', bors: '#6c6f86' },
 'gold': { bg: '#14120E', side: '#181510', surf: '#1D1A14', hov: '#27231B', tx: '#EDE6D6', mu: '#9A9282', ac: '#D4A537', ach: '#E6BB52', acp: '#B38A28', acx: '#14120E', ac2: '#7FB7C9', ok: '#7FB069', warn: '#E8872E', er: '#E0605A', info: '#8FA6E8', code: '#1D1A14', codeh: '#27231B', c2: '#7fb069', c3: '#7fb7c9', c4: '#8fa6e8', c5: '#a8a9b6', bor: '#3A3428', bors: '#726d63' },
 'verdigris': { bg: '#0C1412', side: '#101A17', surf: '#131E1B', hov: '#1B2A26', tx: '#E2EDE8', mu: '#8CA19A', ac: '#3FD4B0', ach: '#66E3C5', acp: '#2BA88B', acx: '#0C1412', ac2: '#E8825A', ok: '#8BD450', warn: '#E5B84B', er: '#E5655E', info: '#6AA6E8', code: '#131E1B', codeh: '#1B2A26', c2: '#8bd450', c3: '#e8825a', c4: '#6aa6e8', c5: '#5eb7d6', bor: '#2A3D38', bors: '#66736e' },
@@ -314,6 +316,8 @@ export const THEME_COLORS: Record<string, ThemeColors> = {
 /** Fonts per family. A custom theme carries its own set, so a saved look
  *  restores its type along with its colours. */
 export const THEME_FONTS: Record<string, ThemeFonts> = {
+  ridge: FAMILY_FONTS.ridge,
+  'ridge-day': FAMILY_FONTS.ridge,
   twilight: FAMILY_FONTS.twilight,
   'twilight-light': FAMILY_FONTS.twilight,
   gold: FAMILY_FONTS.gold,
@@ -322,7 +326,7 @@ export const THEME_FONTS: Record<string, ThemeFonts> = {
   'verdigris-day': FAMILY_FONTS.verdigris,
   plum: FAMILY_FONTS.plum,
   'plum-day': FAMILY_FONTS.plum,
-  custom: FAMILY_FONTS.twilight,
+  custom: FAMILY_FONTS.ridge,
 }
 export type ThemeFonts = { display: string; body: string; mono: string }
 export const normThemeFonts = (v: unknown, fallback: ThemeFonts): ThemeFonts => {
@@ -340,7 +344,7 @@ export const themeFontsOf = (
 ): ThemeFonts => {
   const mode = resolved ?? resolveThemeMode(s.themeMode, true)
   const key = mode === 'light' ? s.themeLight : s.themeDark
-  const base = key === 'custom' ? (mode === 'light' ? s.customLightTheme : s.customDarkTheme).fonts : THEME_FONTS[key] ?? THEME_FONTS.twilight
+  const base = key === 'custom' ? (mode === 'light' ? s.customLightTheme : s.customDarkTheme).fonts : THEME_FONTS[key] ?? THEME_FONTS.ridge
   // A type choice made in Typography sits on top of the theme's own fonts.
   // Custom themes keep their saved fonts as the base; no stored override
   // means the theme is unchanged.
@@ -351,13 +355,13 @@ export const themeFontsOf = (
 
 /** The palette's colours exactly as a built-in theme. Used to seed a custom
  *  theme so "Build your own" starts as an exact copy of the active theme. */
-export const exactThemeColors = (base: BaseTheme): ThemeColors => ({ ...(THEME_COLORS[base] ?? THEME_COLORS.twilight) })
+export const exactThemeColors = (base: BaseTheme): ThemeColors => ({ ...(THEME_COLORS[base] ?? THEME_COLORS.ridge) })
 /** A fresh custom palette starts from a built-in theme's three primary colours
  *  and its fonts. */
 export const defaultCustomTheme = (base: BaseTheme): CustomTheme => {
-  const colors = THEME_COLORS[base] ?? THEME_COLORS.twilight
+  const colors = THEME_COLORS[base] ?? THEME_COLORS.ridge
   const family = themeFamilyOf(base)
-  const fonts = { ...(family === 'custom' ? FAMILY_FONTS.twilight : FAMILY_FONTS[family]) }
+  const fonts = { ...(family === 'custom' ? FAMILY_FONTS.ridge : FAMILY_FONTS[family]) }
   // Building your own starts from the built-in theme itself: every colour is
   // kept as an override, so nothing is derived and the copy matches the
   // original exactly until the user changes one colour.
@@ -379,8 +383,8 @@ export const customThemeColors = (custom: CustomTheme): ThemeColors => customPal
   contrast: custom.contrast,
   overrides: custom.overrides,
 }) as ThemeColors
-export const DEFAULT_CUSTOM_DARK_THEME = defaultCustomTheme('twilight')
-export const DEFAULT_CUSTOM_LIGHT_THEME = defaultCustomTheme('twilight-light')
+export const DEFAULT_CUSTOM_DARK_THEME = defaultCustomTheme('ridge')
+export const DEFAULT_CUSTOM_LIGHT_THEME = defaultCustomTheme('ridge-day')
 export const DEFAULT_CUSTOM_COLORS: ThemeColors = customThemeColors(DEFAULT_CUSTOM_DARK_THEME)
 export const DEFAULT_CUSTOM_LIGHT_COLORS: ThemeColors = customThemeColors(DEFAULT_CUSTOM_LIGHT_THEME)
 /** Keep a persisted custom palette valid and in range. Old slider-based themes
@@ -412,7 +416,7 @@ export const normCustomTheme = (v: unknown, fallback: CustomTheme, colors?: Part
       if (key !== 'ac' && key !== 'tx' && key !== 'bg' && isHexColor(colors[key])) overrides[key] = normalizeHex(colors[key], background)
     }
   }
-  const baseFonts = { ...(themeFamilyOf(base) === 'custom' ? FAMILY_FONTS.twilight : FAMILY_FONTS[themeFamilyOf(base) as ThemeFamily]) }
+  const baseFonts = { ...(themeFamilyOf(base) === 'custom' ? FAMILY_FONTS.ridge : FAMILY_FONTS[themeFamilyOf(base) as ThemeFamily]) }
   return { base, accent, text, background, contrast, overrides, fonts: normThemeFonts(o.fonts, fallback.fonts ?? baseFonts) }
 }
 /** A named palette the user saved from the theme editor, so a look can be
@@ -741,7 +745,7 @@ export const normHelperEffort = (v: unknown): Partial<Record<HelperTask, string>
   return out
 }
 
-export const DEFAULT_PREFS: S['prefs'] = { showBy: true, showLog: true, showTps: false, replyModelLabel: 'name', replyStats: [...DEFAULT_REPLY_STATS], enterSends: true, sendWhileBusy: 'queue', autoTitle: true, temporaryByDefault: false, seasonal: true, cues: false, showModelPricing: false, showContextMeter: true, customSearch: true, stylePreset: 'modern', density: 'comfortable', uiSpacing: {}, showTimestamps: false, alwaysShowActions: false, revertSend: false, showReplyPicker: true, showCopyAction: true, showPinAction: false, showBookmarkAction: false, showRetryAction: true, showBranchAction: false, showDeleteAction: true, userMarkdown: true, titleEp: '', titleModel: '', compactEp: 'main', compactModel: '', recallEp: '', recallModel: '', tempHours: 3, archiveDays: 60, startup: 'recent', tempShow: 2, tempShowStreaming: true, tempShowDone: true, draftSurvive: 'both', fontOverrides: {}, fontBody: 'system', fontMono: 'system', fontHeader: 'system', modelPrimary: 'name', modelSecondary: 'none', paletteMax: 320, chatWidth: 'standard', settingsWidth: 1024, settingsHeight: 780, modelPickerHeight: 480, favoritesSection: true, hideFavoritesInProviders: true, collapsedProviders: [], sidebarWidth: 288, widgetWidth: 320, workspaceWidth: 0.4, workspaceSplit: 0.2,  modalBlur: 12, settingsOpacity: 55, streamFade: 0.3, streamMd: true, remoteImages: false, glassComposer: true, glassBlur: 14, glassOpacity: 80, showDisabledFeatures: false, proxyMode: 'auto', textScale: 100, codeWrap: false, reduceTransparency: false, promptRecall: 'empty', highContrast: false, hideFavoriteProvider: false, qualityFavs: [...DEFAULT_QUALITY_FAVS], logDetail: 'standard', logTiming: true, logModels: true, codeLines: false, codeMaxHeight: 0, pinContext: true, pinContextPercent: 50, keepUsageHistory: true, compactAuto: true, compactAt: 80 }
+export const DEFAULT_PREFS: S['prefs'] = { showBy: false, showLog: true, showTps: false, replyModelLabel: 'name', replyStats: [], enterSends: true, sendWhileBusy: 'queue', autoTitle: true, temporaryByDefault: false, seasonal: true, cues: false, showModelPricing: false, showContextMeter: true, customSearch: true, stylePreset: 'bubbly', density: 'comfortable', uiSpacing: {}, showTimestamps: false, alwaysShowActions: false, revertSend: false, showReplyPicker: true, showCopyAction: true, showPinAction: false, showBookmarkAction: false, showRetryAction: true, showBranchAction: false, showDeleteAction: true, userMarkdown: true, titleEp: '', titleModel: '', compactEp: 'main', compactModel: '', recallEp: '', recallModel: '', tempHours: 3, archiveDays: 60, startup: 'recent', tempShow: 2, tempShowStreaming: true, tempShowDone: true, draftSurvive: 'both', fontOverrides: {}, fontBody: 'system', fontMono: 'system', fontHeader: 'system', modelPrimary: 'name', modelSecondary: 'none', paletteMax: 320, chatWidth: 'standard', settingsWidth: 1024, settingsHeight: 780, modelPickerHeight: 480, favoritesSection: true, hideFavoritesInProviders: true, collapsedProviders: [], sidebarWidth: 288, widgetWidth: 320, workspaceWidth: 0.4, workspaceSplit: 0.2,  modalBlur: 12, settingsOpacity: 55, streamFade: 0.3, streamMd: true, remoteImages: false, glassComposer: true, glassBlur: 10, glassOpacity: 88, showDisabledFeatures: false, proxyMode: 'auto', textScale: 105, codeWrap: false, reduceTransparency: false, promptRecall: 'empty', highContrast: false, hideFavoriteProvider: false, qualityFavs: [...DEFAULT_QUALITY_FAVS], logDetail: 'standard', logTiming: true, logModels: true, codeLines: false, codeMaxHeight: 0, pinContext: true, pinContextPercent: 50, keepUsageHistory: true, compactAuto: true, compactAt: 80 }
 export const DEFAULT_PARAMS: S['params'] = { def: true, temp: 0.7, topp: 1, max: 4096, maxToolRounds: 8, highToolsUnlocked: false }
 export const DEFAULT_WIDGET_PREFS: S['widgetPrefs'] = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, charsPerToken: 4, hideDoneTodos: false }
 const SEARCH_VALID_PROVIDERS: SearchProvider[] = SEARCH_PROVIDERS.map(([id]) => id)
@@ -1320,8 +1324,8 @@ export function migratePersisted(p: any, v: number) {
     if (typeof p.themeMode !== 'string') p.themeMode = 'system'
     const normDark = normThemeKeyOf(p.themeDark, true)
     const normLight = normThemeKeyOf(p.themeLight, false)
-    p.themeDark = (normDark ?? 'twilight') as any
-    p.themeLight = (normLight ?? 'twilight-light') as any
+    p.themeDark = (normDark ?? 'ridge') as any
+    p.themeLight = (normLight ?? 'ridge-day') as any
     const oldKey = normThemeKeyOf(old, (p.themeMode ?? 'dark') !== 'light')
     if (oldKey && oldKey !== 'custom') { p.themeMode = 'dark' as any; p.themeDark = oldKey as any }
     else if (oldKey === 'custom' || old === 'custom') p.themeDark = 'custom'
@@ -1345,7 +1349,7 @@ export function migratePersisted(p: any, v: number) {
     if (Array.isArray(p.chats)) p.chats = p.chats.map((c: any) => (c && typeof c === 'object' && typeof c.folder === 'string' && c.project === undefined ? { ...c, project: c.folder } : c))
   }
   delete p.activeProject
-  if (p.prefs && typeof p.prefs === 'object') { const fo = (p.prefs as { fontOverrides?: unknown }).fontOverrides; (p.prefs as { fontOverrides?: Partial<ThemeFonts> }).fontOverrides = fo && typeof fo === 'object' ? normThemeFonts(fo, THEME_FONTS.twilight) : undefined }
+  if (p.prefs && typeof p.prefs === 'object') { const fo = (p.prefs as { fontOverrides?: unknown }).fontOverrides; (p.prefs as { fontOverrides?: Partial<ThemeFonts> }).fontOverrides = fo && typeof fo === 'object' ? normThemeFonts(fo, THEME_FONTS.ridge) : undefined }
   p.customDarkColors = { ...DEFAULT_CUSTOM_COLORS, ...(p.customDarkColors ?? {}) }
   p.customLightColors = { ...DEFAULT_CUSTOM_LIGHT_COLORS, ...(p.customLightColors ?? {}) }
   p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
@@ -1377,7 +1381,7 @@ export function migratePersisted(p: any, v: number) {
     p.prefs.titleEp = ''
   }
   if (p.prefs && p.prefs.showTps === undefined) p.prefs.showTps = false
-  p.prefs = { ...p.prefs, hideFavoriteProvider: p.prefs?.hideFavoriteProvider === true, revertSend: p.prefs?.revertSend === true, logDetail: normLogDetail(p.prefs?.logDetail), logTiming: p.prefs?.logTiming !== false, logModels: p.prefs?.logModels !== false, codeLines: p.prefs?.codeLines === true, codeMaxHeight: typeof p.prefs?.codeMaxHeight === 'number' && Number.isFinite(p.prefs.codeMaxHeight) ? Math.max(0, Math.min(1200, Math.round(p.prefs.codeMaxHeight))) : 0, pinContext: p.prefs?.pinContext !== false, pinContextPercent: typeof p.prefs?.pinContextPercent === 'number' && Number.isFinite(p.prefs.pinContextPercent) ? Math.max(5, Math.min(50, Math.round(p.prefs.pinContextPercent))) : 50, tempHours: p.prefs?.tempHours ?? 3, archiveDays: normArchiveDays(p.prefs?.archiveDays), startup: normStartup(p.prefs?.startup), tempShow: Number.isInteger(p.prefs?.tempShow) ? Math.max(0, Math.min(6, p.prefs.tempShow)) : 2, tempShowStreaming: p.prefs?.tempShowStreaming !== false, tempShowDone: p.prefs?.tempShowDone !== false, draftSurvive: ['off', 'new', 'chats', 'both'].includes(p.prefs?.draftSurvive) ? p.prefs.draftSurvive : 'both', fontBody: p.prefs?.fontBody ?? 'system', fontMono: p.prefs?.fontMono ?? 'system', fontHeader: p.prefs?.fontHeader ?? 'system', modelPrimary: p.prefs?.modelPrimary ?? ({ none: 'id', name: 'name', provider: 'id', both: 'name' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'name', modelSecondary: p.prefs?.modelSecondary ?? ({ none: 'none', name: 'none', provider: 'provider', both: 'provider' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'none', paletteMax: p.prefs?.paletteMax ?? 320, chatWidth: p.prefs?.chatWidth ?? 'standard', settingsWidth: p.prefs?.settingsWidth ?? 1024, settingsHeight: p.prefs?.settingsHeight ?? 780, modelPickerHeight: p.prefs?.modelPickerHeight ?? 480, showModelPricing: p.prefs?.showModelPricing ?? false, showContextMeter: p.prefs?.showContextMeter ?? true, replyModelLabel: ['name', 'slug', 'name-endpoint', 'slug-endpoint'].includes(p.prefs?.replyModelLabel) ? p.prefs.replyModelLabel : 'name', replyStats: Array.isArray(p.prefs?.replyStats) ? [...new Set(p.prefs.replyStats.filter((x: unknown): x is ReplyMetric => x === 'tps' || x === 'tokens' || x === 'time' || x === 'cost'))] : [...DEFAULT_REPLY_STATS], titleEp: p.prefs?.titleEp ?? '', titleModel: p.prefs?.titleModel ?? '', compactEp: typeof p.prefs?.compactEp === 'string' ? p.prefs.compactEp : 'main', compactModel: p.prefs?.compactModel ?? '', recallEp: p.prefs?.recallEp ?? '', recallModel: p.prefs?.recallModel ?? '', helperEffort: normHelperEffort(p.prefs?.helperEffort), routingMode: ['ordered', 'fastest', 'cheapest'].includes(p.prefs?.routingMode) ? p.prefs.routingMode : 'ordered', sidebarWidth: p.prefs?.sidebarWidth ?? 288, widgetWidth: p.prefs?.widgetWidth ?? 320, workspaceWidth: typeof p.prefs?.workspaceWidth === 'number' && p.prefs.workspaceWidth <= 1 ? p.prefs.workspaceWidth : 0.4, workspaceSplit: typeof p.prefs?.workspaceSplit === 'number' ? p.prefs.workspaceSplit : 0.2, modalBlur: p.prefs?.modalBlur ?? 12, settingsOpacity: p.prefs?.settingsOpacity ?? 55, temporaryByDefault: p.prefs?.temporaryByDefault ?? false, streamFade: typeof p.prefs?.streamFade === 'number' && p.prefs.streamFade >= 0 && p.prefs.streamFade <= 1 ? p.prefs.streamFade : 0.3, streamMd: p.prefs?.streamMd ?? true, proxyMode: p.prefs?.proxyMode === 'always' || p.prefs?.proxyMode === 'off' ? p.prefs.proxyMode : 'auto', glassComposer: p.prefs?.glassComposer ?? true, glassBlur: typeof p.prefs?.glassBlur === 'number' && Number.isFinite(p.prefs.glassBlur) ? Math.max(0, Math.min(40, Math.round(p.prefs.glassBlur))) : 14, glassOpacity: typeof p.prefs?.glassOpacity === 'number' && Number.isFinite(p.prefs.glassOpacity) ? Math.max(0, Math.min(100, Math.round(p.prefs.glassOpacity))) : 80, showDisabledFeatures: p.prefs?.showDisabledFeatures === true, stylePreset: normStylePreset(p.prefs?.stylePreset), density: normDensity(p.prefs?.density), uiSpacing: normSpacing(p.prefs?.uiSpacing), showTimestamps: p.prefs?.showTimestamps === true, alwaysShowActions: p.prefs?.alwaysShowActions === true, textScale: typeof p.prefs?.textScale === 'number' && Number.isFinite(p.prefs.textScale) ? Math.round(Math.min(200, Math.max(50, p.prefs.textScale))) : 100, codeWrap: p.prefs?.codeWrap === true, reduceTransparency: p.prefs?.reduceTransparency === true, promptRecall: normPromptRecall(p.prefs?.promptRecall), highContrast: p.prefs?.highContrast === true }
+  p.prefs = { ...p.prefs, hideFavoriteProvider: p.prefs?.hideFavoriteProvider === true, revertSend: p.prefs?.revertSend === true, logDetail: normLogDetail(p.prefs?.logDetail), logTiming: p.prefs?.logTiming !== false, logModels: p.prefs?.logModels !== false, codeLines: p.prefs?.codeLines === true, codeMaxHeight: typeof p.prefs?.codeMaxHeight === 'number' && Number.isFinite(p.prefs.codeMaxHeight) ? Math.max(0, Math.min(1200, Math.round(p.prefs.codeMaxHeight))) : 0, pinContext: p.prefs?.pinContext !== false, pinContextPercent: typeof p.prefs?.pinContextPercent === 'number' && Number.isFinite(p.prefs.pinContextPercent) ? Math.max(5, Math.min(50, Math.round(p.prefs.pinContextPercent))) : 50, tempHours: p.prefs?.tempHours ?? 3, archiveDays: normArchiveDays(p.prefs?.archiveDays), startup: normStartup(p.prefs?.startup), tempShow: Number.isInteger(p.prefs?.tempShow) ? Math.max(0, Math.min(6, p.prefs.tempShow)) : 2, tempShowStreaming: p.prefs?.tempShowStreaming !== false, tempShowDone: p.prefs?.tempShowDone !== false, draftSurvive: ['off', 'new', 'chats', 'both'].includes(p.prefs?.draftSurvive) ? p.prefs.draftSurvive : 'both', fontBody: p.prefs?.fontBody ?? 'system', fontMono: p.prefs?.fontMono ?? 'system', fontHeader: p.prefs?.fontHeader ?? 'system', modelPrimary: p.prefs?.modelPrimary ?? ({ none: 'id', name: 'name', provider: 'id', both: 'name' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'name', modelSecondary: p.prefs?.modelSecondary ?? ({ none: 'none', name: 'none', provider: 'provider', both: 'provider' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'none', paletteMax: p.prefs?.paletteMax ?? 320, chatWidth: p.prefs?.chatWidth ?? 'standard', settingsWidth: p.prefs?.settingsWidth ?? 1024, settingsHeight: p.prefs?.settingsHeight ?? 780, modelPickerHeight: p.prefs?.modelPickerHeight ?? 480, showModelPricing: p.prefs?.showModelPricing ?? false, showContextMeter: p.prefs?.showContextMeter ?? true, replyModelLabel: ['name', 'slug', 'name-endpoint', 'slug-endpoint'].includes(p.prefs?.replyModelLabel) ? p.prefs.replyModelLabel : 'name', replyStats: Array.isArray(p.prefs?.replyStats) ? [...new Set(p.prefs.replyStats.filter((x: unknown): x is ReplyMetric => x === 'tps' || x === 'tokens' || x === 'time' || x === 'cost'))] : [...DEFAULT_REPLY_STATS], titleEp: p.prefs?.titleEp ?? '', titleModel: p.prefs?.titleModel ?? '', compactEp: typeof p.prefs?.compactEp === 'string' ? p.prefs.compactEp : 'main', compactModel: p.prefs?.compactModel ?? '', recallEp: p.prefs?.recallEp ?? '', recallModel: p.prefs?.recallModel ?? '', helperEffort: normHelperEffort(p.prefs?.helperEffort), routingMode: ['ordered', 'fastest', 'cheapest'].includes(p.prefs?.routingMode) ? p.prefs.routingMode : 'ordered', sidebarWidth: p.prefs?.sidebarWidth ?? 288, widgetWidth: p.prefs?.widgetWidth ?? 320, workspaceWidth: typeof p.prefs?.workspaceWidth === 'number' && p.prefs.workspaceWidth <= 1 ? p.prefs.workspaceWidth : 0.4, workspaceSplit: typeof p.prefs?.workspaceSplit === 'number' ? p.prefs.workspaceSplit : 0.2, modalBlur: p.prefs?.modalBlur ?? 12, settingsOpacity: p.prefs?.settingsOpacity ?? 55, temporaryByDefault: p.prefs?.temporaryByDefault ?? false, streamFade: typeof p.prefs?.streamFade === 'number' && p.prefs.streamFade >= 0 && p.prefs.streamFade <= 1 ? p.prefs.streamFade : 0.3, streamMd: p.prefs?.streamMd ?? true, proxyMode: p.prefs?.proxyMode === 'always' || p.prefs?.proxyMode === 'off' ? p.prefs.proxyMode : 'auto', glassComposer: p.prefs?.glassComposer ?? true, glassBlur: typeof p.prefs?.glassBlur === 'number' && Number.isFinite(p.prefs.glassBlur) ? Math.max(0, Math.min(40, Math.round(p.prefs.glassBlur))) : 10, glassOpacity: typeof p.prefs?.glassOpacity === 'number' && Number.isFinite(p.prefs.glassOpacity) ? Math.max(0, Math.min(100, Math.round(p.prefs.glassOpacity))) : 88, showDisabledFeatures: p.prefs?.showDisabledFeatures === true, stylePreset: normStylePreset(p.prefs?.stylePreset), density: normDensity(p.prefs?.density), uiSpacing: normSpacing(p.prefs?.uiSpacing), showTimestamps: p.prefs?.showTimestamps === true, alwaysShowActions: p.prefs?.alwaysShowActions === true, textScale: typeof p.prefs?.textScale === 'number' && Number.isFinite(p.prefs.textScale) ? Math.round(Math.min(200, Math.max(50, p.prefs.textScale))) : 105, codeWrap: p.prefs?.codeWrap === true, reduceTransparency: p.prefs?.reduceTransparency === true, promptRecall: normPromptRecall(p.prefs?.promptRecall), highContrast: p.prefs?.highContrast === true }
   p.favs = Array.isArray(p.favs) ? [...new Set(p.favs.filter((x: unknown) => typeof x === 'string' && x.includes('::')))] : []
   p.prefs = { ...p.prefs, qualityFavs: normQualityFavs(p.prefs?.qualityFavs, (Array.isArray(p.qualities) ? p.qualities : DEFAULT_QUALITIES).map((q: Quality) => q.id)), favoritesSection: p.prefs?.favoritesSection !== false, hideFavoritesInProviders: p.prefs?.hideFavoritesInProviders !== false, collapsedProviders: Array.isArray(p.prefs?.collapsedProviders) ? p.prefs.collapsedProviders.filter((x: unknown) => typeof x === 'string') : [] }
   // Image backgrounds were removed; drop their persisted settings.
@@ -3291,7 +3295,7 @@ export const useS = create<S>()(
         params: { ...DEFAULT_PARAMS }, effort: {},
         workspacePrefs: { defaultView: 'latest', autoOpen: true, autoFollow: true },
         advanced: { ...DEFAULT_ADVANCED },
-        arena: { ...DEFAULT_ARENA, contestants: [], history: [] }, sel: null, favs: [], globalPrompt: { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] }, qualities: DEFAULT_QUALITIES.map((q) => ({ ...q, ...(q.effect ? { effect: { ...q.effect } } : {}) })), features: { ...DEFAULT_FEATURES }, featureOrder: FEATURES.map(([id]) => id), libraryShow: { ...DEFAULT_LIBRARY_SHOW }, themeMode: 'system', themeDark: 'twilight', themeLight: 'twilight-light', customDarkColors: { ...DEFAULT_CUSTOM_COLORS }, customLightColors: { ...DEFAULT_CUSTOM_LIGHT_COLORS }, customDarkTheme: { ...DEFAULT_CUSTOM_DARK_THEME }, customLightTheme: { ...DEFAULT_CUSTOM_LIGHT_THEME }, savedThemes: [], setupDone: false, prefs: { ...DEFAULT_PREFS },
+        arena: { ...DEFAULT_ARENA, contestants: [], history: [] }, sel: null, favs: [], globalPrompt: { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] }, qualities: DEFAULT_QUALITIES.map((q) => ({ ...q, ...(q.effect ? { effect: { ...q.effect } } : {}) })), features: { ...DEFAULT_FEATURES }, featureOrder: FEATURES.map(([id]) => id), libraryShow: { ...DEFAULT_LIBRARY_SHOW }, themeMode: 'system', themeDark: 'ridge', themeLight: 'ridge-day', customDarkColors: { ...DEFAULT_CUSTOM_COLORS }, customLightColors: { ...DEFAULT_CUSTOM_LIGHT_COLORS }, customDarkTheme: { ...DEFAULT_CUSTOM_DARK_THEME }, customLightTheme: { ...DEFAULT_CUSTOM_LIGHT_THEME }, savedThemes: [], setupDone: false, prefs: { ...DEFAULT_PREFS },
         stats: ZERO(), keys: Object.fromEntries(KEYS.map(([k, , d]) => [k, d])), gistToken: '',
         usage: initialLedger.rows, usageTitles: initialLedger.titles,
         projects: [], activeProject: '', price: { in: 0, out: 0 }, todos: [],
@@ -4114,8 +4118,8 @@ export const useS = create<S>()(
         p.themeMode = normThemeMode(p.themeMode)
         const dk = normThemeKeyOf(p.themeDark, true)
         const lk = normThemeKeyOf(p.themeLight, false)
-        p.themeDark = (dk ?? 'twilight') as any
-        p.themeLight = (lk ?? 'twilight-light') as any
+        p.themeDark = (dk ?? 'ridge') as any
+        p.themeLight = (lk ?? 'ridge-day') as any
         p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
         p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
         p.savedThemes = normSavedThemes(p.savedThemes)

@@ -267,7 +267,8 @@ export const FONT_FALLBACKS = {
 } as const
 /** Families and their fonts. Fonts belong to the family, never the mode: the
  *  same files paint Twilight and Twilight Light. */
-export const FAMILY_FONTS: Record<'twilight' | 'gold' | 'verdigris' | 'plum', ThemeFonts> = {
+export const FAMILY_FONTS: Record<'ridge' | 'twilight' | 'gold' | 'verdigris' | 'plum', ThemeFonts> = {
+  ridge: { display: 'Fraunces', body: 'Figtree', mono: 'IBM Plex Mono' },
   twilight: { display: 'Gabarito', body: 'Onest', mono: 'DM Mono' },
   gold: { display: 'Fraunces', body: 'Instrument Sans', mono: 'Martian Mono' },
   verdigris: { display: 'Bricolage Grotesque', body: 'Hanken Grotesk', mono: 'Spline Sans Mono' },

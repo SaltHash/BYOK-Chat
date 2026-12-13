@@ -41,7 +41,7 @@ test('pre-paint boot applies the saved light family before React mounts', () => 
   assert.match(properties['--font-display'], /Bricolage Grotesque/)
 })
 
-test('pre-paint boot falls back to Twilight dark for missing or invalid themes', () => {
+test('pre-paint boot falls back to Ridge dark for missing or invalid themes', () => {
   for (const stored of [
     null,
     '{broken',
@@ -49,11 +49,11 @@ test('pre-paint boot falls back to Twilight dark for missing or invalid themes',
     JSON.stringify({ state: { themeMode: 'dark', themeDark: 'custom', customDarkColors: { bg: '#fff' } } }),
   ]) {
     const { root, attributes } = boot(stored)
-    assert.equal(root.dataset.theme, 'twilight')
+    assert.equal(root.dataset.theme, 'ridge')
     assert.equal(root.dataset.mode, 'dark')
-    assert.equal(root.dataset.t, 'twilight')
-    assert.equal(root.style.backgroundColor, '#0F1020')
+    assert.equal(root.dataset.t, 'ridge')
+    assert.equal(root.style.backgroundColor, '#1B1612')
     assert.equal(root.style.colorScheme, 'dark')
-    assert.equal(attributes.content, '#0F1020')
+    assert.equal(attributes.content, '#1B1612')
   }
 })

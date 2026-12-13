@@ -269,7 +269,7 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'widgets', anchor: 'context-meter', title: 'Context meter', keywords: 'context meter tokens circle header appearance' },
   { tab: 'widgets', anchor: 'context-compact', title: 'Auto-compact context', keywords: 'context compaction compact summarize handoff threshold percent auto' },
   { tab: 'look', anchor: 'context-limit', title: 'Context meter limit', keywords: 'context limit estimated meter tokens' },
-  { tab: 'look', anchor: 'theme-picker', title: 'Theme family', keywords: 'theme twilight gold verdigris plum rose family custom palette fonts' },
+  { tab: 'look', anchor: 'theme-picker', title: 'Theme family', keywords: 'theme ridge twilight gold verdigris plum rose family custom palette fonts coffee mountain brown' },
   { tab: 'look', anchor: 'saved-themes', title: 'Saved themes', keywords: 'saved themes custom palette named apply delete reuse light dark fonts contrast preset' },
   { tab: 'look', anchor: 'custom-colors', title: 'Theme studio', keywords: 'custom theme accent text background contrast picker fonts display body mono syntax error colors reset advanced create' },
   { tab: 'look', anchor: 'seasonal', title: 'Seasonal touches', keywords: 'seasonal festive greeting holiday plain' },

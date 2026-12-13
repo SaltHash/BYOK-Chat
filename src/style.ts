@@ -56,9 +56,9 @@ export type Spacing = {
 export const STYLE_PRESET_IDS: StylePreset[] = ['modern', 'sharp', 'bubbly', 'floating']
 
 export const STYLE_PRESETS: Record<StylePreset, { label: string; description: string }> = {
-  modern: { label: 'Modern', description: 'Medium corners and quiet elevation. The default.' },
+  modern: { label: 'Modern', description: 'Medium corners and quiet elevation.' },
   sharp: { label: 'Sharp', description: 'Square corners, hairline edges, flat surfaces.' },
-  bubbly: { label: 'Bubbly', description: 'Very generous rounding and soft, friendly shadows.' },
+  bubbly: { label: 'Bubbly', description: 'Very generous rounding and soft, friendly shadows. The default.' },
   floating: { label: 'Floating', description: 'Panels detach from the edges and float on deep, diffuse shadows.' },
 }
 

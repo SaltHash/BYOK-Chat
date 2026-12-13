@@ -661,7 +661,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
       )}
       <ToolApprovalPrompt chatId={s.chat} />
       <QuestionPrompt chatId={s.chat} />
-      <div ref={box} style={{ padding: 'var(--ui-composer-pad)', '--glass-blur': `${s.prefs.glassBlur ?? 14}px`, '--glass-opacity': `${s.prefs.glassOpacity ?? 80}%` } as CSSProperties} className={cx('composer-shell relative rounded-[1.375rem] transition-[border-color,box-shadow]', s.prefs.glassComposer !== false ? 'glass-composer border border-hov/70 shadow-lg shadow-black/10' : 'border bg-surf')} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files) }}>
+      <div ref={box} style={{ padding: 'var(--ui-composer-pad)', '--glass-blur': `${s.prefs.glassBlur ?? 10}px`, '--glass-opacity': `${s.prefs.glassOpacity ?? 88}%` } as CSSProperties} className={cx('composer-shell relative rounded-[1.375rem] transition-[border-color,box-shadow]', s.prefs.glassComposer !== false ? 'glass-composer border border-bor/60 shadow-sm' : 'border bg-surf')} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files) }}>
         {quote && <QuoteBanner text={quote} onDismiss={() => { onClearQuote?.(); ta.current?.focus() }} />}
         {banner && <MentionBanner kind={banner} onDismiss={dismissBanner} warning={banner === 'search' && !searchEnabled ? 'Web search is off.' : undefined} onEnable={banner === 'search' && !searchEnabled ? () => { s.patch({ features: { ...s.features, tools: true }, tools: { ...s.tools, search: true }, toolMode: 'full' }) } : undefined} />}
         {menu && !menuOff && (
@@ -975,7 +975,12 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
           {featOn(s, 'prompts') && <Pop up trigger={(o) => {
             const qualityCount = normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length
             return (
-            <button className={chip} title={qualityCount ? `${qualityCount} qualities on` : undefined}><ScrollText size={16} /><span className="max-w-20 truncate sm:max-w-32">{qualityCount ? `${qualityCount} ${qualityCount === 1 ? 'quality' : 'qualities'} on` : s.globalPrompt?.on ? 'Main prompt' : 'No prompt'}</span><ChevronRight size={14} className={cx('transition-transform', o && 'rotate-90')} /></button>
+            <button className={chip} title={qualityCount ? `${qualityCount} qualities on` : s.globalPrompt?.on ? 'Global prompt on' : 'Prompt and qualities'} aria-label="Prompt and qualities">
+              <ScrollText size={16} className={qualityCount || s.globalPrompt?.on ? 'text-ac' : undefined} />
+              {(qualityCount > 0 || s.globalPrompt?.on) && (
+                <span className="max-w-20 truncate sm:max-w-32">{qualityCount ? `${qualityCount} ${qualityCount === 1 ? 'quality' : 'qualities'} on` : 'Main prompt'}</span>
+              )}
+            </button>
             )
           }}>
             {(close) => {
@@ -1043,7 +1048,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
               aria-pressed={listening}
               title={listening ? 'Stop dictation' : 'Dictate a message'}
               aria-label={listening ? 'Stop dictation' : 'Dictate a message'}
-              className={cx('grid size-9 place-items-center rounded-full transition-colors', listening ? 'bg-er text-white' : 'text-mu hover:bg-hov hover:text-tx')}
+              className={cx('grid size-9 place-items-center rounded-full transition-colors opacity-70 hover:opacity-100 focus-visible:opacity-100', listening ? 'bg-er text-white' : 'text-mu hover:bg-hov hover:text-tx')}
             >
               <Mic size={18} />
             </button>

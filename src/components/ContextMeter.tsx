@@ -162,7 +162,7 @@ export function ContextMeter({ cfg }: { cfg: (t: string) => void }) {
           >
             <span className="relative grid size-9 place-items-center">
             <svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true" className="-rotate-90">
-              <circle cx="18" cy="18" r={R} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
+              <circle cx="18" cy="18" r={R} fill="none" stroke="currentColor" strokeOpacity="0.15" strokeWidth="3" />
               <circle
                 cx="18"
                 cy="18"
@@ -178,7 +178,7 @@ export function ContextMeter({ cfg }: { cfg: (t: string) => void }) {
               {fmtTokens(tok)}
             </span>
             </span>
-            <span className="hidden text-xs tabular-nums sm:inline">{costHeader}</span>
+            <span className="hidden text-xs tabular-nums opacity-60 xl:inline">{costHeader}</span>
           </button>
         )}
       >

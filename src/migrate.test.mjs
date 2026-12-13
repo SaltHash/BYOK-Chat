@@ -29,7 +29,7 @@ test('v<11 derives setupDone from real saved data; v11+ leaves it alone', () => 
 
 test('v<18 splits the single theme into dark/light slots and custom colours', () => {
   const p = migratePersisted({ theme: 'plum', customColors: { accent: '#123456' } }, 17)
-  assert.equal(p.themeDark, 'plum'); assert.equal(p.themeLight, 'twilight-light'); assert.equal(p.themeMode, 'dark')
+  assert.equal(p.themeDark, 'plum'); assert.equal(p.themeLight, 'ridge-day'); assert.equal(p.themeMode, 'dark')
   assert.equal(p.customDarkColors.accent, '#123456')
   assert.equal('theme' in p, false); assert.equal('customColors' in p, false)
   assert.equal(migratePersisted({ theme: 'custom' }, 17).themeDark, 'custom')

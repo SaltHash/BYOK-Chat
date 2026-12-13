@@ -33,6 +33,8 @@ export const roundFrac = (v: number): number => Math.round(v * 1000) / 1000
 /* Chat column widths (the message list) and the composer above it. The composer
  * takes the conversation column's own box, so both frames share a width and
  * their edges line up; an overhang read as a misalignment rather than a style. */
-export const CHAT_WIDTH = { narrow: 640, standard: 768, wide: 1024 } as const
+/* 38rem / 44rem / 56rem at the 16px base, kept in pixels so the composer
+ * and the transcript share one numeric width. */
+export const CHAT_WIDTH = { narrow: 608, standard: 704, wide: 896 } as const
 export const COMPOSER_EXTRA = 0
 export const composerWidth = (w: keyof typeof CHAT_WIDTH): number => CHAT_WIDTH[w] + COMPOSER_EXTRA

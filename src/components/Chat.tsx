@@ -1342,7 +1342,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
     )
   return (
     <div id={`msg-${m.id}`} data-msg-role="assistant" className={cx('group space-y-2 rounded-xl p-1', !liveChunks?.length && 'msg-row', flash && 'ring-2 ring-ac')}>
-      <div className="flow-root leading-7">
+      <div className="flow-root leading-[1.8]">
         {m.err ? (
           <div className="space-y-3 rounded-xl border border-er/30 bg-er/10 p-4">
             <div className="flex items-center gap-2 font-semibold text-er">
@@ -2213,9 +2213,9 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     <main id="conversation" aria-label="Conversation" tabIndex={-1} className="chat-surface flex min-h-0 min-w-0 flex-1 flex-col bg-bg outline-none selection:bg-ac/25">
       <Header side={side} toggle={toggle} cfg={cfg} pal={pal} title={c?.title ?? (project ? project.name : pendingTemp ? 'Temporary chat' : 'New chat')} />
       {pinned && !project && (
-        <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-ac/30 bg-ac/5 px-3 py-1.5">
+        <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl bg-surf/60 px-3 py-1.5">
           <Pin size={13} className="shrink-0 text-ac" aria-hidden="true" />
-          <span className="shrink-0 text-xs font-medium text-ac">Pinned</span>
+          <span className="shrink-0 text-xs font-medium text-mu">Pinned</span>
           <button onClick={() => flashTo(pinned.id)} className="min-w-0 flex-1 truncate text-left text-xs text-mu hover:text-tx" title="Jump to the pinned reply">
             {(pinned.by ? `${pinned.by} · ` : '') + (pinned.toolFinal ?? pinned.t).replace(/\s+/g, ' ').slice(0, 200)}
           </button>
@@ -2249,7 +2249,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
             </div>
           )}
           {c && sentCount >= 2 && (
-            <nav ref={railRef} aria-label="Message rail" onKeyDown={onRailKey} className="absolute inset-y-6 right-2 z-20 hidden w-6 md:block">
+            <nav ref={railRef} aria-label="Message rail" onKeyDown={onRailKey} className="absolute inset-y-6 right-2 z-20 hidden w-6 opacity-0 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 md:block">
               <div className="relative h-full w-full flex flex-col items-center justify-center gap-[6px] overflow-y-auto py-1">
                 {railDots.map((m, i) => (
                   <button key={m.id} type="button" tabIndex={i === railActive ? 0 : -1} onFocus={() => setRailIdx(i)} aria-label={`Jump to ${m.r === 'user' ? 'your message' : 'reply'}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 60)}`} title={`${m.r === 'user' ? 'You' : (m.by || 'Assistant')}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 120)}`} onClick={() => reveal(m.id)} className="group grid size-6 shrink-0 -my-[7px] place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/60">

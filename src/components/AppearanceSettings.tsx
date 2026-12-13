@@ -131,7 +131,7 @@ export function AppearanceSettings() {
                 {s.themeMode === 'system' ? `System · ${resolvedMode === 'light' ? 'Light' : 'Dark'}` : resolvedMode === 'light' ? 'Light' : 'Dark'}
               </span>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
               {THEME_FAMILIES.map((family) => {
                 const colors = THEME_COLORS[familyThemeKey(family, resolvedMode)]
                 const fonts = FAMILY_FONTS[family]

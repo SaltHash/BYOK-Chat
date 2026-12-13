@@ -8,7 +8,7 @@ import { useQuestions } from '../questions'
 import { bookmarkEntries } from '../bookmarks'
 import { clampSidebarWidth } from '../layout'
 import { focusComposer, useResolvedMode, useShiftHeld } from '../hooks'
-import { Btn, Confirm, ContextMenu, Input, Item, SearchInput, Seg, cx, useMenuNav } from './ui'
+import { Btn, Confirm, ContextMenu, Input, Item, SearchInput, cx, useMenuNav } from './ui'
 import { ProjectModal } from './ProjectModal'
 import { DndPlaceholder, DndLiveRegion, showDragOverlay, moveDragOverlay, hideDragOverlay, measureBox, DND_ACTIVATION_PX, useFlipAnimate, restDocTop, pointerDocY, edgeScroll } from './dnd'
 import { stepInsertion } from '../dndShared'
@@ -597,7 +597,6 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         <Btn icon={PanelLeftClose} title="Hide sidebar" onClick={toggle} />
       </div>
       <SearchInput value={q} set={setQ} label="Search titles and messages" placeholder="Search titles and messages" />
-      <Seg v={showArchived ? 'archived' : 'chats'} set={(k) => setShowArchived(k === 'archived')} opts={[['chats', 'Chats'], ['archived', 'Archived']]} label="Chat filter" fill />
       <nav ref={navRef} aria-label="Chats" data-dnd-scroll="" className="-mx-1 flex-1 space-y-3 overflow-y-auto px-1">
         {k ? (
           <div>
@@ -707,6 +706,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
             )}
           </div>
         )}
+        {temporary.length > 0 && (
         <div className="flex flex-col rounded-lg" style={{ maxHeight: tempMaxH }}>
           <div className="shrink-0 px-2.5 pb-1 text-xs font-medium text-mu">Temporary chats</div>
           <div className="side-rows min-h-0 overflow-y-auto">
@@ -719,6 +719,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
             </button>
           )}
         </div>
+        )}
         </>)}
         </>
         )}
@@ -737,6 +738,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         {/* Warm the settings chunk on intent, so a click made before the idle
             preload finishes still opens the panel without a fetch. */}
         <Btn icon={Settings} className="flex-1 justify-start" onPointerEnter={() => { void import('./Settings').catch(() => {}) }} onClick={() => cfg('eps')}>Settings</Btn>
+        <Btn icon={showArchived ? ArchiveRestore : Archive} title={showArchived ? 'Back to chats' : 'Show archived chats'} aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)} />
         <span ref={themeTriggerRef} className="inline-flex"><Btn icon={Palette} title={`Theme: ${THEMES[themeKeyOf(s)]} · Shift-click to cycle`} aria-haspopup="menu" aria-expanded={!!themeMenu} onClick={(e) => {
           // Shift-click keeps the old gesture: cycle to the next theme.
           if (e.shiftKey) { s.patch(themePatch(s, thNext as keyof typeof THEMES, resolvedMode)); return }

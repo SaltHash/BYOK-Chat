@@ -310,7 +310,7 @@ function Code({ lang, code, node, children, bare, className }: { lang: string; c
     while (rows.length < total) rows.push([])
   }
   return (
-    <div className={cx('my-4 overflow-hidden rounded-xl bg-code ring-1 ring-bor/60', className)}>
+    <div className={cx('my-4 overflow-hidden rounded-xl bg-code ring-1 ring-bor/40', className)}>
       <div className="code-head flex items-center justify-between bg-side px-4 py-2 text-xs">
         <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-mu">{lang || 'text'}</span>
         <button onClick={() => { const p = navigator.clipboard?.writeText(code); if (!p) return; void p.then(() => { setOk(true); setTimeout(() => setOk(false), 1200) }).catch(() => {}) }} className="inline-flex items-center gap-1.5 text-mu hover:text-tx">
@@ -381,14 +381,14 @@ const makeC = (): any => ({
   h4: E('h4', 'mb-1.5 mt-4 font-semibold'),
   h5: E('h5', 'mb-1 mt-3 text-sm font-semibold'),
   h6: E('h6', 'mb-1 mt-3 text-sm font-medium text-mu'),
-  p: E('p', 'my-3.5'),
+  p: E('p', 'my-4'),
   del: E('del', 'text-mu'),
   mark: E('mark', 'rounded bg-ac/25 px-1 text-tx'),
   kbd: E('kbd', 'rounded-md bg-hov px-1.5 py-0.5 text-xs font-medium'),
   hr: E('hr', 'my-8 h-px border-0 bg-gradient-to-r from-transparent via-bor to-transparent'),
-  blockquote: E('blockquote', 'my-5 rounded-r-lg border-l-[3px] border-ac/70 bg-ac/[0.05] py-1.5 pl-4 pr-3 text-tx/80 [&>p]:my-2'),
-  ol: E('ol', 'my-3.5 list-decimal space-y-1.5 pl-6 marker:text-mu'),
-  ul: ({ node, className, ...p }: any) => createElement('ul', { ...p, className: cx('my-3.5 space-y-1.5', /contains-task-list/.test(className ?? '') ? 'list-none pl-1' : 'list-disc pl-6 marker:text-mu') }),
+  blockquote: E('blockquote', 'my-5 border-l-2 border-bor pl-4 text-tx/75 [&>p]:my-2'),
+  ol: E('ol', 'my-4 list-decimal space-y-2 pl-6 marker:text-mu'),
+  ul: ({ node, className, ...p }: any) => createElement('ul', { ...p, className: cx('my-4 space-y-2', /contains-task-list/.test(className ?? '') ? 'list-none pl-1' : 'list-disc pl-6 marker:text-mu') }),
   li: E('li', 'pl-1 [&>ol]:my-1 [&>p]:my-1 [&>ul]:my-1'),
   input: ({ type, checked }: any) => (type === 'checkbox'
     ? <span role="checkbox" aria-label="Task complete" aria-checked={!!checked} aria-disabled="true" className={cx('mr-2 inline-grid size-4 translate-y-0.5 place-items-center rounded border', checked ? 'border-ac bg-ac text-acx' : 'border-mu/50 text-transparent')}>{checked && <Check size={12} strokeWidth={3} />}</span> : null),
