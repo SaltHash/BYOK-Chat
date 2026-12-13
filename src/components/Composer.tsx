@@ -976,7 +976,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             const qualityCount = normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length
             return (
             <button className={chip} title={qualityCount ? `${qualityCount} qualities on` : s.globalPrompt?.on ? 'Global prompt on' : 'Prompt and qualities'} aria-label="Prompt and qualities">
-              <ScrollText size={16} className={qualityCount || s.globalPrompt?.on ? 'text-ac' : undefined} />
+              <ScrollText size={16} />
               {(qualityCount > 0 || s.globalPrompt?.on) && (
                 <span className="max-w-20 truncate sm:max-w-32">{qualityCount ? `${qualityCount} ${qualityCount === 1 ? 'quality' : 'qualities'} on` : 'Main prompt'}</span>
               )}
