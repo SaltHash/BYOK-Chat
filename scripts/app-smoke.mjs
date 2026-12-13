@@ -95,9 +95,27 @@ try {
     await page.getByText('Say hello from the smoke test', { exact: false }).first()
       .waitFor({ timeout: 10_000 })
 
+    // Opening Settings loads its chunk through `retryable`, and the
+    // Endpoints tab it opens by default is another lazy chunk inside it.
+    // A panel component stored bare in state was once invoked by React as
+    // an updater with the previous (null) state, so Settings crashed on
+    // first open with "Cannot destructure property 'tab' …". Open it twice:
+    // the second pass exercises the already-cached chunk path.
+    const openSettings = async () => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      const nav = page.getByRole('navigation', { name: 'Settings sections' })
+      await nav.waitFor({ timeout: 15_000 })
+      await nav.getByText('Features', { exact: true }).click()
+      await page.getByText('Feature switches', { exact: false }).first().waitFor({ timeout: 15_000 })
+      await page.getByTitle('Close settings').click()
+      await nav.waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+    }
+    await openSettings()
+    await openSettings()
+
     const fatal = errors.filter((e) => !/favicon|404/.test(e))
     if (fatal.length) await fail(`page errors:\n${fatal.join('\n')}`)
-    console.log('PASS app smoke: sent a message, streamed a reply, ran local tools, finished')
+    console.log('PASS app smoke: sent a message, streamed a reply, ran local tools, opened Settings')
   } finally {
     await browser.close().catch(() => {})
   }

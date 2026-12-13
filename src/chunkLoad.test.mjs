@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { loadChunk, loadChunkOr } from './chunkLoad'
+import React from 'react'
+import { loadChunk, loadChunkOr, retryable } from './chunkLoad'
 
 // The helper reads these two globals at call time, so plain stand-ins are enough.
 const cache = new Map()
@@ -107,6 +108,84 @@ test('recovery reloads are capped per session, so a broken build cannot loop for
   forgetWindow()
   await assert.rejects(loadChunk(gone), /Failed to fetch/)
   assert.equal(globalThis.location.reloads, 3, 'no fourth reload in the same tab session')
+})
+
+/* A minimal hook renderer implementing React's documented useState
+ * semantics — a function initial value is called as a lazy initializer and
+ * a function given to a setter is called as an updater with the previous
+ * state — so `retryable` can be driven without a DOM. This is the exact
+ * semantics that made the loader invoke the loaded panel as `Panel(null)`:
+ * a component is a function, and storing it bare in state calls it. The
+ * probe destructures its props like Settings does, so the old code fails
+ * here with the production TypeError, not a silent mismatch. */
+function hookRenderer() {
+  const internals = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED
+  const hooks = []
+  let cursor = 0
+  let dirty = false
+  let current = null
+  const dispatcher = {
+    useState(init) {
+      const i = cursor++
+      if (!hooks[i]) hooks[i] = { value: typeof init === 'function' ? init() : init, queue: [] }
+      const slot = hooks[i]
+      for (const action of slot.queue) slot.value = typeof action === 'function' ? action(slot.value) : action
+      slot.queue.length = 0
+      return [slot.value, (action) => { slot.queue.push(action); dirty = true }]
+    },
+    useEffect(fn, deps) {
+      const i = cursor++
+      const slot = (hooks[i] ??= { pending: true })
+      if (deps?.some((d, j) => !Object.is(d, slot.deps?.[j]))) slot.pending = true
+      slot.fn = fn
+      slot.nextDeps = deps
+    },
+  }
+  const render = (el) => {
+    const prev = internals.ReactCurrentDispatcher.current
+    internals.ReactCurrentDispatcher.current = dispatcher
+    try { cursor = 0; return el() } finally { internals.ReactCurrentDispatcher.current = prev }
+  }
+  return {
+    mount(Comp, props) {
+      current = { Comp, props }
+      return render(() => Comp(props))
+    },
+    async settle() {
+      for (let n = 0; n < 25; n++) {
+        for (const slot of hooks) {
+          if (slot?.pending && slot.fn) { slot.pending = false; slot.deps = slot.nextDeps; slot.fn() }
+        }
+        await new Promise((r) => setTimeout(r, 0))
+        if (!dirty) return
+        dirty = false
+        this.last = render(() => current.Comp(current.props))
+      }
+      throw new Error('hook renderer did not settle')
+    },
+    last: undefined,
+  }
+}
+
+test('retryable stores the loaded component instead of calling it as a state updater', async () => {
+  const calls = []
+  const Probe = ({ tab }) => { calls.push(tab); return React.createElement('div', null, tab) }
+  const Panel = retryable(() => Promise.resolve({ default: Probe }), { loading: 'loading' })
+
+  const r = hookRenderer()
+  assert.equal(r.mount(Panel, { tab: 'eps' }), 'loading')
+  await r.settle()
+  assert.equal(r.last?.type, Probe, 'the loaded panel is rendered once its chunk arrives')
+  assert.equal(r.last?.props?.tab, 'eps', 'and it receives the panel props untouched')
+  assert.deepEqual(calls, [], 'the component must never be invoked as an updater')
+
+  // A later mount finds the chunk already cached: the initial state must
+  // not call the component as a lazy initializer either.
+  const r2 = hookRenderer()
+  const el2 = r2.mount(Panel, { tab: 'look' })
+  assert.equal(el2?.type, Probe)
+  assert.equal(el2?.props?.tab, 'look')
+  assert.deepEqual(calls, [])
 })
 
 test('storage that throws leaves the page alone and surfaces the error', async () => {

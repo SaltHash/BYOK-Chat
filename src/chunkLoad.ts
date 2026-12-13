@@ -94,12 +94,19 @@ export function retryable<P>(
   }
   function Retryable(props: P) {
     const [retry, setRetry] = useState(0)
-    const [Comp, setComp] = useState<ComponentType<P> | null>(cached)
+    /* A component is a function, and React calls a function handed to a
+     * setter (or to useState as its initial value) as an updater/lazy
+     * initializer — with the previous state, here null. Storing the loaded
+     * component bare therefore invoked it as `Comp(null)`, and any panel
+     * destructuring its props died with "Cannot destructure property …
+     * of 'object null'" instead of rendering. Wrap it in an arrow so React
+     * stores the function itself. */
+    const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached)
     const [failed, setFailed] = useState(false)
     useEffect(() => {
-      if (cached) { setComp(cached); return }
+      if (cached) { setComp(() => cached); return }
       let live = true
-      start().then((m) => { if (live) setComp(m.default) }).catch(() => {
+      start().then((m) => { if (live) setComp(() => m.default) }).catch(() => {
         if (!live) return
         /* A browser caches a failed module fetch for the life of the page,
          * so retrying the same chunk in place can never reach the network
