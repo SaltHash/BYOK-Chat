@@ -37,7 +37,7 @@ export function subscribeStorageWarning(callback: () => void): () => void {
 
 /** Persist payload version — single source for the zustand persist wrapper,
  *  durable migration metadata, and sync payloads. */
-export const STORE_VERSION = 35
+export const STORE_VERSION = 36
 
 export const isQuotaError = (x: unknown) =>
   !!x && ((x as { name?: unknown }).name === 'QuotaExceededError' || (x as { code?: unknown }).code === 22 || /quota/i.test(String((x as { message?: unknown })?.message ?? '')))
@@ -197,8 +197,10 @@ const PERSIST_LEAN = {
 
 export const pruneChatForPersist = <C extends PersistChat>(chat: C): C => {
   const shaped = leanChat(chat, PERSIST_LEAN) as C
+  // Per-chat model settings were removed: never write them back.
+  const { chatSel: _s, chatParams: _p, chatEffort: _e, chatToolMode: _m, chatToolAllow: _a, ...lean } = shaped as C & Record<string, unknown>
   return {
-    ...shaped,
+    ...lean,
     msgs: shaped.msgs.filter((m) => !(m.r === 'assistant' && !m.t && !m.err && !m.research)),
   } as C
 }

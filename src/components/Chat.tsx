@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye } from 'lucide-react'
+import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye, Lightbulb } from 'lucide-react'
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
 import { clampWorkspaceFrac, roundFrac, CHAT_WIDTH } from '../layout'
 import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
@@ -44,6 +44,7 @@ const ResearchPlanCard = retryable(() => import('./Research').then((m) => ({ def
 const ResearchProgressCard = retryable(() => import('./Research').then((m) => ({ default: m.ResearchProgressCard })), { fallback: null })
 const ResearchTile = retryable(() => import('./Research').then((m) => ({ default: m.ResearchTile })), { fallback: null })
 const ResearchPanel = retryable(() => import('./Research').then((m) => ({ default: m.ResearchPanel })))
+const ExplainPanel = retryable(() => import('./ExplainPanel').then((m) => ({ default: m.ExplainPanel })), { fallback: null })
 /* Conditional surfaces (audit F6): the project overview, the no-endpoint
  * tutorial, and the workspace side panel only render in specific states, so
  * they load on first need instead of weighing the entry chunk for every chat. */
@@ -1975,7 +1976,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
 
   // Stable callback identities so memoized message rows do not re-render when
   // the list re-renders for an unrelated (streamed) chunk.
-  const openWorkspace = useCallback((mid: string, wsId: string, filePath?: string, view?: 'code' | 'diff' | 'preview') => setWorkspacePanel((prev) => ({ mid, workspaceId: wsId, initialFilePath: filePath, initialView: view, focus: (prev?.focus ?? 0) + 1 })), [])
+  const openWorkspace = useCallback((mid: string, wsId: string, filePath?: string, view?: 'code' | 'diff' | 'preview') => { useS.setState({ explainPanel: null }); setWorkspacePanel((prev) => ({ mid, workspaceId: wsId, initialFilePath: filePath, initialView: view, focus: (prev?.focus ?? 0) + 1 })) }, [])
   const openResearch = useCallback((mid: string) => { useS.getState().patch({ researchPanel: { mid } }) }, [])
 
   const workspaceMsg = workspacePanel ? c?.msgs.find((m) => m.id === workspacePanel.mid) : undefined  /* The panel id can be a workspace that does not exist yet (a brand new
@@ -1996,6 +1997,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     return activeWorkspaceForChat(s, s.chat).shared ? proj.name : undefined
   }, [workspacePanel, c, s.projects, workspaceId, s])
   const workspaceFrac = clampWorkspaceFrac(s.prefs.workspaceWidth)
+  const explainState = useS((st) => st.explainPanel)
   const researchMid = useS((st) => st.researchPanel?.mid ?? null)
   const researchMsg = researchMid ? c?.msgs.find((m) => m.id === researchMid && m.research) : undefined
 
@@ -2140,7 +2142,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   /* Selected assistant text offers a reply-with-quote action right where the
    * reader selected it: the conversational gesture that used to require
    * copying into the composer by hand. */
-  const [quote, setQuote] = useState<{ text: string; x: number; y: number } | null>(null)
+  const [quote, setQuote] = useState<{ text: string; x: number; y: number; mid?: string; fullText?: string } | null>(null)
   const [draftQuote, setDraftQuote] = useState('')
   const captureQuote = () => {
     const sel = window.getSelection()
@@ -2149,9 +2151,12 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     if (!text || text.length > 4000) { setQuote(null); return }
     const node = sel.anchorNode
     const el = node?.nodeType === 1 ? (node as Element) : node?.parentElement
-    if (!el?.closest('[data-msg-role="assistant"]')) { setQuote(null); return }
+    const host = el?.closest('[data-msg-role="assistant"]')
+    if (!host) { setQuote(null); return }
     const rect = sel.getRangeAt(0).getBoundingClientRect()
-    setQuote({ text, x: Math.max(90, Math.min(window.innerWidth - 90, rect.left + rect.width / 2)), y: rect.top })
+    const mid = (host as HTMLElement).id?.startsWith('msg-') ? (host as HTMLElement).id.slice(4) : undefined
+    const fullText = mid ? (useS.getState().chats.find((ch) => ch.msgs.some((m) => m.id === mid))?.msgs.find((m) => m.id === mid)?.t ?? (host as HTMLElement).textContent ?? '') : ((host as HTMLElement).textContent ?? '')
+    setQuote({ text, x: Math.max(90, Math.min(window.innerWidth - 90, rect.left + rect.width / 2)), y: rect.top, mid, fullText })
   }
   useEffect(() => {
     setDraftQuote('')
@@ -2243,9 +2248,14 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           )}
           {quote && (
             <div className="fixed z-50 -translate-x-1/2 -translate-y-full pb-2" style={{ left: quote.x, top: quote.y }}>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={quoteReply} className="inline-flex items-center gap-1.5 rounded-lg border border-bor bg-surf px-2.5 py-1.5 text-xs font-medium text-tx shadow-xl hover:bg-hov">
-                <Quote size={13} className="text-ac" />Reply with quote
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={quoteReply} className="inline-flex items-center gap-1.5 rounded-lg border border-bor bg-surf px-2.5 py-1.5 text-xs font-medium text-tx shadow-xl hover:bg-hov">
+                  <Quote size={13} className="text-ac" />Reply with quote
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!quote) return; const q = quote; setQuote(null); useS.getState().explainSelection(q.text, q.fullText ?? '') }} title="Explain the selected text, with the rest of the reply as context" className="inline-flex items-center gap-1.5 rounded-lg border border-bor bg-surf px-2.5 py-1.5 text-xs font-medium text-tx shadow-xl hover:bg-hov">
+                  <Lightbulb size={13} className="text-ac" />Explain
+                </button>
+              </div>
             </div>
           )}
           {c && sentCount >= 2 && (
@@ -2377,11 +2387,19 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
             </aside>
           </>
         )}
-        {researchMsg && (
+        {researchMsg && !explainState && (
           <>
             <div role="separator" aria-orientation="vertical" aria-label="Resize research panel" onPointerDown={startResize} className="hidden w-4 shrink-0 cursor-col-resize sm:block" />
             <aside aria-label="Research side panel" style={wide ? { flex: `0 0 ${workspaceFrac * 100}%`, maxWidth: '70%', minWidth: '15%' } : { height: '45dvh', width: '100%' }} className="panel-shell flex min-h-0 shrink-0 flex-col border-t border-bor bg-surf/40 sm:border-l sm:border-t-0">
               <ResearchPanel key={`${researchMsg.id}:${researchMsg.research?.finishedAt ?? 0}`} msg={researchMsg} onClose={() => s.patch({ researchPanel: null })} />
+            </aside>
+          </>
+        )}
+        {explainState && (
+          <>
+            <div role="separator" aria-orientation="vertical" aria-label="Resize explain panel" onPointerDown={startResize} className="hidden w-4 shrink-0 cursor-col-resize sm:block" />
+            <aside aria-label="Explain side panel" style={wide ? { flex: `0 0 ${workspaceFrac * 100}%`, maxWidth: '70%', minWidth: '15%' } : { height: '45dvh', width: '100%' }} className="panel-shell flex min-h-0 shrink-0 flex-col border-t border-bor bg-surf/40 sm:border-l sm:border-t-0">
+              <ExplainPanel state={explainState} onClose={() => { useS.getState().stopExplain(); useS.setState({ explainPanel: null }) }} />
             </aside>
           </>
         )}

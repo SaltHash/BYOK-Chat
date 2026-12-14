@@ -34,7 +34,6 @@ export function NeedsYouTray() {
   const activeId = useS((s) => s.chat)
   const busyChats = useS((s) => s.busyChats)
   const queued = useS((s) => s.queued)
-  const alwaysAllowForChat = useS((s) => s.alwaysAllowToolForChat)
   const stop = useS((s) => s.stop)
   const titleOf = (id: string) => chats.find((c) => c.id === id)?.title ?? 'Chat'
   const blockedIds = new Set([...approvals.map((a) => a.chatId), ...questions.map((q) => q.chatId)])
@@ -56,9 +55,6 @@ export function NeedsYouTray() {
           <div className="mt-1.5 flex flex-wrap gap-1">
             <button type="button" className={cx(smallBtn, 'bg-hov hover:bg-hov')} style={{ color: AC2 }} onClick={() => decideToolApproval(a.id, true)}>
               <Check size={12} aria-hidden="true" />Allow once
-            </button>
-            <button type="button" className={smallBtn} style={{ color: AC2 }} onClick={() => { alwaysAllowForChat(a.chatId, a.name); decideToolApproval(a.id, true) }}>
-              Allow for this chat
             </button>
             <button type="button" className={smallBtn + ' text-mu hover:text-tx'} onClick={() => decideToolApproval(a.id, false)}>
               <X size={12} aria-hidden="true" />Deny

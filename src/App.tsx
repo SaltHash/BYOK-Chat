@@ -228,11 +228,8 @@ export default function App() {
       else if (a === 'theme') s.patch(nextThemePatch(useS.getState()))
       else if (a === 'export') exportChat()
       else if (a === 'nextModel' || a === 'prevModel') {
-        const st = useS.getState()
-        const chat = st.chats.find((c) => c.id === st.chat)
-        const cur = chat?.chatSel !== undefined ? chat.chatSel : st.sel
-        const next = stepModelSelection(s.eps, cur, a === 'nextModel' ? 1 : -1)
-        if (next) st.setChatSel(next)
+        const next = stepModelSelection(s.eps, s.sel, a === 'nextModel' ? 1 : -1)
+        if (next) s.patch({ sel: next })
       }
       else if (a === 'tempChat') { s.newChat(true); focusComposer() }
     }

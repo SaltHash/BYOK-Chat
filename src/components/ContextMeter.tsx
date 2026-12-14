@@ -53,7 +53,7 @@ function ContextBar({ limit, cpt, busy }: { limit: number; cpt: number; busy: bo
   const skillStates = useS((s) => s.skills)
   const toolsOn = useS((s) => featOn(s, 'tools') && normToolMode(s.toolMode) !== 'off')
   const skillsOn = useS((s) => featOn(s, 'skills'))
-  const provider = useS((s) => { const cs = s.chats.find((c) => c.id === s.chat); const es = cs?.chatSel !== undefined ? cs.chatSel : s.sel; return (es?.k === 'ep' ? s.eps.find((e) => e.id === es!.id)?.type : undefined) ?? s.eps.find((e) => e.on)?.type ?? 'openai' })
+  const provider = useS((s) => (s.sel?.k === 'ep' ? s.eps.find((e) => e.id === s.sel!.id)?.type : undefined) ?? s.eps.find((e) => e.on)?.type ?? 'openai')
   const chat = useS((s) => s.chats.find((c) => c.id === s.chat))
   const draft = useS((s) => s.draft)
   const memories = useS((s) => s.memories)

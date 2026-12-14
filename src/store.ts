@@ -55,14 +55,8 @@ import { isLocalHost, isLocalMockEndpoint, localMockEndpoint, mockSearchData, wi
 import { normDensity, normSpacing, normStylePreset, type Density, type SpacingOverrides, type StylePreset } from './style'
 export { accentHue, adjustThemeColors } from './theme'
 import type { ShareRecord } from './share'
-import {
-  chatSettingsAsGlobal, effectiveEffortFor, effectiveEffortMap, effectiveParams, effectiveSel,
-  effectiveToolApproval, effectiveToolMode, hasChatPin, normChatParams, normChatSettingsFields,
-  snapshotChatSettings, normChatEffort, type ChatParams, type ChatSel,
-} from './chatSettings'
 import { buildReceipt, normReceiptRows, type ReceiptRow } from './contextReceipt'
-export { hasChatPin, effectiveToolMode, effectiveToolApproval }
-export type { ChatSel, ChatParams }
+import { EXPLAIN_CAP, EXPLAIN_SYSTEM, explainAsk } from './explain'
 
 export { QUOTA_FLAG, prunePersisted, storageUsage }
 
@@ -101,17 +95,6 @@ export type ReplyModelLabel = 'name' | 'slug' | 'name-endpoint' | 'slug-endpoint
 export const REPLY_METRICS: { id: ReplyMetric; label: string }[] = [{ id: 'tps', label: 'Speed' }, { id: 'tokens', label: 'Output tokens' }, { id: 'time', label: 'Time' }, { id: 'cost', label: 'Cost' }]
 export const DEFAULT_REPLY_STATS: ReplyMetric[] = ['tps', 'tokens', 'time']
 export type Chat = { id: string; title: string; pin?: boolean; started?: boolean; project?: string; msgs: Msg[]; temporary?: boolean; expiresAt?: number; titleAuto?: boolean; /** Hidden from the normal sidebar until the Archived filter is opened. */ archived?: boolean; /** When the chat was archived, used for retention. */ archivedAt?: number; /** Bookmarked message ids, newest first (see bookmarks.ts). */ bookmarks?: string[]; /** Model-written handoff that replaces the messages up to `through` in requests. The stored transcript is untouched. */ compact?: CompactionRecord; /** Sibling continuations before the first message. */ fork?: Fork;
-  /** This chat's own model selection. Absent means inherit the global one;
-   *  null means pinned to the all-endpoints pool. See chatSettings.ts. */
-  chatSel?: ChatSel | null;
-  /** This chat's own sampling parameters. Absent means inherit. */
-  chatParams?: ChatParams;
-  /** This chat's own per-model effort levels. Absent means inherit. */
-  chatEffort?: Record<string, string>;
-  /** This chat's own tool access mode. Absent means inherit. */
-  chatToolMode?: ToolMode;
-  /** Per-tool approval overrides for this chat: false never asks here. */
-  chatToolAllow?: Record<string, boolean>;
   /** Receipt rows switched off for the next send only. Consumed by that send. */
   receiptSkip?: string[] }
 /** An optional context file attached to a project: name and size for display,
@@ -1008,6 +991,7 @@ type S = {
   workspaces: Record<string, Workspace>
   selectedRevision: Record<string, string>
   researchPanel: { mid: string } | null
+  explainPanel: ExplainState | null
   patch: (p: Partial<S>) => void
   add: (k: Kind) => void
   upd: (k: Kind, id: string, p: object) => void
@@ -1036,6 +1020,11 @@ type S = {
   skipQuestion: (id: string) => void
   /** Re-run a finished report's plan from the start against fresh sources. */
   rerunResearch: (mid: string) => void
+  /** Explain selected reply text in the right-side panel, with the rest of
+   *  the reply as context. Streams into `explainPanel`; never queued. */
+  explainSelection: (selected: string, fullText: string) => void
+  /** Stop the explanation that is streaming, keeping the text so far. */
+  stopExplain: () => void
   regen: () => void
   /** Re-run the request behind a failed final reply, replacing it. */
   retryMsg: (id: string) => void
@@ -1088,22 +1077,6 @@ type S = {
   moveChat: (id: string, project: string) => void
   /** Stop asking for this tool under Standard access. */
   alwaysAllowTool: (name: string) => void
-  /** Pick a model: pinned to the open chat when there is one, global before the first chat exists. */
-  setChatSel: (sel: ChatSel | null) => void
-  /** Change sampling parameters for the open chat, or globally before the first chat exists. */
-  setChatParams: (p: Partial<ChatParams>) => void
-  /** Change one model's effort level for the open chat, or globally before the first chat exists. */
-  setChatEffort: (model: string, value: string) => void
-  /** Snapshot the global model choices into the open chat. */
-  pinChatSettings: () => void
-  /** Drop the open chat's pinned choices so it inherits the globals again. */
-  clearChatSettings: () => void
-  /** Copy the open chat's effective model choices into the globals for new chats. */
-  useChatSettingsForNewChats: () => void
-  /** Set the tool access mode for the open chat, or globally before the first chat exists. */
-  setChatToolMode: (mode: ToolMode) => void
-  /** Stop asking for this tool in one chat under Standard access. */
-  alwaysAllowToolForChat: (chatId: string, name: string) => void
   /** Replace the receipt rows switched off for the next send in one chat. */
   setReceiptSkip: (chatId: string, ids: string[]) => void
   /** Move one queued message up or down in its chat. */
@@ -1157,25 +1130,12 @@ export const errText = (e: Ep, message: unknown) => {
 
 const snap = (m: Msg): Snap => ({ t: m.t, by: m.by, epName: m.epName, model: m.model, modelLabel: m.modelLabel, effort: m.effort, tokens: m.tokens, tokensOut: m.tokensOut, took: m.took, tps: m.tps, log: m.log, err: m.err, toolRounds: m.toolRounds, toolFinal: m.toolFinal, workspaceIds: m.workspaceIds })
 
-function plan(s: S, um: Msg, chatId?: string) {
-  const chat = (chatId ? s.chats.find((c) => c.id === chatId) : undefined)
-    ?? s.chats.find((c) => c.msgs.some((m) => m.id === um.id))
-  if (!chat) return planRequest(s, um, DEFAULT_FEATURES)
-  return planRequest(
-    { ...s, sel: effectiveSel(chat, s.sel), toolMode: effectiveToolMode(chat, s.toolMode) },
-    um,
-    DEFAULT_FEATURES,
-  )
-}
-
-/** Effective sampling parameters for one chat (its pin, else the globals). */
-export const paramsForChat = (s: S, chatId?: string): ChatParams => {
-  const chat = chatId ? s.chats.find((c) => c.id === chatId) : s.chats.find((c) => c.id === s.chat)
-  return effectiveParams(chat, s.params)
+function plan(s: S, um: Msg) {
+  return planRequest(s, um, DEFAULT_FEATURES)
 }
 
 /** Context budget shared by the reply loop, auto-compaction and the meter. */
-function contextBudget(st: S, cand: Ep[], paramsOverride?: ChatParams) {
+function contextBudget(st: S, cand: Ep[]) {
   const configured = Math.max(1000, Math.floor(Number(st.widgetPrefs?.contextLimit) || 128000))
   // Respect the smallest context window among the candidates: a fallback
   // model with 32k must not receive a request budgeted for 128k just because
@@ -1183,8 +1143,7 @@ function contextBudget(st: S, cand: Ep[], paramsOverride?: ChatParams) {
   const known = cand.map((e) => Number(e.modelContext?.[e.model]) || 0).filter((n) => n > 0)
   const limit = known.length ? Math.min(configured, Math.min(...known)) : configured
   const cpt = Math.min(10, Math.max(1, Number(st.widgetPrefs?.charsPerToken) || 4))
-  const effParams = paramsOverride ?? st.params
-  const outReserve = effParams?.def ? 8000 : Math.max(4096, Math.floor(Number(effParams?.max) || 4096) + 4000)
+  const outReserve = st.params?.def ? 8000 : Math.max(4096, Math.floor(Number(st.params?.max) || 4096) + 4000)
   const reserve = Math.min(16000, Math.max(4000, Math.min(Math.floor(limit * 0.1), outReserve)))
   return { limit, cpt, reserve }
 }
@@ -1333,6 +1292,15 @@ export const shortTitle = (raw: string): string => {
 export const pageSummaryEffortOf = (e: Ep, choice?: string): string =>
   helperEffortOf('page', e, choice)
 type Run = { stopped: boolean; ctl: AbortController | null }
+/** One explanation in the right-side panel: the words the reader marked,
+ *  the reply they came from (kept so Explain again and Try again can
+ *  resend the same request), and the streamed answer. */
+export type ExplainState = { selected: string; fullText: string; text: string; status: 'running' | 'done' | 'stopped' | 'error'; error?: string; model?: string }
+/* The explanation in flight, if any. Kept outside the store like `runs`:
+ * the abort controller must never be persisted, and a panel closed
+ * mid-stream simply drops its handle. */
+let explainRun: { ctl: AbortController; id: number } | null = null
+let explainSeq = 0
 /* One in-flight request per chat: chats stream independently, so starting a
  * reply in one neither blocks nor cancels another, and Stop only cancels the
  * chat it was pressed in. Keyed by chat id. */
@@ -1476,6 +1444,7 @@ export function migratePersisted(p: any, v: number) {
   // The research depth is chosen per run, so no default is persisted.
   delete p.research
   p.researchPanel = null
+  p.explainPanel = null
   p.skills = normSkills(p.skills).skills
   // Per-chat prompt presets were removed; drop any saved copy.
   delete p.prompts
@@ -2104,8 +2073,8 @@ export const useS = create<S>()(
           if (r.stopped) break
           try {
             r.ctl = new AbortController()
-            const effRaw = effectiveEffortFor(get().chats.find((c) => c.id === chatId), get().effort, e.model)
-            const o = streamOptsFor(paramsForChat(get(), chatId), effRaw)
+            const effRaw = get().effort[e.model] ?? ''
+            const o = streamOptsFor(get().params, effRaw)
             const configuredLimit = Math.max(1000, Math.floor(Number(get().widgetPrefs?.contextLimit) || 128000))
             const knownLimits = p.cand.map((e) => Number(e.modelContext?.[e.model]) || 0).filter((n) => n > 0)
             const pinLimit = knownLimits.length ? Math.min(configuredLimit, Math.min(...knownLimits)) : configuredLimit
@@ -2333,9 +2302,8 @@ export const useS = create<S>()(
             // Effort is the level the reader picked for this model. A reply
             // from before auto-effort was removed may still store 'auto';
             // it now means "send no level" like an empty choice.
-            const researchEffortRaw = effectiveEffortFor(get().chats.find((c) => c.id === chatId), get().effort, e.model)
-            const researchEffort = researchEffortRaw === 'auto' ? '' : researchEffortRaw
-            const o = streamOptsFor(paramsForChat(get(), chatId), researchEffort)
+            const researchEffort = get().effort[e.model] === 'auto' ? '' : get().effort[e.model] ?? ''
+            const o = streamOptsFor(get().params, researchEffort)
             // The round's narration streams above the searches it is about to
             // make — exactly where its first step will land.
             const note = (t: string) => patchRs(chatId, mid, (rs) => ({ ...rs, note: (rs.note ?? '') + t }))
@@ -2509,8 +2477,8 @@ export const useS = create<S>()(
             // already gathered, so the run's value is never lost to one drop.
             const cands = [e, ...order.filter((o2) => o2.id !== e.id || o2.model !== e.model)]
             const streamReport = async (cand: Ep, assistantText: string, ask: string) => {
-              const effRaw = effectiveEffortFor(get().chats.find((c) => c.id === chatId), get().effort, cand.model)
-              const oo = streamOptsFor(paramsForChat(get(), chatId), effRaw)
+              const effRaw = get().effort[cand.model] ?? ''
+              const oo = streamOptsFor(get().params, effRaw)
               // The report is plain text. Call stream() directly with no tools:
               // runToolLoop would send the tool schemas and could file the
               // report under a tool call, where it cannot stream into the panel.
@@ -2617,14 +2585,12 @@ export const useS = create<S>()(
         syncMcpTools()
         const s = get()
         const id = resume?.chatId ?? chatId ?? s.chat
-        const p = plan(s, um, id)
+        const p = plan(s, um)
         if (p.err) { set({ notice: p.err }); return }
-        // This chat's pinned choices, captured once for the whole run: a
-        // global change mid-reply must not alter the request in flight.
         const runChat = s.chats.find((c) => c.id === id)
-        const runParams: ChatParams = effectiveParams(runChat, s.params)
-        const runEffort: Record<string, string> = { ...effectiveEffortMap(runChat, s.effort) }
-        const runToolMode = effectiveToolMode(runChat, s.toolMode)
+        const runParams = s.params
+        const runEffort: Record<string, string> = { ...s.effort }
+        const runToolMode = normToolMode(s.toolMode)
         // Receipt rows switched off for this one send. Consume them now so
         // the following send assembles the full request again.
         const skipOnce = new Set(runChat?.receiptSkip ?? [])
@@ -2672,7 +2638,7 @@ export const useS = create<S>()(
         // Context budgeting: the wire payload (not stored history) is trimmed
         // oldest-first so system + history fits the meter's limit minus a
         // reserve for the reply. The trim is reported in the process log.
-        const budgetOf = () => contextBudget(get(), p.cand, runParams)
+        const budgetOf = () => contextBudget(get(), p.cand)
         // The pinned reply is part of the system prompt: it is re-sent every
         // round and never trimmed away with old history. Its own size is
         // capped at a share of the same context limit.
@@ -3330,21 +3296,21 @@ export const useS = create<S>()(
                 // A cautious quality raises this reply to Restricted for the
                 // whole run: every tool call asks, without changing the global
                 // access setting the user chose.
-                const mode = p.effects.safety === 'ask' ? 'restricted' : effectiveToolMode(g.chats.find((c) => c.id === id), g.toolMode)
+                const mode = p.effects.safety === 'ask' ? 'restricted' : normToolMode(g.toolMode)
                 // Skills are a model capability rather than a user-facing tool
                 // (see enabledTools), so the tool lock never withholds one.
                 if (call.name === SKILL_TOOL_NAME || call.name === SKILL_CREATE_TOOL_NAME || call.name === RECALL_TOOL_NAME) return true
                 // Off can be chosen while a reply is in flight; refuse at the
                 // boundary instead of letting a queued call slip through.
                 if (mode === 'off') return false
-                if (!needsToolApproval(mode, effectiveToolApproval(g.chats.find((c) => c.id === id), g.toolApproval), call.name)) return true
+                if (!needsToolApproval(mode, g.toolApproval, call.name)) return true
                 journalRun(id, mid, 'approval', { approval: { name: call.name, args: String(call.arguments ?? '').slice(0, 1600) } })
                 const allowed = await requestToolApproval({ chatId: id, name: call.name, args: call.arguments }, r.ctl?.signal)
                 journalRun(id, mid, 'running', { approval: undefined })
                 // Re-check after the wait: Disabled may have been chosen while
                 // the prompt was open. A permission card must never outlive the
                 // policy that produced it.
-                return allowed && effectiveToolMode(get().chats.find((c) => c.id === id), get().toolMode) !== 'off'
+                return allowed && normToolMode(get().toolMode) !== 'off'
               },
             }, resume ? { rounds: resume.rounds, text: resume.text, roundCount: resume.rounds.length } : undefined)
               txt = x.text
@@ -3450,7 +3416,7 @@ export const useS = create<S>()(
         routeStats: {}, shares: [], flashMsg: null,
         draft: '', busy: false, busyChats: {}, runJournal: {}, doneChats: {}, queued: {}, notice: null, undo: null, revert: null,
         /* Workspace (first-class entity) */
-        workspaces: {}, selectedRevision: {},            researchPanel: null,
+        workspaces: {}, selectedRevision: {},            researchPanel: null, explainPanel: null,
 
         patch: (p) => {
           // Search responses are cached per provider + zone + limits: tuning
@@ -3489,11 +3455,6 @@ export const useS = create<S>()(
             n.pls = (n.pls as Pl[]).map((p) => (usesPl(p.cls, p.clsModel) ? { ...p, cls: '', clsModel: '' } : p))
           }
           if (s.sel?.id === id) n.sel = null
-          // A deleted endpoint or playlist must not leave a chat pinned to it:
-          // clearing the pin makes the chat inherit the globals again.
-          if (s.chats.some((c) => c.chatSel?.id === id)) {
-            n.chats = s.chats.map((c) => (c.chatSel?.id === id ? { ...c, chatSel: undefined } : c))
-          }
           return n
         }),
         move: (k, id, d) => set((s) => {
@@ -3648,7 +3609,7 @@ export const useS = create<S>()(
             ? raw
             : intent === 'search' ? null : parseResearchRequest(raw)?.query ?? null
           if (researchQuery) {
-            const pre = plan(s, { id: 'tmp', r: 'user', t: raw, intent: 'research' } as Msg, targetChatId || undefined)
+            const pre = plan(s, { id: 'tmp', r: 'user', t: raw, intent: 'research' } as Msg)
             if (pre.err) return warn(pre.err)
             const um: Msg = { id: uid(), r: 'user', t: raw, at: Date.now(), att: namedAtt, full: raw, intent: 'research' }
             um.historyTokens = 0
@@ -3663,7 +3624,7 @@ export const useS = create<S>()(
               // A reverted prompt replaces its own message and everything after it.
               const cut = old ? revertCut(old) : null
               const base: Chat = cut ?? old ?? { id: uid(), title: 'New chat', msgs: [], ...(pending ? { temporary: pending === 'temporary', expiresAt: pending === 'temporary' && st.prefs.tempHours > 0 ? Date.now() + st.prefs.tempHours * 3600000 : undefined, title: 'Temporary chat' } : {}), ...(old ? {} : st.activeProject ? { project: st.activeProject } : {}) }
-              const next: Chat = { ...base, started: true, titleAuto: base.msgs.length ? base.titleAuto : st.prefs.autoTitle, title: base.msgs.length ? base.title : researchQuery.slice(0, 40), msgs: [...base.msgs, um, { id: mid, r: 'assistant', t: '', at: Date.now(), by: '', log: [], research: rq }], ...(base.msgs.length || hasChatPin(base) ? {} : snapshotChatSettings(st)) }
+              const next: Chat = { ...base, started: true, titleAuto: base.msgs.length ? base.titleAuto : st.prefs.autoTitle, title: base.msgs.length ? base.title : researchQuery.slice(0, 40), msgs: [...base.msgs, um, { id: mid, r: 'assistant', t: '', at: Date.now(), by: '', log: [], research: rq }] }
               // The pending new chat's half-typed draft is spent once it becomes
               // a real chat: without this it would reappear in the composer the
               // next time a new-chat screen (or a project home) is opened.
@@ -3747,7 +3708,7 @@ export const useS = create<S>()(
           files = uniqueAttachmentNames(files)
           um.att = files
           const s2 = get()
-          const pre = plan(s2, um, chatId || undefined)
+          const pre = plan(s2, um)
           if (pre.err) return warn(pre.err)
           // Attachment bytes are only worth writing once the message is really
           // going to be stored (a failed plan must not leave orphan blobs).
@@ -3776,7 +3737,7 @@ export const useS = create<S>()(
             // A reverted prompt replaces its own message and everything after it.
             const cut = old ? revertCut(old) : null
             const base: Chat = cut ?? old ?? { id: uid(), title: 'New chat', msgs: [], ...(pending ? { temporary: pending === 'temporary', expiresAt: pending === 'temporary' && st.prefs.tempHours > 0 ? Date.now() + st.prefs.tempHours * 3600000 : undefined, title: 'Temporary chat' } : {}), ...(old ? {} : st.activeProject ? { project: st.activeProject } : {}) }
-            const next: Chat = { ...base, started: true, titleAuto: base.msgs.length ? base.titleAuto : st.prefs.autoTitle, title: base.msgs.length ? base.title : (raw || files[0]?.name || 'New chat').slice(0, 40), msgs: [...base.msgs, um], ...(base.msgs.length || hasChatPin(base) ? {} : snapshotChatSettings(st)) }
+            const next: Chat = { ...base, started: true, titleAuto: base.msgs.length ? base.titleAuto : st.prefs.autoTitle, title: base.msgs.length ? base.title : (raw || files[0]?.name || 'New chat').slice(0, 40), msgs: [...base.msgs, um] }
             // Sending from a new-chat screen (or a project home) consumes the
             // pending draft; only the chat that now holds the message keeps it.
             const drafts = { ...st.drafts }
@@ -4018,6 +3979,62 @@ export const useS = create<S>()(
           }))
           void runResearch(nid, um, rs.query, rs.tier ?? 'standard')
         },
+        explainSelection: (selected, fullText) => {
+          const selText = String(selected ?? '').trim()
+          if (!selText) return
+          const st = get()
+          // Planning needs the preceding user turn; a selection from a reply
+          // still streaming has none in the store yet, so fall back to the
+          // same pool a send would use and keep the explanation usable.
+          const um: Msg = { id: 'tmp', r: 'user', t: selText }
+          const p = plan(st, um)
+          const cands = (p.cand ?? []).filter(usable)
+          explainSeq += 1
+          const mine = explainSeq
+          const ctl = new AbortController()
+          explainRun = { ctl, id: mine }
+          if (!cands.length) {
+            const first = st.eps.find(usable)
+            set({ explainPanel: { selected: selText, fullText, text: '', status: 'error', error: p.err?.t ?? (first ? 'No model is ready to explain this text.' : 'Add a model endpoint to explain text. Open Settings → Endpoints, then try again.') } })
+            return
+          }
+          set({ explainPanel: { selected: selText, fullText, text: '', status: 'running' } })
+          void (async () => {
+            let lastErr = ''
+            for (const ep of cands) {
+              if (explainSeq !== mine) return
+              if (ctl.signal.aborted) return
+              const effRaw = get().effort?.[ep.model] ?? ''
+              const opts = { ...streamOptsFor(get().params, effRaw), cap: EXPLAIN_CAP }
+              let acc = ''
+              try {
+                const x = await stream(ep, EXPLAIN_SYSTEM, [{ role: 'user', content: explainAsk(selText, fullText) }], (chunk) => {
+                  if (explainSeq !== mine) return
+                  acc += chunk
+                  set((st2) => st2.explainPanel && st2.explainPanel.selected === selText ? { explainPanel: { ...st2.explainPanel, text: acc, model: `${ep.name} · ${ep.model}` } } : {})
+                }, ctl, opts)
+                if (explainSeq !== mine) return
+                bump(x.tin, x.tout)
+                addCost(ep, ep.model, x.tin, x.tout, (x as any).cost ?? 0, x)
+                const final = ctl.signal.aborted ? acc : (x.text.trim() ? x.text : acc)
+                set((st2) => st2.explainPanel && st2.explainPanel.selected === selText ? { explainPanel: { ...st2.explainPanel, text: final, status: ctl.signal.aborted ? 'stopped' : 'done', model: `${ep.name} · ${ep.model}` } } : {})
+                return
+              } catch (error: any) {
+                if (explainSeq !== mine || ctl.signal.aborted) {
+                  if (explainSeq === mine && ctl.signal.aborted) set((st2) => st2.explainPanel && st2.explainPanel.selected === selText ? { explainPanel: { ...st2.explainPanel, text: acc, status: 'stopped' } } : {})
+                  return
+                }
+                lastErr = errText(ep, error?.message || error)
+              }
+            }
+            if (explainSeq !== mine) return
+            set((st2) => st2.explainPanel && st2.explainPanel.selected === selText ? { explainPanel: { ...st2.explainPanel, status: 'error', error: lastErr || 'The explanation failed.' } } : {})
+          })()
+        },
+        stopExplain: () => {
+          explainRun?.ctl.abort()
+          set((st) => st.explainPanel?.status === 'running' ? { explainPanel: { ...st.explainPanel, status: 'stopped' } } : {})
+        },
         updateResearchPlan: (mid, plan) => set((s) => ({
           chats: s.chats.map((c) => ({ ...c, msgs: c.msgs.map((m) => (m.id === mid && m.research ? { ...m, research: { ...m.research, plan } } : m)) })),
         })),
@@ -4193,51 +4210,6 @@ export const useS = create<S>()(
         setProjectContext: (id, files) => set((s) => ({ projects: s.projects.map((f) => (f.id === id ? { ...f, context: files.length ? files : undefined } : f)) })),
         setProjectShareWorkspaces: (id, on) => set((s) => ({ projects: s.projects.map((f) => (f.id === id ? { ...f, shareWorkspaces: on } : f)) })),
         alwaysAllowTool: (name) => set((s) => ({ toolApproval: { ...s.toolApproval, [name]: false } })),
-        setChatSel: (sel) => set((s) => {
-          const chat = s.chats.find((c) => c.id === s.chat)
-          if (!chat) return { sel }
-          return { chats: s.chats.map((c) => (c.id === chat.id ? { ...c, chatSel: sel ? { ...sel } : null } : c)) }
-        }),
-        setChatParams: (p) => set((s) => {
-          const chat = s.chats.find((c) => c.id === s.chat)
-          const next = normChatParams({ ...effectiveParams(chat, s.params), ...p }, s.params) ?? s.params
-          if (!chat) return { params: next }
-          return { chats: s.chats.map((c) => (c.id === chat.id ? { ...c, chatParams: next } : c)) }
-        }),
-        setChatEffort: (model, value) => set((s) => {
-          if (!model) return s
-          const chat = s.chats.find((c) => c.id === s.chat)
-          const base = { ...effectiveEffortMap(chat, s.effort) }
-          const clean = String(value ?? '').trim()
-          if (!clean || clean === 'auto' || clean.toLowerCase() === 'off') delete base[model]
-          else base[model] = clean
-          const next = normChatEffort(base) ?? {}
-          if (!chat) return { effort: next }
-          return { chats: s.chats.map((c) => (c.id === chat.id ? { ...c, chatEffort: next } : c)) }
-        }),
-        pinChatSettings: () => set((s) => {
-          const chat = s.chats.find((c) => c.id === s.chat)
-          if (!chat) return s
-          const pin = snapshotChatSettings(s)
-          return { chats: s.chats.map((c) => (c.id === chat.id ? { ...c, ...pin } : c)) }
-        }),
-        clearChatSettings: () => set((s) => ({
-          chats: s.chats.map((c) => (c.id === s.chat ? { ...c, chatSel: undefined, chatParams: undefined, chatEffort: undefined } : c)),
-        })),
-        useChatSettingsForNewChats: () => set((s) => {
-          const chat = s.chats.find((c) => c.id === s.chat)
-          if (!chat) return s
-          return chatSettingsAsGlobal(chat, s)
-        }),
-        setChatToolMode: (mode) => set((s) => {
-          const chat = s.chats.find((c) => c.id === s.chat)
-          const features = mode === 'off' ? s.features : { ...s.features, tools: true }
-          if (!chat) return { toolMode: mode, features }
-          return { features, chats: s.chats.map((c) => (c.id === chat.id ? { ...c, chatToolMode: mode } : c)) }
-        }),
-        alwaysAllowToolForChat: (chatId, name) => set((s) => ({
-          chats: s.chats.map((c) => (c.id === chatId ? { ...c, chatToolAllow: { ...(c.chatToolAllow ?? {}), [name]: false } } : c)),
-        })),
         setReceiptSkip: (chatId, ids) => set((s) => ({
           chats: s.chats.map((c) => (c.id === chatId ? { ...c, receiptSkip: ids.length ? [...ids] : undefined } : c)),
         })),
@@ -4365,7 +4337,8 @@ export const useS = create<S>()(
         // rehydrate — they would otherwise linger in the sidebar forever.
         if (Array.isArray(p.chats)) p.chats = p.chats.filter((c: any) => Array.isArray(c?.msgs) && c.msgs.length > 0)
         if (Array.isArray(p.chats)) p.chats = p.chats.map((c: any) => Array.isArray(c?.msgs) ? {
-          ...normChatSettingsFields(c),
+          ...c,
+          chatSel: undefined, chatParams: undefined, chatEffort: undefined, chatToolMode: undefined, chatToolAllow: undefined,
           receiptSkip: Array.isArray(c.receiptSkip) ? c.receiptSkip.filter((x: unknown) => typeof x === 'string') : undefined,
           archivedAt: c.archived === true ? (typeof c.archivedAt === 'number' && Number.isFinite(c.archivedAt) ? c.archivedAt : Date.now()) : undefined,
           msgs: c.msgs.map((m: any) => {
@@ -4400,8 +4373,8 @@ export const useS = create<S>()(
         }
         // The permanent usage ledger has its own storage key (storage/usageLedger.ts):
         // keeping it here would re-serialise the whole history on every save.
-        const { usage, usageTitles, undo, revert, ...rest } = s
-        void usage; void usageTitles; void undo; void revert
+        const { usage, usageTitles, undo, revert, explainPanel: _ep, ...rest } = s
+        void usage; void usageTitles; void undo; void revert; void _ep
         return {
           ...rest, busy: false, busyChats: {}, doneChats: {}, queued: {}, draft: kept[s.chat ?? ''] ?? '', drafts: kept, notice: null, flashMsg: null, activeProject: '', undo: null, revert: null,
           // Per-chat memoized: only the chat that changed is re-mapped.
