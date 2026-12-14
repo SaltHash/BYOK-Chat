@@ -6,7 +6,6 @@ import { clampWorkspaceFrac, roundFrac, CHAT_WIDTH } from '../layout'
 import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
 import { focusComposer, startPointerDrag } from '../hooks'
 import { useProcessLogEpoch } from '../uiSignals'
-import { followStep, stickAfterScroll } from '../throttle'
 import { FADE_MAX_TAIL, FADE_SPREAD, FADE_TAIL, delayFor, fadeCutoff, newDelayMemo, resetDelayMemo, splitFadeUnits, splitWordGap } from '../streamFade'
 import { arrivalFadeMs, fadeMsOf, wordCount } from '../replyFade'
 import { CI, fmtDuration } from '../meta'
@@ -1753,36 +1752,27 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     return () => cancelAnimationFrame(id)
   }, [s.chat])
   const tiles = featOn(s, 'commands') ? s.cmds.filter((k) => k.on).slice(0, 4) : []
-  const box = useRef<HTMLDivElement>(null), stick = useRef(true)
+  const box = useRef<HTMLDivElement>(null)
   /* Session-only scroll memory per chat, so switching back and forth keeps the
-     place the reader was at instead of snapping every transcript to the end. */
+     place the reader was at. New replies never move the view: it stays where
+     the reader left it, and the jump-to-latest button below is there for
+     anyone who wants the newest text. */
   const scrollMemo = useRef(new Map<string, { top: number; atEnd: boolean }>())
-  // Mirrors `stick` into state so a jump-to-latest pill can appear while the
-  // user reads back through the transcript (scroll events only; no renders
-  // from streamed chunks).
+  // Whether the newest text is in view, so the jump-to-latest button can
+  // appear while the reader is back through the transcript.
   const [atEnd, setAtEnd] = useState(true)
-  /* The last position the eased follow wrote. Its scroll events are not the
-     reader moving: the view trails the end on purpose, so they must not clear
-     `stick` or make the jump-to-latest pill flash during a fast stream. */
-  const followPos = useRef(-1)
   const onScrollBox = (e: React.UIEvent<HTMLDivElement>) => {
     const b = e.currentTarget
     // The box keeps `paddingBottom` of dead space below the last message so it
     // clears the composer. That padding counts toward scrollHeight, so the
     // absolute scroll bottom sits well below the last line. Treat the reader as
     // "at the end" once the content bottom reaches the viewport bottom — i.e.
-    // within the padding band — or the jump-to-latest pill lingers after a
+    // within the padding band — or the jump-to-latest button lingers after a
     // scroll to the bottom.
     const bottomPad = composerH + (empty ? 32 : 56)
-    // Any upward scroll ends the follow immediately; only scrolling back to
-    // the end resumes it (see stickAfterScroll).
-    const next = stickAfterScroll(b.scrollTop, followPos.current, b.scrollHeight, b.clientHeight, bottomPad + 8)
-    if (next !== null) {
-      stick.current = next
-      setAtEnd((was) => (was === next ? was : next))
-      followPos.current = b.scrollTop
-    }
-    if (s.chat) scrollMemo.current.set(s.chat, { top: b.scrollTop, atEnd: stick.current })
+    const next = b.scrollHeight - b.scrollTop - b.clientHeight <= bottomPad + 8
+    setAtEnd((was) => (was === next ? was : next))
+    if (s.chat) scrollMemo.current.set(s.chat, { top: b.scrollTop, atEnd: next })
   }
   const liveTools = useLive((l) => l.tools)
   const busy = useS((st) => st.busyChats?.[st.chat] === true)
@@ -1819,69 +1809,19 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     if (useS.getState().flashMsg) return
     const b = box.current
     const saved = scrollMemo.current.get(s.chat)
-    if (!b || !saved) { stick.current = true; return }
+    if (!b) return
+    /* A chat never visited this session opens on its newest text. That is a
+       one-time placement when the chat opens, not a follow: text that arrives
+       later never moves the view. */
+    if (!saved) { b.scrollTop = b.scrollHeight; setAtEnd(true); return }
     // One entry per chat seen this session; keep the map bounded.
     if (scrollMemo.current.size > 60) {
       for (const key of scrollMemo.current.keys()) { if (key !== s.chat) { scrollMemo.current.delete(key); break } }
     }
-    if (saved.atEnd) { stick.current = true; b.scrollTop = b.scrollHeight; followPos.current = b.scrollTop; setAtEnd(true); return }
+    if (saved.atEnd) { b.scrollTop = b.scrollHeight; setAtEnd(true); return }
     b.scrollTop = Math.max(0, Math.min(saved.top, b.scrollHeight - b.clientHeight))
-    followPos.current = b.scrollTop
-    stick.current = false
     setAtEnd(false)
   }, [s.chat])
-  /* Follow-the-bottom scrolling eases toward the new end instead of snapping:
-     a fast stream adds text in bursts, and jumping the full distance of each
-     burst reads as jagged. Each frame moves a share of the remaining gap, so
-     the view sits a few pixels behind and text flows up into place. One write
-     per frame also keeps the layout work bounded. */
-  const followFrame = useRef<number | null>(null)
-  const followBottom = useMemo(() => {
-    const stop = () => {
-      if (followFrame.current !== null) { cancelAnimationFrame(followFrame.current); followFrame.current = null }
-    }
-    const tick = () => {
-      followFrame.current = null
-      const b = box.current
-      if (!b || !stick.current) return
-      const target = b.scrollHeight - b.clientHeight
-      const next = followStep(b.scrollTop, target)
-      if (next !== b.scrollTop) { b.scrollTop = next; followPos.current = next }
-      if (target - next > 0.5 && stick.current) followFrame.current = requestAnimationFrame(tick)
-    }
-    return {
-      call: () => {
-        const b = box.current
-        if (!b) return
-        // Reduced motion asks for no animated travel: land on the end at once.
-        if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          b.scrollTop = b.scrollHeight
-          followPos.current = b.scrollTop
-          return
-        }
-        if (followFrame.current === null) followFrame.current = requestAnimationFrame(tick)
-      },
-      cancel: stop,
-    }
-  }, [])
-  useEffect(() => () => followBottom.cancel(), [followBottom])
-  /* Anything that makes the transcript taller (streamed words, an expanded
-   * trail, a figure loading) keeps a reader who is at the end at the end. */
-  const colRef = useRef<HTMLDivElement>(null)
-  const hasMsgs = !!c?.msgs.length
-  useEffect(() => {
-    const el = colRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => { if (stick.current) followBottom.call() })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [hasMsgs, s.chat, followBottom])
-  useEffect(() => {
-    // A sidebar jump owns the scroll position for its highlight window.
-    if (useS.getState().flashMsg) return
-    const last = c?.msgs[c.msgs.length - 1]
-    if (stick.current || last?.r === 'user') followBottom.call()
-  }, [c?.msgs, s.chat, followBottom])
 
   // Auto-open the workspace panel while the AI writes files, and keep it
   // pointed at the workspace the files land in. The panel itself follows the
@@ -1957,13 +1897,10 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     ro.observe(el)
     return () => ro.disconnect()
   }, [measureComposer])
-  // The composer grows as it is typed into. Keep the transcript pinned to the
-  // end when it does, and reserve enough room above it that the last rows sit
-  // clear of the composer and its fade instead of ending half-faded with no
-  // further scroll available.
-  useEffect(() => {
-    if (stick.current) followBottom.call()
-  }, [composerH, followBottom])
+  // The composer grows as it is typed into. The scroll box reserves room
+  // above it (its paddingBottom tracks composerH) so the last rows sit clear
+  // of the composer and its fade instead of ending half-faded with no
+  // further scroll available. Growing the composer never moves the view.
   const glass = s.prefs.glassComposer !== false
   const [wide, setWide] = useState(() => typeof matchMedia === 'function' && matchMedia('(min-width: 640px)').matches)
   useEffect(() => {
@@ -2273,7 +2210,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               other chat does, so the two canvases never look alike. */}
           <div ref={box} onScroll={(e) => { if (quote) setQuote(null); onScrollBox(e) }} onMouseUp={captureQuote} className="absolute inset-0 overflow-y-auto overflow-x-auto" style={{ paddingBottom: composerH + (empty ? 32 : 56) }}>
             {c && c.msgs.length ? (
-              <div ref={colRef} className="mx-auto flex flex-col" style={{ maxWidth: CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: 'var(--ui-msg-gap)' }}>
+              <div className="mx-auto flex flex-col" style={{ maxWidth: CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: 'var(--ui-msg-gap)' }}>
                 {windowFrom > 0 && (
                   <div className="flex justify-center pb-2">
                     <Pill onClick={showEarlier}>
@@ -2356,7 +2293,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               the heading above it is measured as headroom and subtracted again. */}
           <div ref={composerRef} style={empty ? { top: `calc(50% - ${composerBoxH / 2 + Math.max(0, composerH - composerBoxH)}px)` } : undefined} className={cx('absolute inset-x-0 z-10 flex flex-col', empty ? undefined : 'bottom-0')}>
             {!atEnd && c && c.msgs.length > 0 && (
-              <button type="button" onClick={() => { stick.current = true; setAtEnd(true); followBottom.call() }} className="absolute bottom-full left-1/2 z-0 mb-2 inline-flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-bor bg-surf px-3 py-1 text-xs text-tx shadow-md transition-colors hover:bg-hov focus-visible:ring-2 focus-visible:ring-ac">
+              <button type="button" onClick={() => { const b = box.current; if (b) b.scrollTop = b.scrollHeight; setAtEnd(true) }} className="absolute bottom-full left-1/2 z-0 mb-2 inline-flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-bor bg-surf px-3 py-1 text-xs text-tx shadow-md transition-colors hover:bg-hov focus-visible:ring-2 focus-visible:ring-ac">
                 <ChevronDown size={13} className="text-ac" />Jump to latest
               </button>
             )}
