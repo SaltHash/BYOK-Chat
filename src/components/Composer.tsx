@@ -13,6 +13,8 @@ import { Btn, Input, Item, Menu, Pop, Seg, SearchInput, RangeSlider, ImageLightb
 import { SortableList } from './dnd'
 import { MentionBanner, MentionInfo, QuoteBanner } from './Mention'
 import { ToolAccessButton, ToolApprovalPrompt, QuestionPrompt } from './ToolAccess'
+import { QueueEditor } from './NeedsYou'
+import { effectiveEffortFor, effectiveSel, hasChatPin } from '../chatSettings'
 import { dictationAvailable, startDictation, stopSpeaking, normVoice, type Dictation } from '../voice'
 import { getPromptHistory, pushPromptHistory } from '../promptHistory'
 import { quoteForSend } from '../quote'
@@ -177,8 +179,11 @@ function insertText(root: HTMLElement, text: string) {
 
 function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void }) {
   const s = useS(useShallow((st) => { const { chats, ...rest } = st; void chats; return rest }))
+  const activeChat = useS((st) => st.chats.find((c) => c.id === st.chat))
+  const effSel = effectiveSel(activeChat, s.sel)
+  const pinned = hasChatPin(activeChat)
   const plsOn = featOn(s, 'playlists')
-  const [t, setT] = useState<'pl' | 'ep'>(plsOn ? s.sel?.k ?? 'ep' : 'ep')
+  const [t, setT] = useState<'pl' | 'ep'>(plsOn ? effSel?.k ?? 'ep' : 'ep')
   const [q, setQ] = useState('')
   const query = q.trim().toLowerCase()
   const favs = Array.isArray(s.favs) ? s.favs : []
@@ -208,7 +213,7 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
   const modelRow = (x: Ep, model: string, keyPrefix = '') => {
     const { title, sub, full } = labelOf(x, model)
     const favorite = favSet.has(helperRef(x.id, model))
-    return <Item key={`${keyPrefix}${x.id}:${model}`} icon={Cpu} off={x.on === false} on={s.sel?.id === x.id && s.sel?.model === model} sub={keyPrefix ? favSub(x) : sub} title={title !== full ? full : undefined} star={{ on: favorite, set: () => s.patch({ favs: toggleFavRef(s.favs, helperRef(x.id, model)) }) }} onClick={() => { s.patch({ sel: { k: 'ep', id: x.id, model } }); close() }}>{title}</Item>
+    return <Item key={`${keyPrefix}${x.id}:${model}`} icon={Cpu} off={x.on === false} on={effSel?.id === x.id && effSel?.model === model} sub={keyPrefix ? favSub(x) : sub} title={title !== full ? full : undefined} star={{ on: favorite, set: () => s.patch({ favs: toggleFavRef(s.favs, helperRef(x.id, model)) }) }} onClick={() => { s.setChatSel({ k: 'ep', id: x.id, model }); close() }}>{title}</Item>
   }
   const L: any[] = (t === 'pl' && plsOn ? s.pls : s.eps).filter((x) => x.name.toLowerCase().includes(query) || (t === 'ep' && modelsOf(x as Ep).some((model) => matches(x as Ep, model))))
   // Favorites are addressed by endpoint + model, so a starred model keeps its
@@ -218,7 +223,7 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
     const x = s.eps.find((e) => e.id === id)
     return x && model && modelsOf(x).includes(model) ? [{ x, model }] : []
   }).filter(({ x, model }) => matches(x, model))
-  const activeEp = t === 'ep' && s.sel?.k === 'ep' && s.sel.model ? s.eps.find((x) => x.id === s.sel?.id) : undefined
+  const activeEp = t === 'ep' && effSel?.k === 'ep' && effSel.model ? s.eps.find((x) => x.id === effSel?.id) : undefined
   const activeModel = activeEp && s.sel?.model
   const efforts: string[] = activeModel ? activeEp?.modelEfforts?.[activeModel] ?? [] : []
   const effortRank: Record<string, number> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 }
@@ -229,7 +234,7 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
   // The level is always the reader's own choice: there is no automatic
   // selection, so the slider only exists for models that report levels.
   const effortChoices = effortLevels
-  const storedEffort = activeModel ? s.effort[activeModel] : undefined
+  const storedEffort = activeModel ? effectiveEffortFor(activeChat, s.effort, activeModel) : undefined
   const effortValue = storedEffort && effortChoices.includes(storedEffort) ? storedEffort : (effortLevels[0] ?? '')
   const effortIndex = Math.max(0, effortChoices.indexOf(effortValue))
   const activeEffort = effortChoices[effortIndex] ?? ''
@@ -243,7 +248,7 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
       {/* One reported level is not a choice, so the slider stays hidden. */}
       {activeModel && effortChoices.length > 1 && <div className="shrink-0 border-b border-bor px-2.5 py-3" onClick={(e) => e.stopPropagation()}>
         <div className="mb-1 flex items-center justify-between text-xs"><span className="truncate pr-2 font-medium text-tx">Effort · {stripLabPrefix(modelNameOf(activeEp!, activeModel), [activeEp!.name, activeEp!.endpointId, activeModel.split('/')[0]])}</span><span className="text-ac capitalize">{activeEffort}</span></div>
-        <RangeSlider label={`${stripLabPrefix(modelNameOf(activeEp!, activeModel), [activeEp!.name, activeEp!.endpointId, activeModel.split('/')[0]])} reasoning effort`} min={0} max={effortChoices.length - 1} step={1} value={effortIndex} valueText={effortChoices[effortIndex]} set={(n) => s.patch({ effort: { ...s.effort, [activeModel]: effortChoices[n] } })} className="mt-1 w-full" />
+        <RangeSlider label={`${stripLabPrefix(modelNameOf(activeEp!, activeModel), [activeEp!.name, activeEp!.endpointId, activeModel.split('/')[0]])} reasoning effort`} min={0} max={effortChoices.length - 1} step={1} value={effortIndex} valueText={effortChoices[effortIndex]} set={(n) => s.setChatEffort(activeModel, effortChoices[n])} className="mt-1 w-full" />
         <div className="mt-1 flex justify-between text-xs capitalize text-mu"><span>{effortChoices[0]}</span><span>{effortChoices.at(-1)}</span></div>
       </div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -253,7 +258,7 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
         <div className="mx-2 my-1 border-t border-bor" />
       </>}
       {L.map((x) => {
-        if (t === 'pl' || (plsOn && x.modelsMode === 'playlist')) return <Item key={x.id} icon={t === 'pl' ? ListMusic : Cpu} off={x.on === false} on={s.sel?.id === x.id && !s.sel?.model} sub={t === 'pl' ? `${x.e.length} models` : `${modelsOf(x).length} model playlist`} onClick={() => { s.patch({ sel: { k: t, id: x.id } }); close() }}>{x.name}</Item>
+        if (t === 'pl' || (plsOn && x.modelsMode === 'playlist')) return <Item key={x.id} icon={t === 'pl' ? ListMusic : Cpu} off={x.on === false} on={effSel?.id === x.id && !effSel?.model} sub={t === 'pl' ? `${x.e.length} models` : `${modelsOf(x).length} model playlist`} onClick={() => { s.setChatSel({ k: t, id: x.id }); close() }}>{x.name}</Item>
         const models = modelsOf(x).filter((model) => {
           if (hideFavs && favSet.has(helperRef(x.id, model))) return false
           return !query || x.name.toLowerCase().includes(query) || matches(x, model)
@@ -271,6 +276,22 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
       })}
       {!L.length && <p className="px-2.5 py-3 text-sm text-mu">{query ? 'No matches. Try another search.' : 'No models available. Add an endpoint in Settings.'}</p>}
       </div>
+      {activeChat && (
+        <div className="shrink-0 border-t border-bor px-3 py-2 text-xs text-mu">
+          {pinned ? (
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="flex-1">This chat keeps its own model and settings.</span>
+              <button type="button" className="font-medium text-ac hover:underline" onClick={() => { s.useChatSettingsForNewChats() }}>Use for new chats</button>
+              <button type="button" className="font-medium text-ac hover:underline" onClick={() => { s.clearChatSettings() }}>Use global settings again</button>
+            </span>
+          ) : (
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="flex-1">This chat inherits the global model. It keeps a snapshot after its first message.</span>
+              <button type="button" className="font-medium text-ac hover:underline" onClick={() => { s.pinChatSettings() }}>Pin settings to this chat</button>
+            </span>
+          )}
+        </div>
+      )}
       <div className="shrink-0 border-t border-bor px-1 pt-2">
         <Item icon={Settings} className="bg-hov/70 hover:bg-hov" onClick={() => { close(); cfg(t === 'pl' && plsOn ? 'pls' : 'eps') }}>Manage…</Item>
       </div>
@@ -324,7 +345,6 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
   // composer free to send, and Stop here cancels only this chat's reply.
   const streaming = !!s.busyChats?.[s.chat]
   const queueMode = streaming && (s.prefs.sendWhileBusy ?? 'queue') === 'queue'
-  const queued = s.queued?.[s.chat]?.length ?? 0
   const [hi, setHi] = useState(0)
   // Focus the composer on load so typing starts here straight away. Skip when
   // a dialog (welcome, settings, palette) owns focus, and never scroll the chat.
@@ -399,11 +419,13 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
     window.addEventListener('drop', stop)
     return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', stop) }
   }, [])
-  const sel = s.sel ? (s.sel.k === 'pl' ? s.pls : s.eps).find((x) => x.id === s.sel!.id) : undefined
-  const ep = s.sel?.k === 'ep' ? s.eps.find((e) => e.id === s.sel!.id) : undefined
+  const activeChat = useS((st) => st.chats.find((c) => c.id === st.chat))
+  const effSel = effectiveSel(activeChat, s.sel)
+  const sel = effSel ? (effSel.k === 'pl' ? s.pls : s.eps).find((x) => x.id === effSel!.id) : undefined
+  const ep = effSel?.k === 'ep' ? s.eps.find((e) => e.id === effSel!.id) : undefined
   // The model a send would use: the picked model when the endpoint is selected
   // with one, otherwise the endpoint's default. Capability is per model.
-  const activeModel = ep ? (s.sel?.k === 'ep' && s.sel.model ? s.sel.model : ep.model) : ''
+  const activeModel = ep ? (effSel?.k === 'ep' && effSel.model ? effSel.model : ep.model) : ''
   const bad = (a: Att) => !!ep && !a.text && (a.kind === 'media' || ((a.kind === 'img' || a.kind === 'pdf') && !can(ep, activeModel, a.kind)))
   const pick = (accept: string) => { if (fi.current) { fi.current.accept = accept; fi.current.click() } }
   const add = async (l: FileList | File[] | null) => {
@@ -667,6 +689,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
       )}
       <ToolApprovalPrompt chatId={s.chat} />
       <QuestionPrompt chatId={s.chat} />
+      <QueueEditor chatId={s.chat} />
       <div ref={box} style={{ padding: 'var(--ui-composer-pad)', '--glass-blur': `${s.prefs.glassBlur ?? 10}px`, '--glass-opacity': `${s.prefs.glassOpacity ?? 88}%` } as CSSProperties} className={cx('composer-shell relative rounded-[1.375rem] transition-[border-color,box-shadow]', s.prefs.glassComposer !== false ? 'glass-composer border border-bor/60 shadow-sm' : 'border bg-surf')} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files) }}>
         {quote && <QuoteBanner text={quote} onDismiss={() => { onClearQuote?.(); ta.current?.focus() }} />}
         {banner && <MentionBanner kind={banner} onDismiss={dismissBanner} warning={banner === 'search' && !searchEnabled ? 'Web search is off.' : undefined} onEnable={banner === 'search' && !searchEnabled ? () => { s.patch({ features: { ...s.features, tools: true }, tools: { ...s.tools, search: true }, toolMode: 'full' }) } : undefined} />}
@@ -959,15 +982,15 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             </button>
           )}
           <Pop up w="w-[26rem]" scroll={false} trigger={(o) => {
-            const activeEp = s.sel?.k === 'ep' && s.sel?.id ? s.eps.find((e) => e.id === s.sel!.id) : undefined
-            const activeModel = s.sel?.k === 'ep' && s.sel.model ? s.sel.model : undefined
+            const activeEp = effSel?.k === 'ep' && effSel?.id ? s.eps.find((e) => e.id === effSel!.id) : undefined
+            const activeModel = effSel?.k === 'ep' && effSel.model ? effSel.model : undefined
             const effortsArr = activeModel ? activeEp?.modelEfforts?.[activeModel] ?? [] : []
             const effortRank: Record<string, number> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 }
             const effortLevels = [...new Map(effortsArr.filter(Boolean).map((x) => [x.toLowerCase(), x])).values()]
               .sort((a, b) => (effortRank[a.toLowerCase()] ?? 50) - (effortRank[b.toLowerCase()] ?? 50))
             // Without reported levels there is no effort to label.
             const allChoices = effortLevels
-            const stored = activeModel ? s.effort[activeModel] : undefined
+            const stored = activeModel ? effectiveEffortFor(activeChat, s.effort, activeModel) : undefined
             const currentEffort = stored && allChoices.includes(stored) ? stored : (effortLevels[0] ?? '')
             // The closed chip drops the lab name too. The full name stays on
             // the tooltip, so nothing is lost that the picker row dropped.
@@ -975,7 +998,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             const shortName = activeModel ? stripLabPrefix(fullName, [(sel as any)?.name, (sel as any)?.endpointId, activeModel.split('/')[0]]) : fullName
             return (
             <button className={chip} title={shortName !== fullName ? fullName : undefined}>
-              {s.sel?.k === 'pl' && featOn(s, 'playlists') ? <ListMusic size={16} /> : <Cpu size={16} />}
+              {effSel?.k === 'pl' && featOn(s, 'playlists') ? <ListMusic size={16} /> : <Cpu size={16} />}
               <span className="max-w-24 truncate sm:max-w-40">{shortName}</span>
               {activeModel && currentEffort ? <span className="ml-1 shrink-0 text-sm text-mu capitalize leading-none opacity-60">{currentEffort}</span> : null}
               <ChevronRight size={14} className={cx('transition-transform', o && 'rotate-90')} />
@@ -1046,11 +1069,6 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             }}
           </Pop>}
           <span className="flex-1" />
-          {queued > 0 && (
-            <span title={`${queued} message${queued === 1 ? '' : 's'} waiting for this reply to finish`} className="inline-flex items-center gap-1 text-xs text-mu">
-              <ListPlus size={13} />{queued} queued
-            </span>
-          )}
           {featOn(s, 'voice') && dictationAvailable() && (
             <button
               type="button"

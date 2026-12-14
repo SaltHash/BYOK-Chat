@@ -10,6 +10,7 @@ import { clampSidebarWidth } from '../layout'
 import { focusComposer, useResolvedMode, useShiftHeld } from '../hooks'
 import { Btn, Confirm, ContextMenu, Input, Item, SearchInput, cx, useMenuNav } from './ui'
 import { ProjectModal } from './ProjectModal'
+import { NeedsYouTray } from './NeedsYou'
 import { DndPlaceholder, DndLiveRegion, showDragOverlay, moveDragOverlay, hideDragOverlay, measureBox, DND_ACTIVATION_PX, useFlipAnimate, restDocTop, pointerDocY, edgeScroll } from './dnd'
 import { stepInsertion } from '../dndShared'
 
@@ -90,8 +91,8 @@ function RowBody({ c, mv, del, dnd, container, index, shift, onNavigate, time }:
                 making progress, it is blocked on the reader. */}
             {busy && <span className="sr-only">Replying in the background</span>}
             {!busy && finished && <span className="sr-only">Finished while you were away</span>}
-            {waiting && <><LockKeyhole aria-hidden="true" size={14} className="shrink-0 text-er" /><span className="sr-only">Waiting for your approval</span></>}
-            {asking && <><ListChecks aria-hidden="true" size={14} className="shrink-0 text-er" /><span className="sr-only">Waiting for your answer</span></>}
+            {waiting && <><LockKeyhole aria-hidden="true" size={14} className="shrink-0" style={{ color: 'var(--ac2)' }} /><span className="sr-only">Waiting for your approval</span></>}
+            {asking && <><ListChecks aria-hidden="true" size={14} className="shrink-0" style={{ color: 'var(--ac2)' }} /><span className="sr-only">Waiting for your answer</span></>}
           </span>
         </button>
       )}
@@ -629,7 +630,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         ) : (<>
         {!!needs.length && (
           <div>
-            <div className="flex items-center justify-between px-2.5 pb-1 text-xs font-medium text-er">
+            <div className="flex items-center justify-between px-2.5 pb-1 text-xs font-medium" style={{ color: 'var(--ac2)' }}>
               <span>Needs you</span>
               <span className="tabular-nums">{needs.length}</span>
             </div>
@@ -638,6 +639,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
             </div>
           </div>
         )}
+        <NeedsYouTray />
         {!!pinned.length && <div><div className="px-2.5 pb-1 text-xs font-medium text-mu">Pinned</div><div className="side-rows">{rows(pinned, 'pinned')}</div></div>}
         <div className="flex items-center justify-between px-2.5 text-xs font-medium text-mu">
           <span>Projects</span>

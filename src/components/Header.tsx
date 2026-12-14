@@ -5,6 +5,7 @@ import { useS, exportChat, featOn, DEFAULT_ADVANCED } from '../store'
 import { chatHash } from '../chatRoute'
 import { Btn, Pop, Toggle, RangeSlider, Item } from './ui'
 import { ContextMeter } from './ContextMeter'
+import { effectiveParams, hasChatPin } from '../chatSettings'
 import { ShareDialog } from './ShareDialog'
 import { collapseAllProcessLogs } from '../uiSignals'
 
@@ -58,7 +59,7 @@ function TemporaryFlair({ cfg, expiresAt, tempHours }: { cfg: (t: string) => voi
 }
 
 export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void; title: string }) {
-  const { params: p, patch, widgets, rail, features, advanced } = useS(useShallow((s) => ({ params: s.params, patch: s.patch, widgets: s.widgets, rail: s.rail, features: s.features, advanced: s.advanced })))
+  const { patch, widgets, rail, features, advanced } = useS(useShallow((s) => ({ params: s.params, patch: s.patch, widgets: s.widgets, rail: s.rail, features: s.features, advanced: s.advanced })))
   // Narrow boolean slices: the header re-renders only when these flip, not on
   // every streamed chunk of the open chat.
   const hasChat = useS((s) => s.chats.some((c) => c.id === s.chat))
@@ -90,7 +91,13 @@ export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggl
     st.promoteChat(c.id)
     st.patch({ notice: { t: 'Saved as a permanent chat.' } })
   }
-  const u = (x: Partial<Params>) => patch({ params: { ...p, ...x } })
+  const chatPinned = useS((s) => hasChatPin(s.chats.find((c) => c.id === s.chat)))
+  const effP = useS((s) => effectiveParams(s.chats.find((c) => c.id === s.chat), s.params))
+  const u = (x: Partial<Params>) => {
+    const st = useS.getState()
+    if (st.chats.some((c) => c.id === st.chat)) st.setChatParams(x)
+    else patch({ params: { ...effP, ...x } })
+  }
   const anyW = featOn({ features }, 'widgets') && Object.values(widgets).some(Boolean)
   // Model parameters are an advanced setting: hidden until the Advanced feature
   // is enabled and the dedicated toggle (Settings → Advanced) is on.
@@ -118,7 +125,9 @@ export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggl
               {paramsOn && (
                 <div className="mt-1 space-y-4 border-t border-bor px-2 pb-1 pt-3">
                   <div className="text-xs font-medium uppercase tracking-wide text-mu">Model parameters</div>
-                  <ParamsBody p={p} set={u} />
+                  <p className="text-xs text-mu">{chatPinned ? 'Kept for this chat. New chats still use the global parameters.' : 'Inherited from the global parameters. Changing them here pins them to this chat.'}</p>
+                  <ParamsBody p={effP} set={u} />
+                  {chatPinned && <button type="button" className="text-xs font-medium text-ac hover:underline" onClick={() => { const st = useS.getState(); st.useChatSettingsForNewChats() }}>Use these parameters for new chats</button>}
                 </div>
               )}
             </>

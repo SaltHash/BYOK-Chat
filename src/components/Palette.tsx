@@ -9,6 +9,7 @@ import { CI, WIDGETS, KEYS, orderTools } from '../meta'
 import { WORKSPACE_TEMPLATES } from '../workspace'
 import { pickFortune } from '../flair'
 import { focusComposer, useResolvedMode } from '../hooks'
+import { effectiveSel } from '../chatSettings'
 import { Confirm, DialogPanel, Input, Modal, cx, type Ic } from './ui'
 
 const TAB_FEATURE: Record<string, FeatureId> = {
@@ -43,8 +44,8 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     ...s.chats.filter((c) => s.busyChats?.[c.id] === true).map((c) => action(Activity, c.title, 'Running', `running streaming reply chat ${c.title}`, () => { s.patch({ chat: c.id }); focusComposer() })),
     ...(Object.keys(s.busyChats ?? {}).length ? [action(Square, 'Stop every running reply', 'Action', 'stop all abort running streaming replies chats', () => useS.getState().stopAll())] : []),
     ...s.chats.filter((c) => s.busyChats?.[c.id] !== true).map((c) => action(MessageSquare, c.title, 'Chat', `chat conversation ${c.title}`, () => s.patch({ chat: c.id }))),
-    ...s.eps.flatMap((e) => modelsOf(e).map((model) => action(Cpu, modelNameOf(e, model), e.name, `model ${modelNameOf(e, model)} ${model} ${e.name} provider endpoint switch select`, () => s.patch({ sel: { k: 'ep', id: e.id, model } })))),
-    ...(featOn(s, 'playlists') ? s.pls.map((p) => action(Cpu, p.name, 'Playlist', `playlist model route ${p.name}`, () => s.patch({ sel: { k: 'pl', id: p.id } }))) : []),
+    ...s.eps.flatMap((e) => modelsOf(e).map((model) => action(Cpu, modelNameOf(e, model), e.name, `model ${modelNameOf(e, model)} ${model} ${e.name} provider endpoint switch select`, () => useS.getState().setChatSel({ k: 'ep', id: e.id, model })))),
+    ...(featOn(s, 'playlists') ? s.pls.map((p) => action(Cpu, p.name, 'Playlist', `playlist model route ${p.name}`, () => useS.getState().setChatSel({ k: 'pl', id: p.id }))) : []),
     action(Settings, 'Open settings', 'Action', 'preferences configure options', () => cfg('eps')),
     action(Settings, 'Close settings', 'Action', 'dismiss settings', () => cfg('')),
     action(PanelRight, 'Toggle widgets panel', 'Action', 'sidebar widgets panel show hide', () => (featOn(s, 'widgets') ? s.patch({ rail: !s.rail }) : cfg('features#feature-widgets'))),
@@ -52,7 +53,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     action(Download, 'Export current chat', 'Action', 'download markdown save', exportChat),
     action(Sparkles, 'Surprise me', 'Action', 'random theme shuffle surprise fun', () => { const keys = (Object.keys(THEMES) as (keyof typeof THEMES)[]).filter((k) => k !== 'custom'); s.patch(themePatch(s, keys[Math.floor(Math.random() * keys.length)])) }),
     action(Sparkles, 'Fortune cookie', 'Action', 'fortune cookie tip luck random', () => s.patch({ notice: { t: pickFortune() } })),
-    action(Trash2, 'Clear model selection', 'Action', 'reset automatic endpoints models', () => s.patch({ sel: null })),
+    action(Trash2, 'Clear model selection', 'Action', 'reset automatic endpoints models', () => useS.getState().setChatSel(null)),
     action(Eraser, 'Clear this chat’s messages', 'Action', 'clear wipe empty erase conversation messages history', () => { const st = useS.getState(); if (st.chats.some(c => c.id === st.chat && c.msgs.length)) setClearChat(st.chat) }),
     ...(featOn(s, 'commands') ? s.cmds.filter((c) => c.on).map((c) => action(CI[c.in], '/' + c.name, c.desc || 'Command', `command slash ${c.name} ${c.desc}`, () => s.patch({ draft: '/' + c.name + ' ' }))) : []),
     // Every settings tab (single source of truth — no hardcoded subset).
@@ -80,7 +81,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     ...(featOn(s, 'workspace') ? WORKSPACE_TEMPLATES.map((t) => action(FolderOpen, `Template: ${t.name}`, 'Setting', `template ${t.name} ${t.id} ${t.description} scaffold workspace`, () => cfg(`workspace#template-${t.id}`))) : []),
     ...Object.entries(THEMES).map(([k, n]) => action(Pi, n, 'Theme', `theme color ${n}`, () => s.patch(themePatch(s, k as keyof typeof THEMES, resolvedMode)))),
     action(Pi, 'Next theme', 'Action', 'cycle theme appearance colors', () => s.patch(nextThemePatch(s, resolvedMode))),
-    action(Cpu, 'Next model', 'Action', 'cycle model endpoint provider', () => { const next = stepModelSelection(s.eps, s.sel, 1); s.patch({ sel: next }) }),
+    action(Cpu, 'Next model', 'Action', 'cycle model endpoint provider', () => { const st = useS.getState(); const cur = effectiveSel(st.chats.find((c) => c.id === st.chat), st.sel); const next = stepModelSelection(s.eps, cur, 1); st.setChatSel(next) }),
   ]
   const needle = q.trim().toLowerCase()
   const L = all.map((x, order) => {

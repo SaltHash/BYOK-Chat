@@ -4,6 +4,7 @@ import { featOn, useS, useSConfig } from '../store'
 import { useQuestions } from '../questions'
 import { TOOL_MODES, decideToolApproval, modeInfo, normToolMode, settleToolApprovals, useApprovals, type ToolMode } from '../toolApprovals'
 import { toolLabel } from '../toolLabels'
+import { effectiveToolMode } from '../chatSettings'
 import { Btn, Input, Pill, Pop, Seg, cx, type Ic } from './ui'
 import { Anchor } from './settingsPrimitives'
 
@@ -16,7 +17,8 @@ const MODE_ICONS: Record<ToolMode, Ic> = {
 
 /** The lock in the composer: one click explains and changes the tool policy. */
 export function ToolAccessButton({ cfg }: { cfg: (target: string) => void }) {
-  const mode = normToolMode(useS((s) => s.toolMode))
+  const mode = effectiveToolMode(useS((s) => s.chats.find((c) => c.id === s.chat)), useS((s) => s.toolMode))
+  const hasChat = useS((s) => s.chats.some((c) => c.id === s.chat))
   const features = useS((s) => s.features)
   const chatId = useS((s) => s.chat)
   const patch = useS((s) => s.patch)
@@ -45,7 +47,7 @@ export function ToolAccessButton({ cfg }: { cfg: (target: string) => void }) {
         <>
           <div className="px-2.5 pb-1 pt-1.5">
             <div className="text-xs font-semibold uppercase tracking-wide text-mu">Tool access</div>
-            <div className="mt-1 text-xs text-mu">The lock controls whether enabled tools can run without asking.</div>
+            <div className="mt-1 text-xs text-mu">The lock controls whether enabled tools can run without asking. {hasChat ? 'This choice is kept for this chat.' : 'This choice applies until a chat keeps its own.'}</div>
           </div>
           {!toolsOn && (
             <button
@@ -66,7 +68,8 @@ export function ToolAccessButton({ cfg }: { cfg: (target: string) => void }) {
                   role="menuitemradio"
                   aria-checked={mode === m.id}
                   onClick={() => {
-                    patch({
+                    if (hasChat) useS.getState().setChatToolMode(m.id)
+                    else patch({
                       toolMode: m.id,
                       ...(m.id === 'off' ? {} : { features: { ...features, tools: true } }),
                     })
@@ -103,7 +106,7 @@ export function ToolAccessButton({ cfg }: { cfg: (target: string) => void }) {
 /** Rendered above the composer whenever this chat is waiting on a decision. */
 export function ToolApprovalPrompt({ chatId }: { chatId: string }) {
   const pending = useApprovals((s) => s.queue.find((a) => a.chatId === chatId))
-  const mode = normToolMode(useS((s) => s.toolMode))
+  const mode = effectiveToolMode(useS((s) => s.chats.find((c) => c.id === chatId)), useS((s) => s.toolMode))
   if (!pending) return null
   const raw = pending.args.trim()
   let detail = raw || 'No arguments'
@@ -113,15 +116,16 @@ export function ToolApprovalPrompt({ chatId }: { chatId: string }) {
   } catch { /* show the raw arguments if the model sent malformed JSON */ }
   if (detail.length > 700) detail = `${detail.slice(0, 700)}…`
   return (
-    <section role="alert" aria-label="Tool approval required" className="mb-2 rounded-xl border border-ac/40 bg-surf p-3 shadow-sm">
+    <section role="alert" aria-label="Tool approval required" className="mb-2 rounded-xl border bg-surf p-3 shadow-sm" style={{ borderColor: 'color-mix(in srgb, var(--ac2) 45%, transparent)' }}>
       <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-ac/15 text-ac"><LockKeyhole size={16} /></span>
+        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg" style={{ background: 'color-mix(in srgb, var(--ac2) 14%, transparent)', color: 'var(--ac2)' }}><LockKeyhole size={16} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold">Approve {toolLabel(pending.name)}?</div>
           <p className="mt-0.5 text-xs leading-5 text-mu">This reply is paused. The tool has not run yet, and its result will go back to the model only if you allow it.</p>
           <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-2 font-mono text-xs text-tx">{detail}</pre>
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <Btn v="solid" icon={Check} onClick={() => decideToolApproval(pending.id, true)}>Allow once</Btn>
+            <Btn v="soft" icon={ShieldCheck} onClick={() => { useS.getState().alwaysAllowToolForChat(chatId, pending.name); decideToolApproval(pending.id, true) }}>Allow for this chat</Btn>
             {mode === 'standard' && (
               <Btn v="soft" icon={ShieldCheck} onClick={() => { useS.getState().alwaysAllowTool(pending.name); decideToolApproval(pending.id, true) }}>Always allow {toolLabel(pending.name)}</Btn>
             )}
@@ -190,6 +194,7 @@ export function ToolAccessCard() {
           <Seg label="Tool access mode" v={mode} set={(toolMode) => { s.patch({ toolMode, ...(toolMode === 'off' ? {} : { features: { ...s.features, tools: true } }) }); if (toolMode === 'off' || toolMode === 'full') settleToolApprovals(chatId, toolMode === 'full') }} opts={TOOL_MODES.map((m) => [m.id, m.short] as [ToolMode, string])} />
         </div>
         {mode === 'off' && <p role="status" className="rounded-lg bg-er/10 px-3 py-2 text-xs text-er">No tool calls can run while access is Disabled. Per-tool switches are kept for when you re-enable access.</p>}
+        <p className="text-xs text-mu">These are the defaults. The composer lock can keep a different mode for the open chat, and an approval can be allowed for one chat only.</p>
       </div>
     </Anchor>
   )

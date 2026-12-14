@@ -108,6 +108,7 @@ export function TokenBreakdownDialog({ chatId, close }: { chatId: string; close:
     [snap, chatId, includeResearch, overhead],
   )
   const title = snap.chats.find((c) => c.id === chatId)?.title || 'This chat'
+  const frozenReceipt = [...(snap.chats.find((c) => c.id === chatId)?.msgs ?? [])].reverse().find((m) => m.receipt?.length)?.receipt
   const averages = split.averages
   const cost = averages.cost == null ? '—' : `${averages.estimatedCost ? '≈ ' : ''}${money(averages.cost, snap.decimals)}`
   const research = split.researchCalls > 0
@@ -149,6 +150,25 @@ export function TokenBreakdownDialog({ chatId, close }: { chatId: string; close:
                 note="Hidden output is billed but never shown: reasoning and tool-call arguments." />
             </div>
           </Surface>
+          {frozenReceipt && (
+            <Surface className="space-y-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <h4 className="text-sm font-medium">Receipt for the last reply</h4>
+                <span className="text-xs text-mu">what that request was made of</span>
+              </div>
+              <ul className="space-y-1">
+                {frozenReceipt.map((r) => (
+                  <li key={r.id} className="flex items-start gap-2 text-xs">
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium">{r.label}</span>
+                      <span className="block text-mu">{r.excluded ? 'Left out of that send. ' : ''}{r.why}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums text-mu" title={`${fmtInt(r.tokens)} tokens`}>{r.id === 'trimmed' ? `-${compactTokens(r.tokens)}` : compactTokens(r.tokens)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Surface>
+          )}
           <Surface className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">

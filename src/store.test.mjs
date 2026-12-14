@@ -126,3 +126,92 @@ test('revert send arms the composer and cancel restores the thread', async () =>
  * delete stay visible. */
 /* F22: stopping from the composer must settle the research card, not leave
  * it pulsing "Researching" until a reload repairs the status. */
+
+/* Per-chat model settings: picking a model while a chat is open pins that
+ * choice to the chat. The global selection is untouched, so the next send
+ * in another chat is unaffected. */
+test('picking a model pins it to the open chat only', () => {
+  const s = () => useS.getState()
+  useS.setState({
+    chats: [{ id: 'a', title: 'A', msgs: [] }, { id: 'b', title: 'B', msgs: [] }],
+    chat: 'a', sel: { k: 'ep', id: 'e0', model: 'm0' }, queued: {},
+  })
+  s().setChatSel({ k: 'ep', id: 'e1', model: 'm1' })
+  assert.deepEqual(s().chats.find((c) => c.id === 'a').chatSel, { k: 'ep', id: 'e1', model: 'm1' })
+  assert.deepEqual(s().sel, { k: 'ep', id: 'e0', model: 'm0' })
+  assert.equal(s().chats.find((c) => c.id === 'b').chatSel, undefined)
+})
+
+test('per-chat params and effort pin on change and inherit again when cleared', () => {
+  const s = () => useS.getState()
+  useS.setState({
+    chats: [{ id: 'a', title: 'A', msgs: [] }],
+    chat: 'a',
+    sel: null,
+    params: { def: true, temp: 0.7, topp: 1, max: 4096, maxToolRounds: 8, highToolsUnlocked: false },
+    effort: { m1: 'high' },
+    queued: {},
+  })
+  s().setChatParams({ def: false, temp: 0.2 })
+  assert.equal(s().chats[0].chatParams.temp, 0.2)
+  assert.equal(s().params.temp, 0.7)
+  s().setChatEffort('m1', 'low')
+  assert.equal(s().chats[0].chatEffort.m1, 'low')
+  assert.equal(s().effort.m1, 'high')
+  s().clearChatSettings()
+  assert.equal(s().chats[0].chatSel, undefined)
+  assert.equal(s().chats[0].chatParams, undefined)
+  assert.equal(s().chats[0].chatEffort, undefined)
+})
+
+test('pinning snapshots the globals, and a pinned chat can set the defaults for new chats', () => {
+  const s = () => useS.getState()
+  useS.setState({
+    chats: [{ id: 'a', title: 'A', msgs: [] }],
+    chat: 'a',
+    sel: { k: 'ep', id: 'e1', model: 'm1' },
+    params: { def: false, temp: 0.3, topp: 0.8, max: 2048, maxToolRounds: 3, highToolsUnlocked: false },
+    effort: { m1: 'medium' },
+    queued: {},
+  })
+  s().pinChatSettings()
+  assert.deepEqual(s().chats[0].chatSel, { k: 'ep', id: 'e1', model: 'm1' })
+  // A later global change leaves the pinned chat alone.
+  s().patch({ sel: { k: 'ep', id: 'e2', model: 'm2' }, effort: { m1: 'max' } })
+  assert.deepEqual(s().chats[0].chatSel, { k: 'ep', id: 'e1', model: 'm1' })
+  assert.equal(s().chats[0].chatEffort.m1, 'medium')
+  s().useChatSettingsForNewChats()
+  assert.deepEqual(s().sel, { k: 'ep', id: 'e1', model: 'm1' })
+  assert.equal(s().effort.m1, 'medium')
+})
+
+test('tool mode and per-chat allowances stay on their own chat', () => {
+  const s = () => useS.getState()
+  useS.setState({
+    chats: [{ id: 'a', title: 'A', msgs: [] }, { id: 'b', title: 'B', msgs: [] }],
+    chat: 'a', toolMode: 'standard', toolApproval: { memory: true }, queued: {},
+  })
+  s().setChatToolMode('restricted')
+  assert.equal(s().chats[0].chatToolMode, 'restricted')
+  assert.equal(s().toolMode, 'standard')
+  s().alwaysAllowToolForChat('b', 'memory')
+  assert.deepEqual(s().chats[1].chatToolAllow, { memory: false })
+  assert.equal(s().toolApproval.memory, true)
+})
+
+test('queued messages can be moved, edited and removed per chat', () => {
+  const s = () => useS.getState()
+  useS.setState({
+    chats: [{ id: 'a', title: 'A', msgs: [] }],
+    chat: 'a',
+    queued: { a: [{ v: 'one', att: [] }, { v: 'two', att: [] }, { v: 'three', att: [] }] },
+  })
+  s().queueMove('a', 2, -1)
+  assert.deepEqual(s().queued.a.map((q) => q.v), ['one', 'three', 'two'])
+  s().queueEdit('a', 0, 'ONE')
+  assert.equal(s().queued.a[0].v, 'ONE')
+  s().queueRemove('a', 1)
+  assert.deepEqual(s().queued.a.map((q) => q.v), ['ONE', 'two'])
+  s().queueMove('a', 0, -1)
+  assert.deepEqual(s().queued.a.map((q) => q.v), ['ONE', 'two'])
+})
