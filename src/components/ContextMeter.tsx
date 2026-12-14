@@ -1,18 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Layers, TrendingUp } from 'lucide-react'
-import { useS, featOn, pinnedContextFor, type Ep } from '../store'
-import { memoryEnabledFor, memoryPolicyText } from '../memory'
-import { rankMemories } from '../recall'
-import { recallCatalogue } from '../toolRecall'
-import { buildReceipt, receiptTotal, toggleReceiptSkip } from '../contextReceipt'
+import { useS, featOn, type Ep } from '../store'
 import { attemptLogsFromRows, chatAttemptLogs, deriveUsage, lastReplyBy } from '../usage'
 import { estimateHistoryTokens } from '../engine'
 import { compactThreshold, normCompactAt, withCompaction } from '../compaction'
-import { qualityPrompt } from '../flair'
-import { dateContext } from '../promptVars'
 import { requestOverhead } from '../chatPlan'
 import { normToolMode } from '../toolApprovals'
+import { qualityPrompt } from '../flair'
+import { dateContext } from '../promptVars'
 import { Pop, cx } from './ui'
 import { TokenBreakdownDialog } from './TokenBreakdown'
 
@@ -54,12 +50,6 @@ function ContextBar({ limit, cpt, busy }: { limit: number; cpt: number; busy: bo
   const toolsOn = useS((s) => featOn(s, 'tools') && normToolMode(s.toolMode) !== 'off')
   const skillsOn = useS((s) => featOn(s, 'skills'))
   const provider = useS((s) => (s.sel?.k === 'ep' ? s.eps.find((e) => e.id === s.sel!.id)?.type : undefined) ?? s.eps.find((e) => e.on)?.type ?? 'openai')
-  const chat = useS((s) => s.chats.find((c) => c.id === s.chat))
-  const draft = useS((s) => s.draft)
-  const memories = useS((s) => s.memories)
-  const memoryPrefs = useS((s) => s.memoryPrefs)
-  const memoryFeature = useS((s) => featOn(s, 'memory'))
-  const prefs = useS((s) => s.prefs)
   const overhead = useMemo(
     () => requestOverhead({ tools: toolStates, skills: skillStates }, { charsPerToken: cpt, toolsOn, skillsOn, provider: provider as Ep['type'] }),
     [toolStates, skillStates, cpt, toolsOn, skillsOn, provider],
@@ -68,37 +58,6 @@ function ContextBar({ limit, cpt, busy }: { limit: number; cpt: number; busy: bo
   const qPrompt = (global?.qualities?.length ?? 0) ? qualityPrompt(global.qualities) : ''
   const sysLen = [dateContext(), (global?.on ? global.text : ''), qPrompt].filter(Boolean).join('\n\n')
   const used = estimateHistoryTokens(withCompaction(msgs ?? [], compact), sysLen, cpt) + overhead.skillTokens + overhead.toolDefTokens
-  const skip = chat?.receiptSkip ?? []
-  const effectiveMsgs = withCompaction(msgs ?? [], skip.includes('compaction') ? undefined : compact)
-  const docsChars = effectiveMsgs.reduce((n, x) => n + (x.att ?? []).reduce((a, at) => a + (at.text?.length ?? 0), 0), 0)
-  const histChars = effectiveMsgs.reduce((n, x) => n + (x.full || x.t || '').length, 0)
-  const pin = chat ? pinnedContextFor(chat, prefs, limit, cpt) : null
-  const memOn = memoryEnabledFor(memoryPrefs, memoryFeature, chat?.temporary === true) && !skip.includes('memory')
-  const selectedMemories = memOn && memories.length
-    ? (memoryPrefs.recall === 'holistic' ? memories : rankMemories(memories, draft, memoryPrefs.recall))
-    : []
-  const memoryChars = memOn ? memoryPolicyText(memoryPrefs, { count: memories.length, temporary: chat?.temporary === true }).length + selectedMemories.reduce((n, m) => n + m.text.length + m.category.length + 4, 0) : 0
-  const proj = chat?.project ? useS.getState().projects.find((x) => x.id === chat.project) : undefined
-  const projectChars = proj ? (proj.context ?? []).reduce((n, f) => n + f.text.length, 0) : 0
-  const recallChars = toolsOn ? recallCatalogue(effectiveMsgs, {}).length : 0
-  const receiptRows = buildReceipt({
-    charsPerToken: cpt,
-    excluded: skip,
-    trimmedTokens: Math.max(0, used - limit),
-    segments: [
-      { id: 'system', label: 'System prompt', why: 'Global prompt, qualities and date. A chat or playlist prompt can add more.', chars: sysLen.length },
-      { id: 'skills', label: 'Skills', why: 'Catalogue of enabled skills.', tokens: overhead.skillTokens, excludable: true },
-      { id: 'tools', label: 'Tool definitions', why: `${overhead.toolCount} tools offered every round.`, tokens: overhead.toolDefTokens, excludable: true },
-      { id: 'pinned', label: 'Pinned reply', why: 'The reply you pinned in this chat.', tokens: pin?.tokens ?? 0, excludable: true },
-      { id: 'memory', label: 'Memories', why: selectedMemories.length ? `${selectedMemories.length} stored memor${selectedMemories.length === 1 ? 'y' : 'ies'} matched to your draft.` : 'No stored memories matched your draft.', chars: memoryChars, excludable: true },
-      { id: 'project', label: 'Project files', why: proj ? `Context files from the project ${proj.name}.` : "Files attached to the project of this chat.", chars: projectChars, excludable: true },
-      { id: 'compaction', label: 'Compaction handoff', why: 'Memo replacing the older messages it covers.', tokens: compact?.tokens ?? 0, excludable: true },
-      { id: 'recall', label: 'Earlier tool results list', why: 'Earlier tool calls the model can pull back.', chars: recallChars, excludable: true },
-      { id: 'history', label: 'Conversation', why: 'Earlier messages, after any compaction or trim.', chars: Math.max(0, histChars - docsChars) },
-      { id: 'docs', label: 'Attached files', why: 'Text from files attached in earlier messages.', chars: docsChars },
-      { id: 'prompt', label: 'Your draft', why: 'The message in the composer right now.', chars: draft.length },
-    ],
-  })
   const max = Math.max(1, limit)
   const pct = Math.max(0, Math.min(100, used / max * 100))
   const threshold = compactThreshold(max, at)
@@ -141,38 +100,6 @@ function ContextBar({ limit, cpt, busy }: { limit: number; cpt: number; busy: bo
           {working ? 'Compacting…' : 'Compact'}
         </button>
       </div>
-      {chat && receiptRows.length > 0 && (
-        <div className="border-t border-bor pt-2">
-          <div className="flex items-baseline justify-between px-2 pb-1">
-            <span className="text-xs font-medium text-mu">Next request receipt</span>
-            <span className="text-xs tabular-nums text-mu">~{fmtInt(receiptTotal(receiptRows))} tokens</span>
-          </div>
-          <ul className="space-y-0.5">
-            {receiptRows.map((r) => (
-              <li key={r.id} className={cx('flex items-start gap-2 rounded-md px-2 py-1 text-xs', r.excluded && 'opacity-50')}>
-                <span className="min-w-0 flex-1">
-                  <span className={cx('font-medium text-tx', r.excluded && 'line-through')}>{r.label}</span>
-                  <span className="block text-mu">{r.excluded ? 'Left out of the next send only. ' : ''}{r.why}</span>
-                </span>
-                <span className="shrink-0 tabular-nums text-mu">{r.id === 'trimmed' ? `-${fmtInt(r.tokens)}` : fmtInt(r.tokens)}</span>
-                {r.excludable && (
-                  <button
-                    type="button"
-                    aria-pressed={r.excluded === true}
-                    aria-label={`${r.excluded ? 'Include' : 'Leave out for the next send'}: ${r.label}`}
-                    title={r.excluded ? 'Include this part in the next send' : 'Leave this part out of the next send only'}
-                    onClick={() => useS.getState().setReceiptSkip(chat.id, toggleReceiptSkip(skip, r.id))}
-                    className={cx('shrink-0 rounded-md px-1.5 py-0.5 font-medium hover:bg-hov', r.excluded ? 'text-ac' : 'text-mu hover:text-tx')}
-                  >
-                    {r.excluded ? 'Off next' : 'On'}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          <p className="px-2 pt-1 text-[11px] leading-4 text-mu">Estimates on the meter scale. A part switched off stays off for one send, then comes back.</p>
-        </div>
-      )}
     </div>
   )
 }
@@ -284,8 +211,7 @@ export function ContextMeter({ cfg }: { cfg: (t: string) => void }) {
             <div className="border-t border-bor pt-2">
               <button
                 type="button"
-                disabled={!hasReply}
-                title={hasReply ? 'See where this chat\u2019s tokens went, input and output' : 'The breakdown appears after the first answer'}
+                title="See where this chat\u2019s tokens went, input and output, and what the next request would carry"
                 onClick={() => { close(); setBreakdown(true) }}
                 className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-hov focus-visible:outline-2 focus-visible:outline-ac disabled:cursor-not-allowed disabled:opacity-40"
               >
