@@ -118,6 +118,50 @@ export const modelNameOf = (e: Ep, model: string) => {
   return prettyModelId(model)
 }
 
+/** Lab names that open a display name, longest phrase first so "Mistral AI"
+ *  wins over "Mistral". Tokens, not substrings: "Meta" must not eat
+ *  "Metadata". `muse` and `claude` sit here beside the labs because they
+ *  play the same role in a name like "Muse Ember 1.1" or "Claude Sonnet":
+ *  the brand that made it, not the model itself. */
+const LAB_PHRASES: string[][] = [
+  ['google', 'deepmind'], ['mistral', 'ai'], ['meta', 'ai'], ['ai21', 'labs'], ['liquid', 'ai'],
+  ['anthropic'], ['openai'], ['google'], ['deepmind'], ['meta'], ['muse'], ['claude'],
+  ['xai'], ['x', 'ai'], ['mistral'], ['deepseek'], ['alibaba'], ['microsoft'], ['amazon'],
+  ['cohere'], ['perplexity'], ['ai21'], ['writer'], ['nvidia'], ['ibm'], ['apple'],
+  ['baidu'], ['bytedance'], ['tencent'], ['zhipu'], ['moonshot'], ['minimax'], ['liquid'],
+  ['snowflake'], ['databricks'], ['allenai'],
+].sort((a, b) => b.length - a.length)
+
+/** Drop a leading lab name from a model label, repeatedly, so
+ *  "Meta: Muse Ember 1.1" and "meta/muse-ember-1.1" both read "Ember 1.1".
+ *  `owners` adds endpoint-specific names (the endpoint's own name or id) to
+ *  the lab list for this one label. A name that is only a lab, or only a
+ *  version after it ("Muse 1.1", "Claude 4.5"), keeps its first word: the
+ *  remainder alone would say nothing. Used by the composer picker, where the
+ *  provider heading already carries the lab; other screens keep the full
+ *  name. Pure. */
+export const stripLabPrefix = (name: string, owners: (string | undefined)[] = []): string => {
+  let out = String(name ?? '').replace(/^~+/, '')
+  const ownerPhrases = owners
+    .map((o) => String(o ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+    .filter(Boolean)
+    .map((t) => [t])
+  const phrases = [...LAB_PHRASES, ...ownerPhrases]
+  for (let pass = 0; pass < 4; pass++) {
+    const tokens = [...out.matchAll(/[A-Za-z0-9]+/g)]
+    if (tokens.length < 2) break
+    const words = tokens.map((t) => t[0].toLowerCase())
+    const phrase = phrases.find((p) => p.length < words.length && p.every((w, i) => w === words[i]))
+    if (!phrase) break
+    if (words.slice(phrase.length).every((w) => /^\d+$/.test(w))) break
+    const last = tokens[phrase.length - 1]
+    const rest = out.slice(last.index! + last[0].length).replace(/^[\s:;/_-]+/, '')
+    if (!rest) break
+    out = rest
+  }
+  return out
+}
+
 /** Free (`:free`) endpoints are not served on the priority or flex tiers that
  *  OpenRouter's `:nitro`/`:floor` variants admit, so a routing tier is refused
  *  for them. Kept here (not in the store) so request building never imports the

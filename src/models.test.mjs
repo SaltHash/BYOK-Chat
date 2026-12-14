@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { discoveredModelPatch, modelSupports, modelsOf } from './models.ts'
+import { discoveredModelPatch, modelSupports, modelsOf, stripLabPrefix } from './models.ts'
 
 test('discovered list lands picked-first with names/context, or typed-only when empty', () => {
   const patch = discoveredModelPatch([
@@ -26,6 +26,34 @@ test('discoveredModelPatch carries supported params and input modalities per mod
   ], 'b')
   assert.deepEqual(out.modelParams, { a: ['temperature'], b: ['tools'] })
   assert.deepEqual(out.modelModalities, { a: ['text', 'image'], b: ['text', 'image', 'file'] })
+})
+
+test('stripLabPrefix drops the lab that opens a model name, in display and id form', () => {
+  for (const [name, want] of [
+    ['Muse Ember 1.1', 'Ember 1.1'],
+    ['Meta: Muse Ember 1.1', 'Ember 1.1'],
+    ['meta/muse-ember-1.1', 'ember-1.1'],
+    ['Anthropic: Claude Sonnet 4.5', 'Sonnet 4.5'],
+    ['OpenAI: GPT-5', 'GPT-5'],
+    ['Google: Gemini 2.5 Pro', 'Gemini 2.5 Pro'],
+    ['xAI: Grok 4', 'Grok 4'],
+    ['Mistral AI: Mistral Large', 'Large'],
+    ['DeepSeek V3.1', 'V3.1'],
+    // Family names and version-only names stay: the remainder must say more
+    // than a bare version, and a lone lab word is the whole name.
+    ['GPT-5 Chat', 'GPT-5 Chat'],
+    ['Llama 3.3 70B', 'Llama 3.3 70B'],
+    ['Muse', 'Muse'],
+    ['Muse 1.1', 'Muse 1.1'],
+    ['Claude 4.5', 'Claude 4.5'],
+    // Word boundaries: a lab string inside a longer word is not a lab name.
+    ['Metadata X1', 'Metadata X1'],
+    ['ClaudeCode Thing', 'ClaudeCode Thing'],
+  ]) assert.equal(stripLabPrefix(name), want, name)
+  // An endpoint owner name strips the same way, in this call only.
+  assert.equal(stripLabPrefix('OpenRouter: Foo 1', ['OpenRouter']), 'Foo 1')
+  assert.equal(stripLabPrefix('Acme Large', ['acme']), 'Large')
+  assert.equal(stripLabPrefix('Acme Large'), 'Acme Large')
 })
 
 test('modelSupports reads per-model modalities and assumes support when unknown', () => {

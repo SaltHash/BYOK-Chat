@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { useShallow } from 'zustand/react/shallow'
 import { Plus, FileUp, FileText, ArrowUp, Square, ChevronRight, ListMusic, ListPlus, Cpu, ScrollText, Settings, Search, BookOpen, X, TriangleAlert, Wrench, Link as LinkIcon, ScanText, Loader2, Mic, Star, GripVertical, Check, Globe, Pencil, Undo2, Eye, Feather } from 'lucide-react'
 import { useS, usable, modelsOf, modelNameOf, featOn, normDocs, normSearch, fetchOptsOf, helperRef, splitHelperRef, toggleFavRef, type Att, type Ep } from '../store'
+import { stripLabPrefix } from '../models'
 import { DEFAULT_QUALITY_FAVS, normQualities, normQualityFavs, type PromptQuality } from '../flair'
 import { CI } from '../meta'
 import { composerWidth } from '../layout'
@@ -189,9 +190,14 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
     const primary = s.prefs.modelPrimary ?? 'name'
     const secondary = s.prefs.modelSecondary ?? 'none'
     const alias = modelNameOf(x, model)
-    const title = (primary === 'name' ? alias : model).replace(/^~+/, '')
-    const sub = secondary === 'provider' ? x.name : secondary === 'none' || secondary === primary ? '' : (secondary === 'name' ? alias : model).replace(/^~+/, '')
-    return { title, sub }
+    // The picker groups rows under the provider heading, so a lab name that
+    // opens the model name is noise here. `full` keeps it for the tooltip.
+    const owners = [x.name, x.endpointId, model.split('/')[0]]
+    const full = (primary === 'name' ? alias : model).replace(/^~+/, '')
+    const title = stripLabPrefix(full, owners)
+    const rawSub = secondary === 'provider' ? x.name : secondary === 'none' || secondary === primary ? '' : (secondary === 'name' ? alias : model).replace(/^~+/, '')
+    const sub = secondary === 'provider' ? rawSub : stripLabPrefix(rawSub, owners)
+    return { title, sub, full }
   }
   /* Favorites are addressed by endpoint, so the provider is shown beside a
    * starred model by default. Some people star models precisely to stop
@@ -200,9 +206,9 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
   const matches = (x: Ep, model: string) => !query || x.name.toLowerCase().includes(query) || model.toLowerCase().includes(query) || modelNameOf(x, model).toLowerCase().includes(query)
   // A model row gets a star so it can be favorited without leaving the menu.
   const modelRow = (x: Ep, model: string, keyPrefix = '') => {
-    const { title, sub } = labelOf(x, model)
+    const { title, sub, full } = labelOf(x, model)
     const favorite = favSet.has(helperRef(x.id, model))
-    return <Item key={`${keyPrefix}${x.id}:${model}`} icon={Cpu} off={x.on === false} on={s.sel?.id === x.id && s.sel?.model === model} sub={keyPrefix ? favSub(x) : sub} star={{ on: favorite, set: () => s.patch({ favs: toggleFavRef(s.favs, helperRef(x.id, model)) }) }} onClick={() => { s.patch({ sel: { k: 'ep', id: x.id, model } }); close() }}>{title}</Item>
+    return <Item key={`${keyPrefix}${x.id}:${model}`} icon={Cpu} off={x.on === false} on={s.sel?.id === x.id && s.sel?.model === model} sub={keyPrefix ? favSub(x) : sub} title={title !== full ? full : undefined} star={{ on: favorite, set: () => s.patch({ favs: toggleFavRef(s.favs, helperRef(x.id, model)) }) }} onClick={() => { s.patch({ sel: { k: 'ep', id: x.id, model } }); close() }}>{title}</Item>
   }
   const L: any[] = (t === 'pl' && plsOn ? s.pls : s.eps).filter((x) => x.name.toLowerCase().includes(query) || (t === 'ep' && modelsOf(x as Ep).some((model) => matches(x as Ep, model))))
   // Favorites are addressed by endpoint + model, so a starred model keeps its
@@ -236,8 +242,8 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
       <div className="my-2"><SearchInput value={q} set={setQ} label="Search models and playlists" placeholder="Search" /></div>
       {/* One reported level is not a choice, so the slider stays hidden. */}
       {activeModel && effortChoices.length > 1 && <div className="shrink-0 border-b border-bor px-2.5 py-3" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-1 flex items-center justify-between text-xs"><span className="truncate pr-2 font-medium text-tx">Effort · {modelNameOf(activeEp!, activeModel).replace(/^~+/, '')}</span><span className="text-ac capitalize">{activeEffort}</span></div>
-        <RangeSlider label={`${modelNameOf(activeEp!, activeModel).replace(/^~+/, '')} reasoning effort`} min={0} max={effortChoices.length - 1} step={1} value={effortIndex} valueText={effortChoices[effortIndex]} set={(n) => s.patch({ effort: { ...s.effort, [activeModel]: effortChoices[n] } })} className="mt-1 w-full" />
+        <div className="mb-1 flex items-center justify-between text-xs"><span className="truncate pr-2 font-medium text-tx">Effort · {stripLabPrefix(modelNameOf(activeEp!, activeModel), [activeEp!.name, activeEp!.endpointId, activeModel.split('/')[0]])}</span><span className="text-ac capitalize">{activeEffort}</span></div>
+        <RangeSlider label={`${stripLabPrefix(modelNameOf(activeEp!, activeModel), [activeEp!.name, activeEp!.endpointId, activeModel.split('/')[0]])} reasoning effort`} min={0} max={effortChoices.length - 1} step={1} value={effortIndex} valueText={effortChoices[effortIndex]} set={(n) => s.patch({ effort: { ...s.effort, [activeModel]: effortChoices[n] } })} className="mt-1 w-full" />
         <div className="mt-1 flex justify-between text-xs capitalize text-mu"><span>{effortChoices[0]}</span><span>{effortChoices.at(-1)}</span></div>
       </div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -963,10 +969,14 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             const allChoices = effortLevels
             const stored = activeModel ? s.effort[activeModel] : undefined
             const currentEffort = stored && allChoices.includes(stored) ? stored : (effortLevels[0] ?? '')
+            // The closed chip drops the lab name too. The full name stays on
+            // the tooltip, so nothing is lost that the picker row dropped.
+            const fullName = sel ? (activeModel ? modelNameOf(sel as any, activeModel) : sel.name) : 'Choose a model'
+            const shortName = activeModel ? stripLabPrefix(fullName, [(sel as any)?.name, (sel as any)?.endpointId, activeModel.split('/')[0]]) : fullName
             return (
-            <button className={chip}>
+            <button className={chip} title={shortName !== fullName ? fullName : undefined}>
               {s.sel?.k === 'pl' && featOn(s, 'playlists') ? <ListMusic size={16} /> : <Cpu size={16} />}
-              <span className="max-w-24 truncate sm:max-w-40">{sel ? (s.sel?.model && s.sel.k === 'ep' ? modelNameOf(sel as any, s.sel.model) : sel.name) : 'Choose a model'}</span>
+              <span className="max-w-24 truncate sm:max-w-40">{shortName}</span>
               {activeModel && currentEffort ? <span className="ml-1 shrink-0 text-sm text-mu capitalize leading-none opacity-60">{currentEffort}</span> : null}
               <ChevronRight size={14} className={cx('transition-transform', o && 'rotate-90')} />
             </button>
