@@ -1337,6 +1337,11 @@ export const __routeCache = routeCache
  * re-mapped per store write (see persistence.ts). */
 const mapPersistChats = createPersistMapper()
 
+/** Defensive shape helpers for persisted state: a damaged or old snapshot must
+ *  never crash boot, so arrays and records fall back to empty values. */
+const asRecord = (v: unknown): Record<string, any> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : {})
+const asList = <T = any,>(v: unknown): T[] => (Array.isArray(v) ? v as T[] : [])
+
 /* Persisted-state migration, lifted out of the persist options so fixture
  * tests can pin every version gate (F23). Behaviour unchanged: the persist
  * middleware calls this on version bumps only, then rehydrate merges. */
@@ -1344,7 +1349,7 @@ export function migratePersisted(p: any, v: number) {
   delete p.settingsScope
   p.qualities = normQualityList(p.qualities)
   if (v < 11) {
-    const hasUserData = !!(p.eps?.length || p.chats?.length || p.pls?.length || p.prompts?.some((x: any) => !['general', 'creativity', 'concise', 'architect', 's1', 's2', 's3'].includes(x.id)))
+    const hasUserData = !!(p.eps?.length || p.chats?.length || p.pls?.length || (Array.isArray(p.prompts) && p.prompts.some((x: any) => !['general', 'creativity', 'concise', 'architect', 's1', 's2', 's3'].includes(x?.id))))
     p.setupDone = hasUserData
   }
   if (v < 18) {
@@ -1384,7 +1389,7 @@ export function migratePersisted(p: any, v: number) {
   p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
   p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
   delete p.researchRounds
-  p.eps = (p.eps ?? []).map((e: Ep) => {
+  p.eps = asList(p.eps).filter((e: any) => e && typeof e === 'object').map((e: Ep) => {
     const oldGoogle = e.preset === 'Gemini' || (/generativelanguage\.googleapis\.com/i.test(e.url) && e.name === 'Gemini')
     const preset = oldGoogle ? 'Google' : e.preset
     const endpointId = e.endpointId ?? (preset ? PRE[preset]?.[2] : '')
@@ -1395,14 +1400,14 @@ export function migratePersisted(p: any, v: number) {
   })
   // Effort is only ever a level the reader chose; the removed automatic
   // mode ('auto') now means no level at all.
-  if (p.effort) p.effort = Object.fromEntries(Object.entries(p.effort).map(([id, value]: [string, any]) => [id, typeof value === 'number' ? (value <= 0 ? '' : value < 34 ? 'low' : value < 68 ? 'medium' : 'high') : value]).filter(([, value]) => value && String(value).toLowerCase() !== 'off' && String(value).toLowerCase() !== 'auto'))
+  if (p.effort && typeof p.effort === 'object' && !Array.isArray(p.effort)) p.effort = Object.fromEntries(Object.entries(p.effort).map(([id, value]: [string, any]) => [id, typeof value === 'number' ? (value <= 0 ? '' : value < 34 ? 'low' : value < 68 ? 'medium' : 'high') : value]).filter(([, value]) => value && String(value).toLowerCase() !== 'off' && String(value).toLowerCase() !== 'auto'))
   delete p.allow
   delete p.fetchMode
-  if (p.tools) delete p.tools.fetch
+  if (p.tools && typeof p.tools === 'object') delete p.tools.fetch
   if (v < 2) {
-    p.eps = (p.eps ?? []).filter((e: any) => !(['e1', 'e2'].includes(e.id) && !e.key))
-    p.pls = (p.pls ?? []).filter((x: any) => x.id !== 'p1')
-    p.chats = (p.chats ?? []).filter((c: any) => !['c1', 'c2', 'c3'].includes(c.id))
+    p.eps = asList(p.eps).filter((e: any) => !(['e1', 'e2'].includes(e.id) && !e.key))
+    p.pls = asList(p.pls).filter((x: any) => x.id !== 'p1')
+    p.chats = asList(p.chats).filter((c: any) => !['c1', 'c2', 'c3'].includes(c.id))
     p.sel = null; p.chat = ''
   }
   if (p.prefs && p.prefs.autoTitle === undefined) {
@@ -1504,9 +1509,9 @@ export function migratePersisted(p: any, v: number) {
   p.widgetPrefs = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, charsPerToken: 4, hideDoneTodos: false, ...(p.widgetPrefs ?? {}) }
   p.widgetPrefs.widgetOrder = [...new Set([...(p.widgetPrefs.widgetOrder ?? []), ...WIDGETS.map(([k]) => k)])].filter((k) => k !== 'ctx')
   p.stats = { ...ZERO(), ...p.stats }
-  p.eps = (p.eps ?? []).map((e: Ep) => ({ ...e, modelsMode: e.modelsMode ?? 'separate', models: e.models?.length ? e.models : [e.model], modelNames: e.modelNames ?? {}, modelContext: e.modelContext ?? {}, modelModalities: e.modelModalities ?? {}, modelProviders: e.modelProviders ?? {}, modelTiers: e.modelTiers ?? {}, prices: e.prices ?? {} }))
+  p.eps = asList(p.eps).filter((e: any) => e && typeof e === 'object').map((e: Ep) => ({ ...e, modelsMode: e.modelsMode ?? 'separate', models: e.models?.length ? e.models : [e.model], modelNames: e.modelNames ?? {}, modelContext: e.modelContext ?? {}, modelModalities: e.modelModalities ?? {}, modelProviders: e.modelProviders ?? {}, modelTiers: e.modelTiers ?? {}, prices: e.prices ?? {} }))
 
-  p.pls = (p.pls ?? []).map((pl: Pl) => ({ ...pl, e: (pl.e ?? []).flatMap((ref) => {
+  p.pls = asList(p.pls).filter((pl: any) => pl && typeof pl === 'object').map((pl: Pl) => ({ ...pl, e: asList(pl.e).flatMap((ref) => {
     if (ref.includes('::')) return [ref]
     const ep = p.eps.find((item: Ep) => item.id === ref)
     return ep ? modelsOf(ep).map((model) => `${ep.id}::${model}`) : [ref]
@@ -4281,12 +4286,79 @@ export const useS = create<S>()(
       // Runs on every rehydrate (migrate only runs on version bumps): remap
       // removed theme keys and drop anything unknown so `data-t` is always valid.
       merge: (persisted, current) => {
-        const p = { ...current, ...(persisted as any) }
+        const saved = asRecord(persisted)
+        const p = { ...current, ...saved }
         // Per-chat prompt presets were removed; drop any saved copy so an
         // older persisted state cannot resurrect them.
         delete (p as any).prompts
         delete (p as any).pr
+        /* A damaged, partial or older saved state must still boot: restore the
+         * collection shapes, merge defaults into every settings object, and
+         * drop entries that would make a component throw on first render. */
+        p.eps = asList(p.eps).filter((e: any) => e && typeof e === 'object')
+        p.pls = asList(p.pls).filter((x: any) => x && typeof x === 'object')
+        p.cmds = asList(p.cmds).filter((x: any) => x && typeof x === 'object')
+        p.mcps = asList(p.mcps).filter((x: any) => x && typeof x === 'object')
+        p.chats = asList(p.chats)
+        p.projects = asList(p.projects).filter((x: any) => x && typeof x === 'object')
+        p.memories = asList(p.memories).filter((x: any) => x && typeof x === 'object')
+        p.shares = asList(p.shares).filter((x: any) => x && typeof x === 'object')
+        p.todos = asList(p.todos).filter((x: any) => x && typeof x === 'object' && typeof x.id === 'string')
+        p.snips = asList(p.snips).filter((x: unknown): x is string => typeof x === 'string')
+        p.pad = typeof p.pad === 'string' ? p.pad : ''
+        p.usage = asList(p.usage)
+        p.usageTitles = Object.fromEntries(Object.entries(asRecord(p.usageTitles)).filter(([, v]) => typeof v === 'string'))
+        p.prefs = { ...DEFAULT_PREFS, ...asRecord(p.prefs) }
+        p.params = { ...DEFAULT_PARAMS, ...asRecord(p.params) }
+        const savedWp = asRecord(p.widgetPrefs)
+        p.widgetPrefs = {
+          ...DEFAULT_WIDGET_PREFS,
+          ...savedWp,
+          widgetOrder: Array.isArray(savedWp.widgetOrder) ? savedWp.widgetOrder.filter((x: unknown) => typeof x === 'string') : [...DEFAULT_WIDGET_PREFS.widgetOrder],
+          shortcuts: Array.isArray(savedWp.shortcuts) ? savedWp.shortcuts.filter((x: unknown) => typeof x === 'string') : [...DEFAULT_WIDGET_PREFS.shortcuts],
+        }
+        p.features = { ...DEFAULT_FEATURES, ...asRecord(p.features) }
+        p.tools = { ...DEFAULT_TOOLS, ...asRecord(p.tools) }
+        p.advanced = normAdvanced(p.advanced)
+        p.search = normSearch(p.search)
+        p.memoryPrefs = normMemoryPrefs(p.memoryPrefs)
+        p.imageGen = normImageGen(p.imageGen)
+        p.codeRun = normCodeRun(p.codeRun)
+        p.voicePrefs = normVoice(p.voicePrefs)
+        p.docPrefs = normDocs(p.docPrefs)
+        p.workspacePrefs = { defaultView: 'latest', autoOpen: true, autoFollow: true, ...asRecord(p.workspacePrefs) }
+        p.arena = normArena(p.arena)
+        p.stats = { ...ZERO(), ...asRecord(p.stats) }
+        p.toolMode = normToolMode(p.toolMode)
+        p.toolApproval = { ...DEFAULT_TOOL_APPROVAL, ...normToolApproval(p.toolApproval) }
+        p.toolConsent = p.toolConsent === true || (!!p.toolConsent && typeof p.toolConsent === 'object' && Object.values(p.toolConsent as unknown as Record<string, unknown>).some((v) => v === true))
+        p.widgets = Object.fromEntries(Object.entries(asRecord(p.widgets)).filter(([, v]) => typeof v === 'boolean'))
+        p.keys = { ...Object.fromEntries(KEYS.map(([k, , d]) => [k, d])), ...Object.fromEntries(Object.entries(asRecord(p.keys)).filter(([, v]) => typeof v === 'string')) }
+        p.favs = asList(p.favs).filter((x: unknown): x is string => typeof x === 'string' && x.includes('::'))
+        p.globalPrompt = normGlobalPrompt(p.globalPrompt)
         p.qualities = normQualityList(p.qualities)
+        p.customDarkColors = { ...DEFAULT_CUSTOM_COLORS, ...asRecord(p.customDarkColors) }
+        p.customLightColors = { ...DEFAULT_CUSTOM_LIGHT_COLORS, ...asRecord(p.customLightColors) }
+        p.workspaces = Object.fromEntries(Object.entries(asRecord(p.workspaces)).filter(([, ws]) => !!ws && typeof ws === 'object' && Array.isArray((ws as { revisions?: unknown }).revisions)))
+        p.selectedRevision = Object.fromEntries(Object.entries(asRecord(p.selectedRevision)).filter(([, id]) => typeof id === 'string'))
+        p.drafts = Object.fromEntries(Object.entries(asRecord(p.drafts)).filter(([, t]) => typeof t === 'string'))
+        // View state is per session: a stale side panel must not reopen on a
+        // reload, and the explanation never belongs in saved state.
+        p.researchPanel = null
+        p.explainPanel = null
+        // Runs, queues and modal notices never survive a reload; keeping a
+        // stale busy flag would leave the composer stuck after an interrupted
+        // save, so always start from a clean session.
+        p.busy = false
+        p.busyChats = {}
+        p.doneChats = {}
+        p.queued = {}
+        p.notice = null
+        p.flashMsg = null
+        p.undo = null
+        p.revert = null
+        p.runJournal = normRunJournal(p.runJournal)
+        p.prefs.promptRecall = normPromptRecall(p.prefs.promptRecall)
         // Development convenience: a real same-origin endpoint that streams
         // canned replies, calls tools and runs deep research without a key.
         // It is only offered on loopback hosts, and merge runs on every load.
@@ -4316,7 +4388,7 @@ export const useS = create<S>()(
         p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
         p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
         p.savedThemes = normSavedThemes(p.savedThemes)
-        delete p.researchRounds
+        delete (p as any).researchRounds
         // The word fade-in feature was removed: drop its stale persisted
         // settings and per-message events so they never carry forward.
         if (p.prefs && typeof p.prefs === 'object' && 'fade' in p.prefs) delete p.prefs.fade
@@ -4324,7 +4396,11 @@ export const useS = create<S>()(
         // that predate the switch keep the default instead of reading as off.
         if (typeof p.prefs?.keepUsageHistory !== 'boolean') p.prefs = { ...(p.prefs ?? DEFAULT_PREFS), keepUsageHistory: true }
         // Reasoning traces are gone; drop the saved keys if an older copy has them.
-        if (p.prefs && typeof p.prefs === 'object') { delete p.prefs.reasoningTrace; delete p.prefs.reasoningOpen }
+        if (p.prefs && typeof p.prefs === 'object') {
+          const legacyPrefs = p.prefs as unknown as Record<string, unknown>
+          delete legacyPrefs.reasoningTrace
+          delete legacyPrefs.reasoningOpen
+        }
         // The ledger itself is stored outside this payload; the in-memory copy
         // loaded at store creation must survive a merge that lacks the key.
         if (!Array.isArray(p.usage)) p.usage = []
@@ -4341,7 +4417,7 @@ export const useS = create<S>()(
           chatSel: undefined, chatParams: undefined, chatEffort: undefined, chatToolMode: undefined, chatToolAllow: undefined,
           receiptSkip: Array.isArray(c.receiptSkip) ? c.receiptSkip.filter((x: unknown) => typeof x === 'string') : undefined,
           archivedAt: c.archived === true ? (typeof c.archivedAt === 'number' && Number.isFinite(c.archivedAt) ? c.archivedAt : Date.now()) : undefined,
-          msgs: c.msgs.map((m: any) => {
+          msgs: c.msgs.filter((m: any) => m && typeof m === 'object').map((m: any) => {
             const st = m?.research?.status
             const next0 = st === 'running' || st === 'writing' || st === 'planning'
               ? { ...m, research: { ...m.research, status: 'stopped', finishedAt: m.research.finishedAt ?? Date.now() } }
@@ -4373,10 +4449,10 @@ export const useS = create<S>()(
         }
         // The permanent usage ledger has its own storage key (storage/usageLedger.ts):
         // keeping it here would re-serialise the whole history on every save.
-        const { usage, usageTitles, undo, revert, explainPanel: _ep, ...rest } = s
-        void usage; void usageTitles; void undo; void revert; void _ep
+        const { usage, usageTitles, undo, revert, explainPanel: _ep, researchPanel: _rp, ...rest } = s
+        void usage; void usageTitles; void undo; void revert; void _ep; void _rp
         return {
-          ...rest, busy: false, busyChats: {}, doneChats: {}, queued: {}, draft: kept[s.chat ?? ''] ?? '', drafts: kept, notice: null, flashMsg: null, activeProject: '', undo: null, revert: null,
+          ...rest, busy: false, busyChats: {}, doneChats: {}, queued: {}, draft: kept[s.chat ?? ''] ?? '', drafts: kept, notice: null, flashMsg: null, activeProject: '', undo: null, revert: null, researchPanel: null,
           // Per-chat memoized: only the chat that changed is re-mapped.
           chats: mapPersistChats(withoutExpiredTemps(s.chats)),
         }
@@ -4402,7 +4478,7 @@ useS.subscribe((s, prev) => {
  * chunk, so they are off the streaming render path entirely. Components that
  * need any of these fields must use their own selector. */
 export const useSConfig = () => useS(useShallow((s) => {
-  const { chats, drafts, busy, busyChats, runJournal, doneChats, queued, draft, notice, flashMsg, usage, usageTitles, undo, revert, ...config } = s
-  void chats; void drafts; void busy; void busyChats; void doneChats; void queued; void draft; void notice; void flashMsg; void usage; void usageTitles; void undo; void revert
+  const { chats, drafts, busy, busyChats, runJournal, doneChats, queued, draft, notice, flashMsg, usage, usageTitles, undo, revert, explainPanel, researchPanel, ...config } = s
+  void chats; void drafts; void busy; void busyChats; void doneChats; void queued; void draft; void notice; void flashMsg; void usage; void usageTitles; void undo; void revert; void explainPanel; void researchPanel
   return config
 }))
