@@ -99,7 +99,7 @@ export function syncRetryDelay(attempt: number, random: () => number = Math.rand
  *  also holds a whole chat with its attachment bytes, which the shaping rules
  *  promise never to upload, so syncing it both costs megabytes and breaks that
  *  promise. Neither is configuration, so neither travels. */
-export const SYNC_LIVE_ONLY = ['busy', 'busyChats', 'doneChats', 'queued', 'draft', 'drafts', 'notice', 'flashMsg', 'researchPanel', 'chat', 'newChatPending', 'activeProject', 'usage', 'usageTitles', 'runJournal', 'undo', 'revert']
+export const SYNC_LIVE_ONLY = ['busy', 'busyChats', 'doneChats', 'queued', 'draft', 'drafts', 'notice', 'flashMsg', 'researchPanel', 'explainPanel', 'chat', 'newChatPending', 'activeProject', 'usage', 'usageTitles', 'runJournal', 'undo', 'revert']
 
 export const getSyncToken = (): string => { try { return localStorage.getItem(TOKEN_KEY) ?? '' } catch { return '' } }
 export const setSyncToken = (t: string): void => {
