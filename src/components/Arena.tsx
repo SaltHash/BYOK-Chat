@@ -121,8 +121,7 @@ export function ArenaTab() {
 
   return (
     <div className="space-y-6">
-      <Section title="Arena">
-        <p className="text-sm text-mu">Run one benchmark against several models and have a judge grade them side by side. Runs are kept on this device only — they are not chats and do not appear in Stats.</p>
+      <Section title="Setup" hint="Run one benchmark against several models and have a judge grade them side by side. Runs are kept on this device only — they are not chats and do not appear in Stats.">
         <Anchor id="arena-judge">
           <SettingRow label="Judge model">
             <div className="w-64 max-w-full"><Sel value={judgeRef} set={setJudge} opts={modelOpts} inline ariaLabel="Judge model" /></div>
@@ -143,15 +142,14 @@ export function ArenaTab() {
         )}
       </Section>
 
-      <Section title="Contestants">
-        <p className="pb-2 text-xs text-mu">Pick two or more models. Each one answers the same task with its own saved reasoning level and routing.</p>
-        <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+      <Section title="Contestants" hint="Pick two or more models. Each one answers the same task with its own saved reasoning level and routing.">
+        <div className="grid gap-x-6 gap-y-1 py-3.5 sm:grid-cols-2">
           {s.eps.flatMap((e) => modelsOf(e).map((m) => {
             const ref = helperRef(e.id, m)
             return <Checkbox key={ref} checked={arena.contestants.includes(ref)} set={() => toggleContestant(ref)} label={`${e.name} · ${modelNameOf(e, m)}`} className="px-1 py-1.5" />
           }))}
         </div>
-        {!s.eps.length && <p className="text-sm text-mu">Add an endpoint first.</p>}
+        {!s.eps.length && <p className="py-3 text-sm text-mu">Add an endpoint first.</p>}
       </Section>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -161,7 +159,7 @@ export function ArenaTab() {
       </div>
 
       {shown && <Section title="Result">
-        <div className="space-y-2">
+        <div className="space-y-2 py-3.5">
           <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surf p-3 text-sm">
             <Trophy size={16} className="text-ac" />
             {winner ? <><span className="font-medium">{winner}</span><span className="text-mu">{shown.answers.find((a) => a.label === winner)?.name}</span><span className="ml-auto text-xs text-mu">{arenaBenchmarkOf(shown.benchmark).label}</span></>
@@ -185,8 +183,8 @@ export function ArenaTab() {
       </Section>}
 
       <Section title="History">
-        {!arena.history.length ? <p className="text-sm text-mu">No runs yet. The last {ARENA_HISTORY_MAX} runs are kept on this device.</p> : <>
-          <div className="space-y-1">
+        {!arena.history.length ? <p className="py-3.5 text-sm text-mu">No runs yet. The last {ARENA_HISTORY_MAX} runs are kept on this device.</p> : <>
+          <div className="space-y-1 py-3.5">
             {arena.history.map((r) => {
               const w = verdictWinner(r.verdict)
               const name = r.answers.find((a) => a.label === w)?.name
@@ -197,7 +195,7 @@ export function ArenaTab() {
               </button>
             })}
           </div>
-          <div className="pt-2"><Btn v="ghost" sm icon={Trash2} onClick={() => { setRun(null); set({ history: [] }) }}>Clear history</Btn></div>
+          <div className="pb-3 pt-1"><Btn v="ghost" sm icon={Trash2} onClick={() => { setRun(null); set({ history: [] }) }}>Clear history</Btn></div>
         </>}
       </Section>
     </div>

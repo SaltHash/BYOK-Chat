@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, Eye, EyeOff, Play, Download, Upload, Check, CircleX, Cpu, Route, GripVertical, ListMusic, TrendingUp, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, Library, LayoutTemplate, Share2, Plug, Star } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, Eye, EyeOff, Play, Download, Upload, Check, CircleX, Cpu, Route, GripVertical, ListMusic, TrendingUp, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, Library, LayoutTemplate, Share2, Plug, Star, Search } from 'lucide-react'
 
 import { useS, useSConfig, FEATURES, LIBRARY_ITEMS, FEATURE_TABS, FEATURE_WIDGETS, DEFAULT_LIBRARY_SHOW, DEFAULT_ADVANCED, featOn, normDocs, usable, normLogDetail, modelsOf, modelNameOf, helperRef, GENERAL_PROMPT_TEXT, STARTUP_MODES, normStartup, PROMPT_RECALL_MODES, normPromptRecall, uid, REPLY_METRICS, DEFAULT_REPLY_STATS, type ReplyMetric, type ReplyModelLabel, type FeatureId, type DocPrefs } from '../store'
 import { can } from '../engine'
@@ -124,18 +124,15 @@ function FeaturesTab() {
     <Panel id="features">
       <Section title="Feature switches">
       <Anchor id="show-disabled-features">
-      <div className="flex items-center justify-between gap-3 rounded-xl bg-surf p-3">
-        <div className="min-w-0">
-          <div className="text-sm font-medium">Show disabled features</div>
-        </div>
-        <Toggle on={s.prefs.showDisabledFeatures === true} set={(showDisabledFeatures) => s.patch({ prefs: { ...s.prefs, showDisabledFeatures } })} label="Show disabled features" />
-      </div>
+        <SettingRow label="Show disabled features" hint="Keep features that are switched off listed in Settings, marked Off.">
+          <Toggle on={s.prefs.showDisabledFeatures === true} set={(showDisabledFeatures) => s.patch({ prefs: { ...s.prefs, showDisabledFeatures } })} label="Show disabled features" />
+        </SettingRow>
       </Anchor>
       {order.map((id) => {
-        const [, label] = byId(id)
+        const [, label, description] = byId(id)
         return (
         <Anchor key={id} id={`feature-${id}`}>
-        <Card icon={iconFor(id)} title={label} muted={!F[id]} right={<span className="flex items-center gap-1"><Btn sm icon={ArrowUp} title={`Move ${label} up`} disabled={order.indexOf(id) === 0} onClick={() => move(id, -1)} /><Btn sm icon={ArrowDown} title={`Move ${label} down`} disabled={order.indexOf(id) === order.length - 1} onClick={() => move(id, 1)} /><Toggle on={!!F[id]} set={(on) => toggle(id, on)} label={`Enable ${label}`} /></span>} />
+        <Card icon={iconFor(id)} title={label} sub={description} muted={!F[id]} right={<span className="flex items-center gap-1"><Btn sm icon={ArrowUp} title={`Move ${label} up`} disabled={order.indexOf(id) === 0} onClick={() => move(id, -1)} /><Btn sm icon={ArrowDown} title={`Move ${label} down`} disabled={order.indexOf(id) === order.length - 1} onClick={() => move(id, 1)} /><Toggle on={!!F[id]} set={(on) => toggle(id, on)} label={`Enable ${label}`} /></span>} />
         </Anchor>
         )
       })}
@@ -246,7 +243,7 @@ function QualitiesTab() {
         </Anchor>
       </Section>
 
-      <Section title="Qualities">
+      <Section title="Response qualities">
         <Anchor id="qualities">
           <div className="py-4">
             <div className="mb-3 flex justify-end">
@@ -265,7 +262,7 @@ function QualitiesTab() {
                     tabIndex={0}
                     onClick={() => toggleQuality(q.id)}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleQuality(q.id) } }}
-                    className={cx('flex cursor-pointer flex-col gap-2 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40', on ? 'border-ac/50 bg-ac/[0.06]' : 'border-bor bg-surf/40 hover:bg-hov/60')}
+                    className={cx('flex cursor-pointer flex-col gap-2 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40', on ? 'border-ac/50 bg-ac/[0.06]' : 'border-bor bg-bg hover:bg-hov/60')}
                   >
                     <div className="flex items-center gap-2">
                       <span className={cx('grid size-4 shrink-0 place-items-center rounded border transition-colors', on ? 'border-ac bg-ac text-acx' : 'border-bor bg-bg')}>{on && <Check size={11} strokeWidth={3} />}</span>
@@ -346,7 +343,7 @@ function Pls() {
                 <Sel value="" set={(v) => v && u({ e: [...p.e, v] })} opts={[['', 'Add model…'], ...eps.flatMap((ep) => modelsOf(ep).map((model) => [`${ep.id}::${model}`, `${ep.name} · ${model}`] as [string, string])).filter(([ref]) => !p.e.includes(ref))]} />
               </div>
             </Field>
-            <div className="space-y-3 rounded-xl bg-bg p-3">
+          <div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
               <Anchor id="classifier-routing"><div className="flex items-center gap-2 text-sm font-medium"><Route size={16} className="text-ac" />Classifier routing</div></Anchor>
               <Field label="Classifier endpoint" row>
                 <Sel value={p.cls} set={(v) => u(v === 'none' ? { cls: v, clsModel: '' } : { cls: v })} opts={[['', 'Default'], ['none', 'None'], ...eps.map((e) => [e.id, e.name] as [string, string])]} />
@@ -526,20 +523,19 @@ function SkillsTab() {
 
   return (
     <Panel id="skills">
-      <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="flex-1 text-sm font-medium">Skills</h2>
-          <Btn v="soft" icon={Library} onClick={() => openCard('skill-catalogue')}>Catalogue</Btn>
-          <Btn v="soft" icon={Plus} onClick={() => openCard('add-skill')}>Write a skill</Btn>
-        </div>
-        <p className="text-xs leading-relaxed text-mu">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-bor/80 bg-bg px-4 py-3.5 sm:px-5">
+        <p className="min-w-0 flex-1 basis-56 text-sm leading-relaxed text-mu">
           {live.length
             ? `${on} of ${live.length} on. Each enabled skill adds one line to the prompt; the rest of it is loaded only when the model decides that skill applies.`
             : 'A skill is a set of instructions the model loads when it applies to your request.'}
         </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Btn v="soft" icon={Library} onClick={() => openCard('skill-catalogue')}>Catalogue</Btn>
+          <Btn v="soft" icon={Plus} onClick={() => openCard('add-skill')}>Write a skill</Btn>
+        </div>
       </div>
 
-      {!!note && <p role="status" className="rounded-xl bg-surf px-3 py-2 text-xs leading-relaxed text-tx">{note}</p>}
+      {!!note && <p role="status" className="rounded-xl border border-bor/80 bg-bg px-3.5 py-2.5 text-xs leading-relaxed text-tx">{note}</p>}
 
       <Section title="Installed" hint="Turn one off to keep it out of the list the model chooses from.">
         {!!warnings.length && <p role="status" className="py-3 text-xs leading-relaxed text-er">{warnings[0]} Edit or remove the skill below to fix it.</p>}
@@ -860,13 +856,13 @@ function MemoryTab() {
     {clearOpen && <Confirm title="Delete all stored memories?" text="Every memory stored in this browser is removed. Chats and settings are not affected." ok="Delete all" close={() => setClearOpen(false)} run={() => s.patch({ memories: [] })} />}
     {dupes && (
       <Anchor id="check-duplicates">
-      <div className="rounded-xl bg-surf p-4 space-y-2">
+      <div className="space-y-2 rounded-xl border border-bor/70 bg-bg p-4">
         <div className="text-sm font-medium">{dupes.length ? `${dupes.length} near-duplicate pair${dupes.length === 1 ? '' : 's'}` : 'No near-duplicates found.'}</div>
         {dupes.map((p) => {
           const A = s.memories.find((m) => m.id === p.a), B = s.memories.find((m) => m.id === p.b)
           if (!A || !B) return null
           return (
-            <div key={`${p.a}-${p.b}`} className="space-y-1 rounded-lg bg-bg p-3 text-sm">
+            <div key={`${p.a}-${p.b}`} className="space-y-1 rounded-lg border border-bor/60 bg-surf/40 p-3 text-sm">
               <p><span className="text-mu">A · {A.category}:</span> {A.text}</p>
               <p><span className="text-mu">B · {B.category}:</span> {B.text}</p>
               <div className="flex items-center justify-between"><span className="text-xs text-mu">{Math.round(p.score * 100)}% similar</span><Btn v="soft" onClick={() => mergePair(p.a, p.b)}>Merge (keep longer)</Btn></div>
@@ -876,8 +872,9 @@ function MemoryTab() {
       </div>
       </Anchor>
     )}
-    {s.memories.map((m) => <div key={m.id} className="rounded-xl bg-surf p-3 space-y-2"><div className="flex gap-2"><Input value={m.category} set={(category) => s.patch({ memories: s.memories.map((x) => x.id === m.id ? { ...x, category, updatedAt: Date.now() } : x) })} placeholder="Category" /><Btn v="danger" icon={Trash2} title="Delete memory" onClick={() => s.patch({ memories: s.memories.filter((x) => x.id !== m.id) })}>Delete</Btn></div><Area rows={2} value={m.text} set={(text) => s.patch({ memories: s.memories.map((x) => x.id === m.id ? { ...x, text, updatedAt: Date.now() } : x) })} /></div>)}
-    {!s.memories.length && <p className="py-3 text-sm text-mu">No memories stored.</p>}
+    {s.memories.length ? <div className="space-y-3 py-3.5">
+      {s.memories.map((m) => <div key={m.id} className="space-y-2 rounded-xl border border-bor/70 bg-bg p-3"><div className="flex gap-2"><Input value={m.category} set={(category) => s.patch({ memories: s.memories.map((x) => x.id === m.id ? { ...x, category, updatedAt: Date.now() } : x) })} placeholder="Category" /><Btn v="danger" icon={Trash2} title="Delete memory" onClick={() => s.patch({ memories: s.memories.filter((x) => x.id !== m.id) })}>Delete</Btn></div><Area rows={2} value={m.text} set={(text) => s.patch({ memories: s.memories.map((x) => x.id === m.id ? { ...x, text, updatedAt: Date.now() } : x) })} /></div>)}
+    </div> : <p className="py-5 text-sm text-mu">No memories stored.</p>}
     </Section>
   </Panel>
 }
@@ -949,10 +946,9 @@ function AdvancedTab() {
   const setA = (p: Partial<typeof a>) => s.patch({ advanced: { ...a, ...p } })
   const row = (anchor: string, k: 'verboseErrors' | 'showHiddenTools' | 'showSystemPrompt' | 'showToolPayloads' | 'showTokenCounts' | 'showModelParams', t: string, d: string) => (
     <Anchor id={anchor}>
-    <div className="flex items-center gap-3 py-3">
-      <div className="flex flex-1 items-center gap-2 text-sm">{t}</div>
+    <SettingRow label={t} hint={d}>
       <Toggle on={a[k]} set={(v) => setA({ [k]: v })} label={t} />
-    </div>
+    </SettingRow>
     </Anchor>
   )
   return (
@@ -991,7 +987,7 @@ function WorkspaceTab() {
         <div className="space-y-2">
           {WORKSPACE_TEMPLATES.map((t) => (
             <Anchor key={t.id} id={`template-${t.id}`}>
-            <div className="rounded-xl bg-bg p-3">
+            <div className="rounded-xl border border-bor/60 bg-bg p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-sm font-medium">{t.id}</span>
                 <span className="text-sm">{t.name}</span>
@@ -1034,16 +1030,16 @@ function DocumentsSettings() {
   const ocrEp = s.eps.find((e) => e.id === d.ocrEp)
   return (
     <Anchor id="documents">
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Extract PDF text</div><Toggle on={d.pdfText} set={(pdfText) => set({ pdfText })} label="Extract PDF text" /></div>
-      <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Read Office documents</div><Toggle on={d.office} set={(office) => set({ office })} label="Read Office documents" /></div>
-      <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Unpack archives</div><Toggle on={d.archives} set={(archives) => set({ archives })} label="Unpack archives" /></div>
+    <div className="divide-y divide-bor/60">
+      <SettingRow label="Extract PDF text"><Toggle on={d.pdfText} set={(pdfText) => set({ pdfText })} label="Extract PDF text" /></SettingRow>
+      <SettingRow label="Read Office documents"><Toggle on={d.office} set={(office) => set({ office })} label="Read Office documents" /></SettingRow>
+      <SettingRow label="Unpack archives"><Toggle on={d.archives} set={(archives) => set({ archives })} label="Unpack archives" /></SettingRow>
       <Field label="Image text extraction (OCR)" row>
         <Seg v={d.ocr} set={(ocr) => set({ ocr })} opts={[['off', 'Off'], ['auto', 'Auto'], ['always', 'Always']]} />
       </Field>
       <Anchor id="ocr">
       {d.ocr !== 'off' && (
-        <div className="space-y-3">
+        <div className="space-y-3 py-3">
           <Field label="OCR vision endpoint" row><Sel value={d.ocrEp} set={(ocrEp) => set({ ocrEp, ocrModel: '' })} opts={[['', 'First vision-capable endpoint'], ...visionEps.map((e) => [e.id, e.name] as [string, string])]} /></Field>
           {ocrEp && <Field label="OCR model" row><Sel value={d.ocrModel} set={(ocrModel) => set({ ocrModel })} opts={[['', 'Endpoint default'], ...modelsOf(ocrEp).map((m) => [m, m] as [string, string])]} /></Field>}
           {!visionEps.length && <p className="text-xs text-er">No usable vision-capable endpoint yet. Add one in Settings → Endpoints for OCR to work.</p>}
@@ -1061,7 +1057,7 @@ function DocumentsSettings() {
       </Field>
       </Anchor>
       <Anchor id="private-file-names">
-      <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Private file names</div><Toggle on={d.privateNames} set={(privateNames) => set({ privateNames })} label="Private file names" /></div>
+      <SettingRow label="Private file names"><Toggle on={d.privateNames} set={(privateNames) => set({ privateNames })} label="Private file names" /></SettingRow>
       </Anchor>
     </div>
     </Anchor>
@@ -1092,7 +1088,7 @@ function Chats() {
   }
   return (
     <Panel id="chats">
-      <Section title="Replies">
+      <Section title="Replies" hint="How replies are labelled, rendered and paced.">
         {toggle('show-by', 'showBy', 'Show which model answered')}
         <Anchor id="reply-model-label">
           <SettingRow label="Model label">
@@ -1150,7 +1146,7 @@ function Chats() {
         </Anchor>
       </Section>
 
-      <Section title="Process to answer">
+      <Section title="Process to answer" hint="The step-by-step log shown beneath a reply while it runs.">
         <Anchor id="process-detail">
           <SettingRow label="Detail level">
             <Seg v={prefs.logDetail ?? 'standard'} set={(v) => patch({ logDetail: normLogDetail(v) })} opts={[['compact', 'Compact'], ['standard', 'Standard'], ['verbose', 'Detailed']]} />
@@ -1161,7 +1157,7 @@ function Chats() {
       </Section>
 
       <Anchor id="temporary-chats">
-        <Section title="Temporary chats">
+        <Section title="Temporary chats" hint="Temporary conversations stay out of saved history and disappear when their time runs out.">
           {toggle('temporary-default', 'temporaryByDefault', 'New chats are temporary by default')}
           <Anchor id="temp-retention">
             <SettingRow label="Temporary chat retention">
@@ -1181,7 +1177,7 @@ function Chats() {
       </Anchor>
 
       <Anchor id="archived-chats">
-        <Section title="Archived chats">
+        <Section title="Archived chats" hint="Archived conversations are removed after this many days.">
           <Anchor id="archive-retention">
             <SettingRow label="Archived chat retention">
               <RangeSlider label="Archived chat retention" min={1} max={ARCHIVE_RETENTION_NEVER} step={1} value={normArchiveDays(prefs.archiveDays)} valueText={archiveRetentionLabel(prefs.archiveDays)} set={(n) => patch({ archiveDays: normArchiveDays(n) })} className="w-40" />
@@ -1191,7 +1187,7 @@ function Chats() {
         </Section>
       </Anchor>
 
-      <Section title="Behavior">
+      <Section title="Behavior" hint="How the composer, new chats and drafts behave.">
         {toggle('enter-sends', 'enterSends', 'Enter sends the message')}
         <Anchor id="send-while-busy">
           <SettingRow label="Sending while a reply is running">
@@ -1221,7 +1217,7 @@ function Chats() {
         </Anchor>
       </Section>
 
-      <Section title="Documents">
+      <Section title="Documents" hint="Which attachments are read, and how much text is kept for the model.">
         <DocumentsSettings />
         <HelperPointer anchor="title-model" title="Title generation model" current={helperLabel(s, helperRef(prefs.titleEp, prefs.titleModel), 'Default (model that answered)')} />
       </Section>
@@ -1236,14 +1232,15 @@ function LibraryTab() {
   const show = s.libraryShow ?? DEFAULT_LIBRARY_SHOW
   return (
     <Panel id="library">
-      <Section title="Library">
-        <p className="text-sm text-mu">Shortcut entries listed under your chats in the sidebar.</p>
+      <Section title="Sidebar entries" hint="Shortcut entries listed under your chats in the sidebar.">
         <Anchor id="library-entries">
+          <div className="py-3.5">
           <Field label="Library entries">
             <div className="grid grid-cols-2 gap-2">
               {LIBRARY_ITEMS.map(([k, l]) => <Checkbox key={k} checked={show[k] ?? true} set={(v) => s.patch({ libraryShow: { ...show, [k]: v } })} label={l} />)}
             </div>
           </Field>
+          </div>
         </Anchor>
       </Section>
     </Panel>
@@ -1255,6 +1252,83 @@ const EpsView = () => <EpsTab />
 const ToolsView = () => <ToolsTab />
 const VIEWS: Record<string, () => ReactNode> = { features: FeaturesTab, eps: EpsView, prompts: QualitiesTab, skills: SkillsTab, pls: Pls, cmds: Cmds, workspace: WorkspaceTab, tools: ToolsView, mcp: McpTab, memory: MemoryTab, widgets: WidgetsTab, library: LibraryTab, look: AppearanceSettings, chats: Chats, voice: VoiceTab, keys: KeysTab, data: DataTab, adv: AdvancedTab, arena: ArenaView }
 
+const escapeSearchText = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Match terms inside a setting name without changing the surrounding copy.
+ *  Every term is highlighted with the theme's subtle accent wash, not a colour
+ *  literal, so it stays legible in both modes and custom themes. */
+function HighlightMatch({ text, query }: { text: string; query: string }) {
+  const terms = query.trim().split(/\s+/).filter(Boolean).map(escapeSearchText)
+  if (!terms.length) return <>{text}</>
+  const parts = text.split(new RegExp(`(${terms.join('|')})`, 'ig'))
+  return <>{parts.map((part, i) => i % 2 === 1 ? <mark key={i} className="rounded-sm bg-ac/15 px-0.5 text-tx">{part}</mark> : part)}</>
+}
+
+type SettingsResult = ReturnType<typeof searchSettings>[number]
+
+/** Grouped settings search results, shared by the desktop sidebar and the
+ *  mobile dropdown. Section hits and individual setting hits are separated so
+ *  a reader can tell a whole page from one control inside another page. */
+function SettingsSearchResults({ query, results, active, onActive, onOpen, onClear, compact = false }: {
+  query: string
+  results: SettingsResult[]
+  active: number
+  onActive: (i: number) => void
+  onOpen: (target: string) => void
+  onClear: () => void
+  compact?: boolean
+}) {
+  if (!results.length) {
+    return (
+      <div className={cx('px-3 text-center', compact ? 'py-4' : 'py-6')}>
+        <span aria-hidden="true" className="mx-auto grid size-8 place-items-center rounded-full bg-surf text-mu"><Search size={14} /></span>
+        <p className="mt-2 text-sm text-tx">No matches for “{query.trim()}”</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-mu">Try a shorter word like “theme”, “key” or “backup”.</p>
+        {!compact && <Btn v="soft" sm className="mt-3" onClick={onClear}>Clear search</Btn>}
+      </div>
+    )
+  }
+  const rows = results.map((result, i) => ({ ...result, i }))
+  const groups: [string, typeof rows][] = [
+    ['Sections', rows.filter((r) => r.section === 'Section')],
+    ['Settings', rows.filter((r) => r.section !== 'Section')],
+  ]
+  return (
+    <>
+      {groups.map(([label, items]) => items.length > 0 && (
+        <div key={label} className="pb-1">
+          <div className={cx('px-2.5 pb-1 text-[11px] font-semibold leading-4 text-mu', compact ? 'pt-1' : 'pt-2')}>{label}</div>
+          <div className="space-y-0.5">
+            {items.map((r) => {
+              const tabId = splitSettingTarget(r.target).tab
+              const I = SETTINGS_TABS.find(([k]) => k === tabId)?.[2] ?? SlidersHorizontal
+              const selected = active === r.i
+              return (
+                <button
+                  key={r.target}
+                  type="button"
+                  data-settings-result={r.i}
+                  aria-current={selected ? 'true' : undefined}
+                  onMouseEnter={() => onActive(r.i)}
+                  onClick={() => onOpen(r.target)}
+                  className={cx('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50', selected ? 'bg-hov text-tx' : 'text-mu hover:bg-hov/60 hover:text-tx')}
+                >
+                  <span aria-hidden="true" className={cx('grid size-7 shrink-0 place-items-center rounded-md border transition-colors', selected ? 'border-ac/30 bg-ac/10 text-ac' : 'border-bor/60 bg-bg text-mu')}><I size={14} /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm leading-5"><HighlightMatch text={r.title} query={query} /></span>
+                    <span className="mt-0.5 block truncate text-[11px] leading-4 text-mu">{r.section === 'Section' ? 'Settings section' : r.section}</span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+      {!compact && <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-bor/60 px-2.5 pt-2 text-[11px] leading-4 text-mu"><span>↑↓ to move</span><span>Enter to open</span><span>Esc to clear</span></p>}
+    </>
+  )
+}
+
 export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => void }) {
   const features = useS((s) => s.features)
   const showOff = useS((s) => s.prefs.showDisabledFeatures === true)
@@ -1264,13 +1338,19 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
   const navGroups = SETTINGS_GROUPS
     .map((g) => ({ label: g.label, tabs: g.tabs.filter((id) => showOff || tabs.some(([visible]) => visible === id)) }))
     .filter((g) => g.tabs.length)
+  const mobileTabs = SETTINGS_TABS.filter(([k]) => showOff || tabs.some(([v]) => v === k))
   const [query, setQuery] = useState('')
+  const [resultIndex, setResultIndex] = useState(0)
   const results = useMemo(() => searchSettings(query), [query])
+  const safeResultIndex = results.length ? Math.min(resultIndex, results.length - 1) : 0
+  const changeQuery = (v: string) => { setQuery(v); setResultIndex(0) }
   const { tab: rawTab, anchor } = splitSettingTarget(tab)
-  const active = SETTINGS_TABS.some(([k]) => k === rawTab) ? rawTab : 'features'
+  const active = SETTINGS_TABS.find(([k]) => k === rawTab)?.[0] ?? 'features'
+  const activeMeta = SETTINGS_TABS.find(([k]) => k === active)!
+  const ActiveIcon = activeMeta[2]
   const disabledFeature = Object.entries(FEATURE_TABS).find(([f, ids]) => (ids as string[]).includes(active) && !featOn({ features }, f as FeatureId))?.[0] as FeatureId | undefined
   const featureLabel = FEATURES.find(([id]) => id === disabledFeature)?.[1] ?? 'This feature'
-  const openResult = (target: string) => { setQuery(''); setTab(target) }
+  const openResult = (target: string) => { changeQuery(''); setTab(target) }
   const V = VIEWS[active] ?? FeaturesTab
   const settingsOpacity = useS((s) => s.prefs.settingsOpacity)
   const settingsWidth = useS((s) => s.prefs.settingsWidth ?? 1024)
@@ -1296,6 +1376,54 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
     window.addEventListener('byok:setting', jump)
     return () => window.removeEventListener('byok:setting', jump)
   }, [setTab])
+  /* Focus the settings search from anywhere in the panel: "/" when not typing,
+     or Cmd/Ctrl+K. Nested dialogs keep their own keyboard handling. */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
+      if (document.querySelectorAll('[role="dialog"]').length > 1) return
+      const target = e.target as HTMLElement | null
+      const typing = !!target?.closest('input, textarea, select, [contenteditable="true"]')
+      const modK = (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k'
+      if (!modK && (e.key !== '/' || e.shiftKey || typing)) return
+      const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('#settings-search-desktop, #settings-search-mobile'))
+      const el = inputs.find((input) => input.getClientRects().length > 0) ?? inputs[0]
+      if (!el) return
+      e.preventDefault()
+      el.focus()
+      el.select()
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+  useEffect(() => {
+    if (!query.trim()) return
+    for (const boxId of ['settings-results-desktop', 'settings-results-mobile']) {
+      document.getElementById(boxId)?.querySelector<HTMLElement>(`[data-settings-result="${safeResultIndex}"]`)?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [query, safeResultIndex, results.length])
+  const onSearchKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (!query.trim()) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!results.length) return
+      e.preventDefault()
+      setResultIndex((i) => {
+        const cur = Math.min(i, results.length - 1)
+        return e.key === 'ArrowDown' ? Math.min(results.length - 1, cur + 1) : Math.max(0, cur - 1)
+      })
+    } else if (e.key === 'Enter') {
+      if (!results.length) return
+      e.preventDefault()
+      openResult(results[safeResultIndex].target)
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      changeQuery('')
+    }
+  }
+  const searchHint = (
+    <kbd aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-bor bg-bg px-1.5 py-0.5 font-mono text-[10px] leading-4 text-mu">/</kbd>
+  )
   return (
     <Modal close={() => setTab('')} blur={false} opacity={settingsOpacity} labelledBy="settings-title">
       {/* The frame's radius comes from the shared dialog panel and its tone is
@@ -1303,48 +1431,107 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
        *  `rounded-2xl` and `bg-bg`, so two utilities competed for one property
        *  and the winner was decided by stylesheet order, not by intent. */}
       <DialogPanel padded={false} gap={false} style={{ width: `min(${settingsWidth}px, 100%)`, height: `min(${settingsHeight}px, 92dvh)`, background: 'var(--side)' }} className="settings-root overflow-hidden">
-        <div className="flex h-12 shrink-0 items-center justify-between border-b border-bor px-4">
-          <h2 id="settings-title" className="font-display text-base font-semibold tracking-[-0.01em]">Settings</h2>
+        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-bor bg-side px-4 sm:h-16 sm:px-5">
+          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg border border-ac/15 bg-ac/10 text-ac"><SlidersHorizontal size={16} /></span>
+          <div className="min-w-0 flex-1">
+            <h2 id="settings-title" className="font-display text-[17px] font-semibold leading-6 tracking-[-0.01em] text-tx">Settings</h2>
+            <p className="hidden truncate text-xs leading-4 text-mu sm:block">Find a section or search every setting.</p>
+          </div>
           <Btn sm icon={X} title="Close settings" onClick={() => setTab('')} />
         </div>
         <div className="flex min-h-0 flex-1">
-        <nav aria-label="Settings sections" className="hidden w-52 shrink-0 flex-col border-r border-bor bg-bg p-2.5 sm:flex">
-          <div className="mb-2"><SearchInput size="sm" value={query} set={setQuery} label="Search settings" placeholder="Search" clear /></div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {query.trim() ? (<>
-              {results.map(result => <button key={result.target} onClick={() => openResult(result.target)} className="block w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-surf"><span className="block">{result.title}</span><span className="block text-xs text-mu">{result.section}</span></button>)}
-              {!results.length && <p className="px-2 py-2 text-sm text-mu">No settings found.</p>}
-            </>) : navGroups.map((group, gi) => (
-              <div
-                key={group.label || `group-${gi}`}
-                className={cx(group.label
-                  // A heading and separator only once there is a labelled group
-                  // above; the unlabelled first group is separated by margin.
-                  ? (navGroups.slice(0, gi).some((g) => g.label) ? 'mt-2 border-t border-bor pt-2' : 'pt-1')
-                  : 'pb-1.5')}
-              >
-                {group.label && <div className="px-2 pb-1 text-xs font-medium text-mu">{group.label}</div>}
-                {group.tabs.map(id => {
-                  const [k, l, I] = SETTINGS_TABS.find(([x]) => x === id)!
-                  const off = !tabs.some(([visible]) => visible === k)
-                  return <button key={k} onClick={() => setTab(k)} onPointerEnter={() => warmTab(k)} onFocus={() => warmTab(k)} aria-current={active === k ? 'page' : undefined} title={SETTINGS_TAB_HINTS[k]} className={cx('flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors', active === k ? 'bg-hov text-tx shadow-[inset_2px_0_0_var(--ac)]' : 'text-mu hover:bg-surf hover:text-tx')}><I size={16} className="shrink-0" /><span className="min-w-0 flex-1 truncate">{l}</span>{off && <span className="text-xs">Off</span>}</button>
-                })}
-              </div>
-            ))}
-          </div>
-        </nav>
-        <div className="relative min-w-0 flex-1">
-          <div ref={pane} className="h-full overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-8 sm:py-5">
-            {/* On a phone the section nav is hidden, so the way out of a long
-             *  tab has to stay within reach: this bar pins the section name and
-             *  the search to the top of the pane while it scrolls. */}
-            <div className="sticky top-0 z-20 -mx-4 -mt-4 mb-4 space-y-2 border-b border-bor bg-side/95 px-4 pb-2.5 pt-4 backdrop-blur sm:hidden">
-              <SearchInput value={query} set={setQuery} label="Search settings" placeholder="Search settings" clear />
-              {query.trim() ? <div className="max-h-48 overflow-y-auto rounded-md border border-bor">{results.map(result => <button key={result.target} onClick={() => openResult(result.target)} className="block w-full px-3 py-2 text-left text-sm hover:bg-hov">{result.title}<span className="ml-2 text-xs text-mu">{result.section}</span></button>)}{!results.length && <p className="p-3 text-sm text-mu">No settings found.</p>}</div> : <SearchSelect ariaLabel="Settings section" value={active} set={setTab} opts={SETTINGS_TABS.filter(([k]) => showOff || tabs.some(([v]) => v === k)).map(([k, l]) => [k, `${l}${tabs.some(([v]) => v === k) ? '' : ' (off)'}`] as [string, string])} />}
+        <nav aria-label="Settings sections" className="hidden w-56 shrink-0 flex-col border-r border-bor bg-side md:flex lg:w-64">
+          <div className="shrink-0 p-3">
+            <div className="relative">
+              <SearchInput id="settings-search-desktop" size="sm" value={query} set={changeQuery} label="Search settings" placeholder="Search settings" clear onKeyDown={onSearchKey} />
+              {!query && searchHint}
             </div>
-            {disabledFeature ? <div className="space-y-3"><h2 className="text-lg font-semibold">{featureLabel} is off</h2><p className="text-sm text-mu">Turn it on in Features to use its settings.</p><Btn v="soft" onClick={() => setTab(`features#feature-${disabledFeature}`)}>Open Features</Btn></div> : active === 'stats'
-              ? <UsageStats onOpenChat={(chatId, messageId) => { useS.getState().patch({ chat: chatId, flashMsg: messageId, activeProject: '' }); setTab('') }} />
-              : <ErrorBoundary compact title="These settings could not render"><V /></ErrorBoundary>}
+          </div>
+          {query.trim() ? (
+            <div id="settings-results-desktop" className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
+              <SettingsSearchResults query={query} results={results} active={safeResultIndex} onActive={setResultIndex} onOpen={openResult} onClear={() => changeQuery('')} />
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+              {navGroups.map((group, gi) => (
+                <div
+                  key={group.label || `group-${gi}`}
+                  className={cx(group.label
+                    // A heading and separator only once there is a labelled group
+                    // above; the unlabelled first group is separated by margin.
+                    ? (navGroups.slice(0, gi).some((g) => g.label) ? 'mt-2.5 border-t border-bor/70 pt-2.5' : 'pt-1')
+                    : 'pb-1')}
+                >
+                  {group.label && <div className="px-2.5 pb-1.5 text-[11px] font-semibold leading-4 text-mu">{group.label}</div>}
+                  <div className="space-y-0.5">
+                  {group.tabs.map((id) => {
+                    const [k, l, I] = SETTINGS_TABS.find(([x]) => x === id)!
+                    const off = !tabs.some(([visible]) => visible === k)
+                    return (
+                      <button
+                        key={k}
+                        onClick={() => setTab(k)}
+                        onPointerEnter={() => warmTab(k)}
+                        onFocus={() => warmTab(k)}
+                        aria-current={active === k ? 'page' : undefined}
+                        title={SETTINGS_TAB_HINTS[k]}
+                        className={cx('group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50', active === k ? 'bg-ac/10 font-medium text-tx' : 'text-mu hover:bg-hov/60 hover:text-tx')}
+                      >
+                        {active === k && <span aria-hidden="true" className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-full bg-ac" />}
+                        <I size={16} aria-hidden="true" className={cx('shrink-0 transition-colors', active === k ? 'text-ac' : 'text-mu group-hover:text-tx')} />
+                        <span className="min-w-0 flex-1 truncate leading-5">{l}</span>
+                        {off && <span className="shrink-0 rounded-md border border-bor px-1.5 py-0.5 text-[10px] font-medium leading-4 text-mu">Off</span>}
+                      </button>
+                    )
+                  })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </nav>
+        <div className="relative flex min-w-0 flex-1 flex-col bg-side">
+          <div ref={pane} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+            {/* On phones and narrow tablets the section nav is hidden, so the
+             *  way out of a long tab stays pinned at the top of the pane. */}
+            <div className="sticky top-0 z-20 border-b border-bor bg-side/95 px-4 pb-3 pt-3 backdrop-blur md:hidden">
+              <div className="relative">
+                <SearchInput id="settings-search-mobile" value={query} set={changeQuery} label="Search settings" placeholder="Search settings" clear onKeyDown={onSearchKey} />
+                {!query && searchHint}
+              </div>
+              {query.trim() ? (
+                <div id="settings-results-mobile" className="mt-2 max-h-64 overflow-y-auto rounded-xl border border-bor bg-bg p-1.5">
+                  <SettingsSearchResults query={query} results={results} active={safeResultIndex} onActive={setResultIndex} onOpen={openResult} onClear={() => changeQuery('')} compact />
+                </div>
+              ) : (
+                <div className="mt-2">
+                  <SearchSelect ariaLabel="Settings section" value={active} set={setTab} opts={mobileTabs.map(([k, l]) => [k, `${l}${tabs.some(([v]) => v === k) ? '' : ' (off)'}`] as [string, string])} />
+                </div>
+              )}
+            </div>
+            <div className="mx-auto w-full max-w-[860px] px-4 pb-12 pt-5 sm:px-7 sm:pb-14 sm:pt-6">
+              <header className="mb-5 flex items-start gap-3 border-b border-bor/70 pb-5">
+                <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl border border-ac/15 bg-ac/10 text-ac"><ActiveIcon size={19} /></span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-[1.55rem] font-semibold leading-tight tracking-[-0.015em] text-tx">{activeMeta[1]}</h3>
+                    {disabledFeature && <span className="rounded-full border border-bor bg-bg px-2 py-0.5 text-[11px] font-medium text-mu">Feature off</span>}
+                  </div>
+                  <p className="mt-1 max-w-[62ch] text-sm leading-relaxed text-mu">{SETTINGS_TAB_HINTS[active]}</p>
+                </div>
+              </header>
+              {disabledFeature ? (
+                <div className="rounded-2xl border border-bor/80 bg-bg p-5 sm:p-6">
+                  <h4 className="font-display text-lg font-semibold">{featureLabel} is off</h4>
+                  <p className="mt-1 max-w-prose text-sm leading-relaxed text-mu">Its settings are hidden until you turn the feature back on. Your saved choices stay as they are.</p>
+                  <Btn v="solid" className="mt-4" onClick={() => setTab(`features#feature-${disabledFeature}`)}>Open Features</Btn>
+                </div>
+              ) : active === 'stats' ? (
+                <UsageStats onOpenChat={(chatId, messageId) => { useS.getState().patch({ chat: chatId, flashMsg: messageId, activeProject: '' }); setTab('') }} />
+              ) : (
+                <ErrorBoundary compact title="These settings could not render" resetKey={active}><V /></ErrorBoundary>
+              )}
+            </div>
           </div>
         </div>
         </div>

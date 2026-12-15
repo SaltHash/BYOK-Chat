@@ -108,7 +108,7 @@ export function AppearanceSettings() {
 
   return (
     <Panel id="look">
-      <Section>
+      <Section title="Theme">
         <Anchor id="appearance-mode">
           <SettingRow label={<span>Mode <span className="text-xs text-mu">· follows the system by default</span></span>}>
             <Seg
@@ -142,7 +142,7 @@ export function AppearanceSettings() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => pickFamily(family)}
-                    className={cx('group rounded-xl border p-2 text-left transition-colors', active ? 'border-ac bg-surf ring-1 ring-ac/40' : 'border-bor bg-surf hover:border-mu/50 hover:bg-hov')}
+                    className={cx('group rounded-xl border p-2 text-left transition-colors', active ? 'border-ac bg-bg ring-1 ring-ac/40' : 'border-bor bg-bg hover:border-mu/50 hover:bg-hov/60')}
                   >
                     <ThemePreview colors={colors} font={fonts.display} className="h-16" />
                     <span className="mt-2 flex items-center justify-between gap-2">
@@ -164,7 +164,7 @@ export function AppearanceSettings() {
             <button
               type="button"
               onClick={startCustom}
-              className={cx('mt-2 flex w-full items-center gap-3 rounded-xl border border-dashed p-3 text-left transition-colors', customActive ? 'border-ac bg-surf ring-1 ring-ac/40' : 'border-bor hover:border-mu/50 hover:bg-hov')}
+              className={cx('mt-2 flex w-full items-center gap-3 rounded-xl border border-dashed p-3 text-left transition-colors', customActive ? 'border-ac bg-bg ring-1 ring-ac/40' : 'border-bor bg-bg hover:border-mu/50 hover:bg-hov/60')}
             >
               <span aria-hidden="true" className="flex h-11 w-16 shrink-0 flex-col justify-center gap-1 rounded-md p-1.5" style={{ background: buttonColors.bg }}>
                 <span className="flex gap-1">
@@ -233,7 +233,7 @@ export function AppearanceSettings() {
                         type="button"
                         onClick={() => s.applySavedTheme(t.id)}
                         title={`Apply ${t.name}`}
-                        className="w-full rounded-lg border border-bor bg-surf p-1.5 pr-8 text-left text-sm transition-colors hover:border-mu/50 hover:bg-hov focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40"
+                        className="w-full rounded-lg border border-bor bg-bg p-1.5 pr-8 text-left text-sm transition-colors hover:border-mu/50 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40"
                       >
                         {palette && <ThemePreview colors={palette} font={t.theme.fonts.display} />}
                         <span className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-xs">
@@ -261,8 +261,8 @@ export function AppearanceSettings() {
 
         {customActive && (
           <Anchor id="custom-colors">
-            <div className="mt-4 overflow-hidden rounded-xl border border-bor bg-surf">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-bor px-4 py-3">
+            <div className="my-4 rounded-xl border border-bor/80 bg-surf/40">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-bor/70 px-4 py-3">
                 <div>
                   <div className="font-display text-lg font-semibold">Theme studio</div>
                   <p className="text-xs leading-relaxed text-mu">Pick three colours and three fonts. Contrast is measured live as you go.</p>
@@ -274,7 +274,7 @@ export function AppearanceSettings() {
 
               <div className="grid gap-4 p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)]">
                 <div className="space-y-3">
-                  <div className="rounded-lg border border-bor p-3">
+                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-3">
                     <div className="mb-3 flex items-center gap-2">
                       <Step n={1} />
                       <span className="text-sm font-medium">Colours</span>
@@ -296,7 +296,7 @@ export function AppearanceSettings() {
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-bor p-3">
+                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-3">
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       <Step n={2} />
                       <span className="text-sm font-medium">Type</span>
@@ -327,7 +327,7 @@ export function AppearanceSettings() {
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-bor p-3">
+                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-3">
                     <div className="mb-2 flex flex-wrap items-center gap-2">
                       <Step n={3} />
                       <span className="text-sm font-medium">Contrast</span>
@@ -359,7 +359,7 @@ export function AppearanceSettings() {
                     </div>
                   </div>
 
-                  <details className="group rounded-lg border border-bor">
+                  <details className="group rounded-lg border border-bor/70 bg-bg/60">
                     <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
                       <span>Advanced colours</span>
                       <span className="ml-auto flex items-center gap-2 text-[11px] text-mu">{Object.keys(custom.overrides).length ? `${Object.keys(custom.overrides).length} overridden` : 'All derived'}<ChevronRight size={16} className="transition-transform group-open:rotate-90" /></span>
@@ -385,7 +385,7 @@ export function AppearanceSettings() {
                 </div>
 
                 <div className="space-y-3">
-                  <div className="rounded-lg border border-bor p-2">
+                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-2">
                     <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] text-mu"><span>Live preview</span><span>{custom.contrast}% contrast</span></div>
                     <ThemePreview colors={live} font={custom.fonts.display} className="h-24" />
                     <div className="mt-2 rounded-md p-3" style={{ background: live.bg, color: live.tx }}>
@@ -400,7 +400,7 @@ export function AppearanceSettings() {
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-bor p-3">
+                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-3">
                     <div className="text-sm font-medium">Save this theme</div>
                     <p className="mt-0.5 text-[11px] leading-4 text-mu">The name, colours, fonts and contrast are stored as one preset.</p>
                     <div className="mt-2 flex gap-2">
@@ -412,7 +412,6 @@ export function AppearanceSettings() {
                         aria-label="Saved theme name"
                         maxLength={40}
                         size="xs"
-                        tone="bg"
                         className="border border-bor"
                       /></div>
                       <Btn type="button" v="soft" disabled={!themeNameTrim} onClick={saveTheme}>{replacesSaved ? 'Update' : 'Save'}</Btn>
@@ -434,7 +433,7 @@ export function AppearanceSettings() {
             {STYLE_PRESET_IDS.map((id) => {
               const active = (s.prefs.stylePreset ?? 'modern') === id
               return (
-                <button key={id} type="button" aria-pressed={active} onClick={() => s.patch({ prefs: { ...s.prefs, stylePreset: id } })} className={cx('space-y-2 rounded-lg border p-2 text-left text-sm transition-colors', active ? 'border-ac ring-1 ring-ac' : 'border-bor hover:bg-hov')}>
+                <button key={id} type="button" aria-pressed={active} onClick={() => s.patch({ prefs: { ...s.prefs, stylePreset: id } })} className={cx('space-y-2 rounded-lg border p-2 text-left text-sm transition-colors', active ? 'border-ac bg-surf/40 ring-1 ring-ac' : 'border-bor bg-surf/40 hover:bg-hov/60')}>
                   <span data-style={id} aria-hidden="true" className="flex h-14 items-center gap-1.5 rounded-md bg-bg p-2">
                     <i className="size-6 shrink-0 rounded-md bg-hov" />
                     <i className="h-6 flex-1 rounded-lg bg-surf shadow-md" />

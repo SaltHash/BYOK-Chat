@@ -49,7 +49,7 @@ function VaultSecurity({ options, setOptions, locked = false, onApply, busy }: {
   const summary = vaultOptionsSummary(options)
   if (locked) {
     return (
-      <div className="space-y-2 rounded-lg border border-bor/60 p-2.5">
+      <div className="space-y-2 rounded-xl border border-bor/60 bg-bg p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-medium">Security</span>
           <Chip>{vaultCostLabel(options)}</Chip>
@@ -60,7 +60,7 @@ function VaultSecurity({ options, setOptions, locked = false, onApply, busy }: {
     )
   }
   return (
-    <div className="space-y-2 rounded-lg border border-bor/60 p-2.5">
+    <div className="space-y-2 rounded-xl border border-bor/60 bg-bg p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium">Security</span>
         <div className="flex items-center gap-2">
@@ -150,7 +150,7 @@ function KeyVaultPanel() {
   const chosen = normalizeVaultOptions(opts)
   const changed = JSON.stringify(chosen) !== JSON.stringify(stored)
   return (
-    <div className="space-y-3 rounded-xl bg-bg p-3">
+    <div className="space-y-3 py-2">
       <p className="text-xs text-mu">
         {status.enabled
           ? 'Provider keys, endpoint header blocks, search and reader keys, MCP headers and env values, share tokens, sandbox keys and the Gist token are sealed with your passphrase and blanked in browser storage. A reload starts locked, and those fields are read-only until you unlock here, so nothing can be typed into them and lost. Its work factors can be raised below.'
@@ -967,7 +967,7 @@ export function EpsTab() {
   </div>
   return (
     <Panel id="eps" n={eps.length}>
-      <Section title="Endpoints">
+      <Section title="Your endpoints">
       <Anchor id="add-endpoint">{quickActions}</Anchor>
       <SortableCards k="eps" ids={eps.map((x) => x.id)} label="Endpoint" renderCard={(eid, handle) => {
         const e = eps.find((x) => x.id === eid)
@@ -983,7 +983,7 @@ export function EpsTab() {
             ? <Input autoFocus value={e.name} set={(v) => u({ name: v })} onBlur={() => setEditingName('')} onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === 'Enter' || ev.key === 'Escape') { ev.preventDefault(); setEditingName('') } }} onClick={(ev) => ev.stopPropagation()} aria-label="Endpoint name" size="sm" tone="bg" className="min-w-0 font-medium" />
             : <span className="inline-flex min-w-0 items-center gap-1.5"><span className="truncate">{e.name}</span><button type="button" title="Rename endpoint" aria-label="Rename endpoint" onClick={(ev) => { ev.stopPropagation(); setEditingName(e.id) }} className="grid size-6 shrink-0 place-items-center rounded-sm text-mu hover:bg-hov hover:text-tx"><Pencil size={13}/></button></span>} sub={e.model || 'No model id'} open0={!e.model && !e.key} muted={!e.on} right={<Toggle on={e.on} set={(v) => u({ on: v })} label={`Enable ${e.name}`} />}>
             <div className="space-y-3">
-              <Anchor id="models"><section className="space-y-3 rounded-xl bg-bg p-3">
+              <Anchor id="models"><section className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
               <Field label="Preset"><SearchSelect ariaLabel="Endpoint preset" value={e.preset ?? presetForUrl(e.url)?.[0] ?? ''} set={(v) => v ? selectPreset(e.id, v) : u({ preset: '', endpointId: '', endpointFilter: 'author' })} opts={[[ '', 'Choose a preset'], ...Object.keys(PRE).map((k) => [k, k] as [string, string])]} placeholder="Search endpoints" /></Field>
               {needsUrl && <Field label="Base URL"><BaseUrlField url={e.url} set={(v: string) => u({ url: v })} type={e.type} /></Field>}
               <Field label="Models">
@@ -993,7 +993,7 @@ export function EpsTab() {
                 <Seg v={e.modelsMode ?? 'separate'} set={(modelsMode) => u({ modelsMode })} opts={[["separate", "Separate models"], ["playlist", "Treat as playlist"]]} />
               </Field></Anchor>
               </section></Anchor>
-              <Anchor id="credentials"><section className="space-y-3 rounded-xl bg-bg p-3"><div className="text-sm font-medium">Credentials</div>
+              <Anchor id="credentials"><section className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3"><div className="text-sm font-medium">Credentials</div>
               <Field label="API key">
                 <div className="relative">
                   <Input aria-label="Endpoint API key" type={show === e.id ? 'text' : 'password'} value={e.key} set={(v) => u({ key: v })} placeholder={locked ? 'Unlock the key vault to edit' : 'Leave empty for local servers'} disabled={locked} />
@@ -1007,7 +1007,7 @@ export function EpsTab() {
                 <Area rows={3} value={e.headers ?? ''} set={(v) => u({ headers: v })} placeholder={locked ? 'Unlock the key vault to edit' : 'HTTP-Referer: https://example.com\nX-Title: BYOK Chat'} className="font-mono text-xs" spellCheck={false} disabled={locked} />
               </Field>
               </section></Anchor>
-              <Anchor id="advanced-connection"><details open={advanced.includes(e.id)} onToggle={(ev) => { const isOpen = ev.currentTarget.open; setAdvanced(current => isOpen ? [...new Set([...current, e.id])] : current.filter(id => id !== e.id)) }} className="rounded-xl bg-bg px-3"><summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-medium text-mu"><span>Advanced connection settings</span><ChevronRight size={16} aria-hidden="true" className={cx('transition-transform', advanced.includes(e.id) && 'rotate-90')} /></summary><div className="space-y-3 pb-3">
+              <Anchor id="advanced-connection"><details open={advanced.includes(e.id)} onToggle={(ev) => { const isOpen = ev.currentTarget.open; setAdvanced(current => isOpen ? [...new Set([...current, e.id])] : current.filter(id => id !== e.id)) }} className="rounded-xl border border-bor/60 bg-bg px-3"><summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-medium text-mu"><span>Advanced connection settings</span><ChevronRight size={16} aria-hidden="true" className={cx('transition-transform', advanced.includes(e.id) && 'rotate-90')} /></summary><div className="space-y-3 pb-3">
                 {!needsUrl && <Field label="Base URL"><Input value={e.url} set={(v) => { const match = presetForUrl(v); u({ url: v, ...(match ? { preset: match[0], endpointId: match[1][2], endpointFilter: match[1][3] } : { preset: '', endpointId: '', endpointFilter: 'author' }) }) }} placeholder="https://…/v1" /></Field>}
                 <Field label="API format" row><Seg label="API format" v={e.type} set={(v) => u({ type: v })} opts={[[ 'openai', 'OpenAI-compatible'], ['anthropic', 'Anthropic Messages']]} /></Field>
                 <Field label="Endpoint ID"><Input value={e.endpointId ?? presetForUrl(e.url)?.[1][2] ?? ''} set={(endpointId) => u({ endpointId, endpointFilter: catalogPrefs(endpointId) })} placeholder="e.g. anthropic" /></Field>
@@ -1018,7 +1018,7 @@ export function EpsTab() {
                 </Field>
               </div></details></Anchor>
             </div>
-            {useS.getState().prefs.showModelPricing && modelsOf(e).length > 0 && <Anchor id="model-pricing"><div className="space-y-3 rounded-xl bg-bg p-3">
+            {useS.getState().prefs.showModelPricing && modelsOf(e).length > 0 && <Anchor id="model-pricing"><div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
               <div className="text-sm font-medium">Model pricing</div>
               {modelsOf(e).map((model) => {
                 const price = e.prices?.[model] ?? { input: 0, output: 0 }
