@@ -1329,7 +1329,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
   const safeResultIndex = results.length ? Math.min(resultIndex, results.length - 1) : 0
   const changeQuery = (v: string) => { setQuery(v); setResultIndex(0) }
   const { tab: rawTab, anchor } = splitSettingTarget(tab)
-  const active = SETTINGS_TABS.some(([k]) => k === rawTab) ? rawTab : 'features'
+  const active = SETTINGS_TABS.find(([k]) => k === rawTab)?.[0] ?? 'features'
   const activeMeta = SETTINGS_TABS.find(([k]) => k === active)!
   const ActiveIcon = activeMeta[2]
   const disabledFeature = Object.entries(FEATURE_TABS).find(([f, ids]) => (ids as string[]).includes(active) && !featOn({ features }, f as FeatureId))?.[0] as FeatureId | undefined
