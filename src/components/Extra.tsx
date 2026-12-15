@@ -16,7 +16,7 @@ import { DEFAULT_TOOL_APPROVAL, normToolApproval, normToolMode } from '../toolAp
 import { Btn, Toggle, Checkbox, Confirm, Dialog, Input, cx, type Ic } from './ui'
 import { Panel, Anchor, Section, SettingRow } from './settingsPrimitives'
 import { detectAvailableCategories, buildExportPayload, chatsInDateRange, mergeImportedSearch } from '../configIO'
-import { getAutoBackup, setAutoBackup, runLocalBackup, listLocalBackups, readLocalBackup, deleteLocalBackup, getLastBackup, type BackupMeta } from '../storage/localBackup'
+import { getAutoBackup, setAutoBackup, runLocalBackup, listLocalBackups, readLocalBackup, deleteLocalBackup, getLastBackup, getLastBackupError, type BackupMeta } from '../storage/localBackup'
 import { readSyncConflicts, dismissSyncConflict, clearSyncConflicts, conflictChat, type SyncConflict } from '../storage/syncConflicts'
 import { encryptBackup, decryptBackup, isEncryptedBackup } from '../storage/backupCrypto'
 import { SyncBox } from './SyncBox'
@@ -286,11 +286,13 @@ function LocalBackups({ onRestore }: { onRestore: (j: Record<string, any>) => vo
   const [auto, setAuto] = useState(getAutoBackup)
   const [items, setItems] = useState<BackupMeta[]>([])
   const [last, setLast] = useState(getLastBackup)
+  const [lastError, setLastError] = useState(getLastBackupError)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const refresh = useCallback(() => {
     void listLocalBackups().then((v) => setItems(v)).catch(() => setItems([]))
     setLast(getLastBackup())
+    setLastError(getLastBackupError())
   }, [])
   useEffect(() => { refresh() }, [refresh])
   const kb = (n: number) => n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(2)} MB`
@@ -315,7 +317,7 @@ function LocalBackups({ onRestore }: { onRestore: (j: Record<string, any>) => vo
   return (
     <div className="space-y-1 py-1">
       <div className="divide-y divide-bor">
-        <SettingRow label={<span className="flex flex-wrap items-center gap-2"><DatabaseBackup size={16} className="shrink-0 text-mu" />Local backups<span className="text-xs text-mu">{items.length ? `${items.length} saved` : 'No backups yet'}{last ? ` · last ${new Date(last).toLocaleString()}` : ''}</span></span>}>
+        <SettingRow label={<span className="flex flex-wrap items-center gap-2"><DatabaseBackup size={16} className="shrink-0 text-mu" />Local backups<span className="text-xs text-mu">{items.length ? `${items.length} saved` : 'No backups yet'}{last ? ` · last backup ${new Date(last).toLocaleString()}` : ''}</span></span>}>
           <Btn v="soft" icon={RefreshCw} onClick={refresh}>Refresh</Btn>
           <Btn v="solid" icon={DatabaseBackup} disabled={busy} onClick={() => void make()}>{busy ? 'Backing up…' : 'Back up now'}</Btn>
         </SettingRow>
@@ -323,6 +325,11 @@ function LocalBackups({ onRestore }: { onRestore: (j: Record<string, any>) => vo
           <Toggle on={auto} set={(v) => { setAuto(v); setAutoBackup(v) }} label="Daily automatic backup" />
         </SettingRow>
       </div>
+      {lastError && !note && (
+        <p role="status" className="rounded-lg bg-er/10 px-3 py-2 text-xs text-er">
+          The last automatic backup failed at {new Date(lastError.at).toLocaleString()}: {lastError.error} It will retry in about 15 minutes while the app is open.
+        </p>
+      )}
       {note && <p className="py-2 text-sm text-mu">{note}</p>}
       {items.length ? (
         <div className="space-y-1.5">
