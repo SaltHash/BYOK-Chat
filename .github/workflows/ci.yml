@@ -24,7 +24,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc --noEmit
-      - run: npm test
+      - name: Run tests and show failures
+        run: |
+          npm test > /tmp/test.log 2>&1 || {
+            grep -E "^not ok|location:|error:|expected:|actual:|operator:" /tmp/test.log | head -80
+            tail -8 /tmp/test.log
+            exit 1
+          }
+          tail -6 /tmp/test.log
       # The Worker smoke test serves the built bundle, so the build has to
       # come first; with them the other way round the step always failed with
       # "dist/ is missing".

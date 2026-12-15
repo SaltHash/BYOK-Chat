@@ -108,11 +108,23 @@ const UsageWidget = memo(({ handle }: WidgetProps) => {
 
 const ScratchpadWidget = memo(({ handle }: WidgetProps) => {
   const pad = useS((s) => s.pad)
+  const draft = useS((s) => s.draft)
   const patch = useS((s) => s.patch)
   const wp = useWidgetPrefs()
+  const insert = () => {
+    const text = pad.trim()
+    if (!text) return
+    const base = draft
+    patch({ draft: base ? `${base}${/\s$/.test(base) ? '' : '\n\n'}${text}` : text })
+  }
   return (
     <WidgetCard handle={handle} icon={StickyNote} t="Scratchpad">
       <Area rows={wp.scratchRows} value={pad} set={(v) => patch({ pad: v })} placeholder="Notes that stay next to the chat" tone="bg" />
+      {pad.trim() && (
+        <div className="flex justify-end">
+          <Btn v="soft" compact icon={CornerDownLeft} title="Add these notes to the message box" onClick={insert}>Use in message</Btn>
+        </div>
+      )}
     </WidgetCard>
   )
 })
@@ -190,18 +202,21 @@ const DraftWidget = memo(({ handle }: WidgetProps) => {
 
 const TodoWidget = memo(({ handle }: WidgetProps) => {
   const todos = useS((s) => s.todos)
+  const draft = useS((s) => s.draft)
   const patch = useS((s) => s.patch)
   const wp = useWidgetPrefs()
   const [td, setTd] = useState('')
   const shown = todos.filter((x) => !wp.hideDoneTodos || !x.done)
+  const toMessage = (text: string) => patch({ draft: draft ? `${draft}${/\s$/.test(draft) ? '' : '\n'}${text}` : text })
   return (
     <WidgetCard handle={handle} icon={ListChecks} t="Checklist">
       <Input value={td} set={setTd} placeholder="Add a task, press Enter" tone="bg"
         onKeyDown={(e) => { if (e.key === 'Enter' && td.trim()) { patch({ todos: [...todos, { id: uid(), t: td.trim(), done: false }] }); setTd('') } }} />
       {shown.map((x) => (
-        <div key={x.id} className="flex items-center gap-2 text-sm">
-          <button onClick={() => patch({ todos: todos.map((y) => (y.id === x.id ? { ...y, done: !y.done } : y)) })} className={cx('grid size-5 shrink-0 place-items-center rounded-md', x.done ? 'bg-ac text-acx' : 'bg-bg')}>{x.done && <Check size={13} />}</button>
-          <span className={cx('flex-1', x.done && 'text-mu line-through')}>{x.t}</span>
+        <div key={x.id} className="flex items-center gap-1 text-sm">
+          <button type="button" aria-label={`${x.done ? 'Mark not done' : 'Mark done'}: ${x.t}`} aria-pressed={x.done} onClick={() => patch({ todos: todos.map((y) => (y.id === x.id ? { ...y, done: !y.done } : y)) })} className={cx('grid size-7 shrink-0 place-items-center rounded-md', x.done ? 'bg-ac text-acx' : 'bg-bg hover:bg-hov')}>{x.done && <Check size={13} />}</button>
+          <span className={cx('min-w-0 flex-1 break-words', x.done && 'text-mu line-through')}>{x.t}</span>
+          <Btn sm icon={CornerDownLeft} title="Put this task in the message box" onClick={() => toMessage(x.t)} />
           <Btn sm icon={X} title="Remove" onClick={() => patch({ todos: todos.filter((y) => y.id !== x.id) })} />
         </div>
       ))}
