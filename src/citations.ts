@@ -40,9 +40,12 @@ export function citationRule(opts: { inline?: boolean } = {}): string {
 
 /* Citation ids for one reply: one S<n> per distinct URL, numbered across
  * every search and page read in the turn. Two searches would otherwise both
- * number their results from S1, and the model's [S1] would be ambiguous. */
-export function createCiteIds() {
+ * number their results from S1, and the model's [S1] would be ambiguous.
+ * Existing sources can seed the map (a resumed research run): their ids are
+ * kept and new URLs continue above the highest one instead of colliding. */
+export function createCiteIds(seed?: readonly { url: string; citeId?: string }[]) {
   const byUrl = new Map<string, string>()
+  const used = new Set<string>()
   let next = 1
   const keyOf = (url: string) => {
     try {
@@ -51,6 +54,27 @@ export function createCiteIds() {
       return u.toString().replace(/\/$/, '').toLowerCase()
     } catch { return String(url ?? '').toLowerCase() }
   }
+  const nextId = () => {
+    while (used.has(`S${next}`)) next++
+    const id = `S${next++}`
+    used.add(id)
+    return id
+  }
+  for (const source of seed ?? []) {
+    if (!source || typeof source.url !== 'string' || !source.url) continue
+    const key = keyOf(source.url)
+    if (byUrl.has(key)) continue
+    const wanted = Number(/^S(\d+)$/i.exec(String(source.citeId ?? ''))?.[1])
+    let id: string
+    if (Number.isFinite(wanted) && wanted > 0 && !used.has(`S${wanted}`)) {
+      id = `S${wanted}`
+      used.add(id)
+      if (wanted >= next) next = wanted + 1
+    } else {
+      id = nextId()
+    }
+    byUrl.set(key, id)
+  }
   return {
     /** The id for a URL. The same URL always keeps the id it was given, and
      * each new URL takes the next free number. */
@@ -58,7 +82,7 @@ export function createCiteIds() {
       const k = keyOf(url)
       const hit = byUrl.get(k)
       if (hit) return hit
-      const id = `S${next++}`
+      const id = nextId()
       byUrl.set(k, id)
       return id
     },

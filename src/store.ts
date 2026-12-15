@@ -1547,12 +1547,16 @@ export const useS = create<S>()(
         if (hasDraft && target === s.chat) drafts[target] = (n.draft as string) ?? ''
         if (hasChat && n.chat !== s.chat) {
           // Stash the outgoing draft only while its chat still exists: a
-          // deleted chat must not keep its draft alive in the stash.
+          // deleted chat must not keep its draft alive in the stash. The
+          // outgoing wording is always the current draft, never a draft the
+          // caller supplied for the chat being opened.
           const next = (n.chats ?? s.chats) as Chat[]
           // Opening a real chat (or materializing the pending one) ends the
           // pending new-chat state; only switching to nothing keeps it.
-          if (s.chat && next.some((c) => c.id === s.chat)) drafts[s.chat] = ((hasDraft ? n.draft : s.draft) as string) ?? ''
-          return { ...n, draft: drafts[(n.chat as string) ?? ''] ?? '', drafts, newChatPending: (n.chat as string) ? null : n.newChatPending, ...(s.revert && s.revert.chat !== (n.chat as string) ? { revert: null } : {}) }
+          if (s.chat && next.some((c) => c.id === s.chat)) drafts[s.chat] = (s.draft as string) ?? ''
+          const target = ((n.chat as string) ?? '') as string
+          if (hasDraft) drafts[target] = (n.draft as string) ?? ''
+          return { ...n, draft: hasDraft ? ((n.draft as string) ?? '') : (drafts[target] ?? ''), drafts, newChatPending: target ? null : n.newChatPending, ...(s.revert && s.revert.chat !== target ? { revert: null } : {}) }
         }
         return { ...n, drafts }
       }, replace)) as typeof baseSet
@@ -1747,7 +1751,7 @@ export const useS = create<S>()(
        * response. A broken or rate-limited model is remembered until the
        * response ends, so the next page read does not pay for it again. */
       type SummaryModelKey = string
-      async function summarizePage(page: PageExcerpt, focus: string, prefs: SearchPrefs, log: Try[], failed: Set<SummaryModelKey>): Promise<string | null> {
+      async function summarizePage(page: PageExcerpt, focus: string, prefs: SearchPrefs, log: Try[], failed: Set<SummaryModelKey>, ctl?: AbortController): Promise<string | null> {
         if (!prefs.readerSummary) return null
         const cands = readerSummaryModelsOf(get(), prefs)
         if (!cands.length) {
@@ -1779,7 +1783,7 @@ export const useS = create<S>()(
               // The model decides how long its summary is; the token cap is only
               // a ceiling against a runaway reply, not a length target. The
               // reasoning level defaults to the summary model's cheapest one.
-              () => {}, new AbortController(), { cap: SUMMARY_MAX_TOKENS, effort: helperEffortOf('page', ep, get().prefs.helperEffort?.page) })
+              () => {}, ctl ?? new AbortController(), { cap: SUMMARY_MAX_TOKENS, effort: helperEffortOf('page', ep, get().prefs.helperEffort?.page) })
             const summary = x.text.trim()
             if (!summary) throw Error('the summary was empty')
             bump(x.tin, x.tout)
@@ -1794,6 +1798,9 @@ export const useS = create<S>()(
             }
             return text
           } catch (error: any) {
+            // A Stop aborts the whole reply: keep unwinding instead of trying
+            // the next summary model after the user stopped.
+            if (ctl?.signal.aborted) throw error
             // Remember the failure for the rest of the response: the next
             // page read must not try this model again.
             failed.add(key)
@@ -2232,8 +2239,10 @@ export const useS = create<S>()(
         // Absolute, run-wide citation ids: every search result and page read
         // gets one S<n> for the whole run, counting up without restarting.
         // Duplicate URLs reuse their first id so the model's [S<n>] is exact.
-        // Kept across endpoint retries so ids stay unique and monotonic.
-        const citeIds = createCiteIds()
+        // Kept across endpoint attempts so ids stay unique and monotonic; a
+        // resumed run seeds the earlier sources first so new results continue
+        // above them instead of reusing S1.
+        const citeIds = createCiteIds(collectMessageSources(baseRounds))
         const citeIdFor = (url: string): string => citeIds.idFor(url)
         // Summary models that failed during this run are remembered until the
         // run ends, so a broken model is not tried again for the next page.
@@ -2375,7 +2384,7 @@ export const useS = create<S>()(
                   // what reaches the model, which is why the tool asks for it
                   // only when exact wording or figures decide a claim.
                   if (raw === true) log.push({ n: 'Page read', m: '', detail: `Raw page text for ${page.url || url} (summary subagent skipped as requested).`, ms: 0, at: Date.now() })
-                  const summary = raw === true ? null : await summarizePage(page, (typeof info === 'string' && info.trim() ? `The answering model requests, from this page: ${info.trim().slice(0, 2000)}` : query), prefs, log, failedSummaryModels)
+                  const summary = raw === true ? null : await summarizePage(page, (typeof info === 'string' && info.trim() ? `The answering model requests, from this page: ${info.trim().slice(0, 2000)}` : query), prefs, log, failedSummaryModels, r.ctl ?? undefined)
                   const out = formatPage(summary ? { ...page, text: summary } : page, { citeId, ...(summary ? { summarized: true } : {}) })
                   setSteps(setStep(getSteps(), id, { state: 'done' }))
                   return out
@@ -2592,7 +2601,10 @@ export const useS = create<S>()(
 {}        }
         // Bare bones: the request is the user's message and nothing else.
         const bare = p.bare === true
-        const r: Run = { stopped: false, ctl: null }
+        // The reply's controller exists before any helper call (memory recall,
+        // compaction) so Stop reaches them too; each endpoint attempt replaces
+        // it with a fresh one.
+        const r: Run = { stopped: false, ctl: new AbortController() }
         runs.set(id, r)
         const mid = resume?.mid ?? uid(), priorLog = resume?.log ?? [], log: Try[] = []
         useLive.getState().clear(mid)
@@ -2738,17 +2750,20 @@ export const useS = create<S>()(
                 memoryTrace = `The recall helper is set to None, so ${selectedMemories.length} of ${availableCount} entries were ranked on this device.`
               }
               // A playlist flow gets a turn from each of its models before the
-              // recall gives up.
+              // recall gives up. Each classifier sees the same full candidate
+              // list: a failed first model must not empty the list for the next.
+              const recallCandidates = selectedMemories
+              let recallPicked = false
               for (const classifier of ces) {
                 const t0 = Date.now()
                 try {
                   const classifierPrompt = `Select relevant stored memories. Return strict JSON only: {"memory_ids":["id"]}. Use only supplied ids. ${mp.recall === 'contextual' ? 'Include somewhat relevant memories.' : 'Include only memories directly applicable to the request.'}`
-                  const classifierInput = { question: um.full ?? um.t, memories: selectedMemories.map(({ id, text, category }) => ({ id, text, category })) }
+                  const classifierInput = { question: um.full ?? um.t, memories: recallCandidates.map(({ id, text, category }) => ({ id, text, category })) }
                   const result = await stream(classifier, classifierPrompt,
-                    [{ role: 'user', content: JSON.stringify(classifierInput) }], () => {}, new AbortController(), { cap: 300, effort: helperEffortOf('recall', classifier, get().prefs.helperEffort?.recall) })
+                    [{ role: 'user', content: JSON.stringify(classifierInput) }], () => {}, r.ctl ?? new AbortController(), { cap: 300, effort: helperEffortOf('recall', classifier, get().prefs.helperEffort?.recall) })
                   const j = JSON.parse(result.text.match(/\{[\s\S]*\}/)?.[0] ?? '')
-                  if (!Array.isArray(j.memory_ids) || j.memory_ids.some((id: unknown) => typeof id !== 'string' || !selectedMemories.some((m) => m.id === id))) throw Error('Invalid memory ids')
-                  const ids = new Set(j.memory_ids); selectedMemories = selectedMemories.filter((m) => ids.has(m.id))
+                  if (!Array.isArray(j.memory_ids) || j.memory_ids.some((id: unknown) => typeof id !== 'string' || !recallCandidates.some((m) => m.id === id))) throw Error('Invalid memory ids')
+                  const ids = new Set(j.memory_ids); selectedMemories = recallCandidates.filter((m) => ids.has(m.id))
                   routeCache.set(memKey, um.full ?? um.t, [...ids].join(','))
                   // Record the classifier call like every other helper (F38):
                   // its tokens were invisible next to the tokenless note below.
@@ -2757,9 +2772,11 @@ export const useS = create<S>()(
                   memoryTrace = selectedMemories.length
                     ? `${selectedMemories.length} of ${availableCount} entries picked by ${classifier.name} · ${classifier.model}.`
                     : `Classified ${availableCount} entries with ${classifier.name} · ${classifier.model}; none matched, so none were added.`
+                  recallPicked = true
                   break
-                } catch (x) { log.push({ n: classifier.name + ' (recall)', m: classifier.model, ms: Date.now() - t0, err: errText(classifier, (x as Error)?.message), errCode: getErrorCode(x) ?? errCodeOf(x), at: Date.now() }); selectedMemories = []; memoryTrace = 'Classifier selection failed validation or the request failed; no entries were added.' }
+                } catch (x) { log.push({ n: classifier.name + ' (recall)', m: classifier.model, ms: Date.now() - t0, err: errText(classifier, (x as Error)?.message), errCode: getErrorCode(x) ?? errCodeOf(x), at: Date.now() }); memoryTrace = 'Classifier selection failed validation or the request failed; no entries were added.' }
               }
+              if (!recallPicked) selectedMemories = []
             }
           }
           if (selectedMemories.length) {
@@ -3068,7 +3085,7 @@ export const useS = create<S>()(
                   // Raw reads skip the summary subagent and keep the page's own
                   // text; the tool description says to use it only when the exact
                   // wording or figures matter.
-                  const summary = raw === true ? null : await summarizePage(page, focus, prefs, log, failedSummaryModels)
+                  const summary = raw === true ? null : await summarizePage(page, focus, prefs, log, failedSummaryModels, r.ctl ?? undefined)
                   // A read page is a source like any other: give it its own id
                   // and tell the model how to cite it, so a claim taken from a
                   // page read can be attributed.
@@ -3603,8 +3620,14 @@ export const useS = create<S>()(
             const pre = plan(s, { id: 'tmp', r: 'user', t: raw, intent: 'research' } as Msg)
             if (pre.err) return warn(pre.err)
             const um: Msg = { id: uid(), r: 'user', t: raw, at: Date.now(), att: namedAtt, full: raw, intent: 'research' }
+            um.ctx = []
+            um.fx = attachmentAppendix(namedAtt)
+            um.full = full(raw, um.ctx, um.fx)
             um.historyTokens = 0
-            um.explicitTokens = est(raw)
+            um.explicitTokens = est(um.full)
+            // Attachment bytes live in durable blob storage; a research turn
+            // is stored like any other message, so keep the files with it.
+            if (namedAtt.some((a) => a.data || a.text)) void import('./storage/boot').then(({ persistAttachmentBytes }) => persistAttachmentBytes(um.id, namedAtt).catch(() => {})).catch(() => {})
             const mid = uid()
             const rq: ResearchState = { id: uid(), query: researchQuery, tier: null, status: 'tier-pick', steps: [], startedAt: Date.now(), ...(namedAtt.length ? { files: namedAtt.map((a) => a.name) } : {}) }
             set((st) => {
@@ -3621,7 +3644,7 @@ export const useS = create<S>()(
               // next time a new-chat screen (or a project home) is opened.
               const drafts = { ...st.drafts }
               if (!old) delete drafts['']
-              return { ...(targetChatId ? {} : { chat: base.id }), newChatPending: old ? st.newChatPending : null, chats: old ? st.chats.map((c) => (c.id === base.id ? next : c)) : [next, ...st.chats], drafts, notice: null, revert: st.revert && st.revert.chat === base.id ? null : st.revert }
+              return { ...(targetChatId ? {} : { chat: base.id }), newChatPending: old ? st.newChatPending : null, chats: old ? st.chats.map((c) => (c.id === base.id ? next : c)) : [next, ...st.chats], drafts, notice: null, revert: st.revert && st.revert.chat === base.id ? null : st.revert, stats: featOn(st, 'stats') ? { ...st.stats, sent: st.stats.sent + 1, chats: st.stats.chats + (base.started ? 0 : 1) } : st.stats }
             })
             return true
           }
@@ -3699,6 +3722,10 @@ export const useS = create<S>()(
           files = uniqueAttachmentNames(files)
           um.att = files
           const s2 = get()
+          // The chat can be deleted while OCR is still running; never stream a
+          // reply into a chat that no longer exists.
+          if (chatId && !s2.chats.some((c) => c.id === chatId)) return false
+          const focusNew = !chatId && s2.chat === ''
           const pre = plan(s2, um)
           if (pre.err) return warn(pre.err)
           // Attachment bytes are only worth writing once the message is really
@@ -3720,6 +3747,9 @@ export const useS = create<S>()(
           const cpt = Math.min(10, Math.max(1, Number(s2.widgetPrefs?.charsPerToken) || 4))
           um.historyTokens = bare ? 0 : estimateHistoryTokens(previous, '', cpt)
           um.explicitTokens = est(um.full)
+          // The chat that will hold the new message and its reply: an existing
+          // chat id, or the id of the chat materialized from the pending state.
+          let replyChatId = chatId
           set((st) => {
             const old = st.chats.find((c) => c.id === chatId)
             // Materializes the pending new chat: the temporary flag and expiry
@@ -3728,20 +3758,21 @@ export const useS = create<S>()(
             // A reverted prompt replaces its own message and everything after it.
             const cut = old ? revertCut(old) : null
             const base: Chat = cut ?? old ?? { id: uid(), title: 'New chat', msgs: [], ...(pending ? { temporary: pending === 'temporary', expiresAt: pending === 'temporary' && st.prefs.tempHours > 0 ? Date.now() + st.prefs.tempHours * 3600000 : undefined, title: 'Temporary chat' } : {}), ...(old ? {} : st.activeProject ? { project: st.activeProject } : {}) }
+            replyChatId = base.id
             const next: Chat = { ...base, started: true, titleAuto: base.msgs.length ? base.titleAuto : st.prefs.autoTitle, title: base.msgs.length ? base.title : (raw || files[0]?.name || 'New chat').slice(0, 40), msgs: [...base.msgs, um] }
             // Sending from a new-chat screen (or a project home) consumes the
             // pending draft; only the chat that now holds the message keeps it.
             const drafts = { ...st.drafts }
             if (!old) delete drafts['']
-            return { ...(chatId ? {} : { chat: base.id }), newChatPending: old ? st.newChatPending : null, chats: old ? st.chats.map((c) => (c.id === base.id ? next : c)) : [next, ...st.chats], drafts, notice: null, revert: st.revert && st.revert.chat === base.id ? null : st.revert,               stats: featOn(st, 'stats') ? { ...st.stats, sent: st.stats.sent + 1, chats: st.stats.chats + (base.started ? 0 : 1) } : st.stats }
+            return { ...(focusNew ? { chat: base.id } : {}), newChatPending: old ? st.newChatPending : null, chats: old ? st.chats.map((c) => (c.id === base.id ? next : c)) : [next, ...st.chats], drafts, notice: null, revert: st.revert && st.revert.chat === base.id ? null : st.revert,               stats: featOn(st, 'stats') ? { ...st.stats, sent: st.stats.sent + 1, chats: st.stats.chats + (base.started ? 0 : 1) } : st.stats }
           })
           // Title the chat from the message that was just sent, not from the
           // reply: only the first message of a chat is ever named.
           if (!previous.length) {
-            const sentChat = get().chats.find((c) => c.msgs.some((m) => m.id === um.id))
+            const sentChat = get().chats.find((c) => c.id === replyChatId)
             if (sentChat) void generateTitle(sentChat.id)
           }
-          void answer(um, undefined, undefined, chatId || undefined)
+          void answer(um, undefined, undefined, replyChatId || undefined)
           return true
         },
         resumeRun: (chatId, note) => {
@@ -3898,13 +3929,22 @@ export const useS = create<S>()(
           void answer(um)
         },
         delMsg: (id) => {
-          const gone = get().chats.flatMap((c) => c.msgs).find((m) => m.id === id)
+          const before = get()
+          const owner = before.chats.find((c) => c.msgs.some((m) => m.id === id))
+          const at = owner ? owner.msgs.findIndex((m) => m.id === id) : -1
+          const gone = owner && at >= 0 ? owner.msgs[at] : undefined
+          const anchor = owner?.compact ? owner.msgs.findIndex((m) => m.id === owner.compact!.through) : -1
+          const staleCompact = !!owner?.compact && anchor >= 0 && at <= anchor
           if (gone?.att?.length) void import('./storage/boot').then(({ dropAttachmentBytes }) => dropAttachmentBytes([gone]).catch(() => {})).catch(() => {})
-          set((s) => ({ chats: s.chats.map((c) => ({
-            ...c,
-            msgs: c.msgs.filter((m) => m.id !== id),
-            ...(c.bookmarks?.includes(id) ? { bookmarks: c.bookmarks.filter((x) => x !== id) } : {}),
-          })) }))
+          set((s) => ({
+            chats: s.chats.map((c) => ({
+              ...c,
+              ...(staleCompact && c.id === owner?.id ? { compact: undefined } : {}),
+              msgs: c.msgs.filter((m) => m.id !== id),
+              ...(c.bookmarks?.includes(id) ? { bookmarks: c.bookmarks.filter((x) => x !== id) } : {}),
+            })),
+            ...(before.revert && owner && before.revert.chat === owner.id && before.revert.mid === id ? { revert: null } : {}),
+          }))
         },
         chooseResearchTier: (mid, tier) => {
           const s = get()
@@ -3973,6 +4013,10 @@ export const useS = create<S>()(
         explainSelection: (selected, fullText) => {
           const selText = String(selected ?? '').trim()
           if (!selText) return
+          // Starting a new explanation cancels the one still streaming; its
+          // callbacks see the new sequence number and drop their result.
+          explainRun?.ctl.abort()
+          explainRun = null
           const st = get()
           // Planning needs the preceding user turn; a selection from a reply
           // still streaming has none in the store yet, so fall back to the
@@ -4086,6 +4130,9 @@ export const useS = create<S>()(
           // A fresh id keeps the edit distinct from the wording it replaces,
           // which now lives on as another path at the same point.
           const um: Msg = { ...o, id: uid(), t: t.trim(), cmd: cmd?.id, full: full(body(cmd, m && cmd ? (m[2] ?? '').trim() : t.trim()), o.ctx, o.fx) }
+          // An old fork anchored on this message belongs to the path it is
+          // being moved into, not to the edited message itself.
+          delete um.fork
           { const pre = plan(s, um); if (pre.err) { set({ notice: pre.err }); return false } }
           // A handoff summarizes messages at or before its anchor. Editing one
           // of those makes the memo stale, and keeping it would hide the edit
