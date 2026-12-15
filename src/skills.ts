@@ -603,7 +603,7 @@ Create the project once with createNew and a workspaceName a person would recogn
 
 ## Say what the files will and will not do
 
-The app previews HTML, Markdown, SVG and CSV, compares revisions, and downloads the project as a zip. The HTML preview is static and sandboxed: scripts, forms and external stylesheet links are stripped, so a page looks right only if its CSS is inline (a style element), and interactivity does not run there. Build the project properly, then say plainly what the preview does not show instead of letting the user find out.
+The app previews HTML, Markdown, SVG and CSV, compares revisions, and downloads the project as a zip. The HTML preview has two modes: Static strips scripts, forms and external links so a page renders safely without running; Run inlines the project's local .js and .css files and executes the page's own scripts in an offline sandbox with no network access, reporting runtime errors so the user can ask you to fix them. Keep scripts in local files with relative paths so Run can load them, avoid CDN scripts, and say plainly what the offline preview does not show (network calls, external assets) instead of letting the user find out.
 
 ## The workspace_upsert fields
 
