@@ -4421,7 +4421,7 @@ export const useS = create<S>()(
         p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
         p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
         p.savedThemes = normSavedThemes(p.savedThemes)
-        delete p.researchRounds
+        delete (p as any).researchRounds
         // The word fade-in feature was removed: drop its stale persisted
         // settings and per-message events so they never carry forward.
         if (p.prefs && typeof p.prefs === 'object' && 'fade' in p.prefs) delete p.prefs.fade
@@ -4429,7 +4429,11 @@ export const useS = create<S>()(
         // that predate the switch keep the default instead of reading as off.
         if (typeof p.prefs?.keepUsageHistory !== 'boolean') p.prefs = { ...(p.prefs ?? DEFAULT_PREFS), keepUsageHistory: true }
         // Reasoning traces are gone; drop the saved keys if an older copy has them.
-        if (p.prefs && typeof p.prefs === 'object') { delete p.prefs.reasoningTrace; delete p.prefs.reasoningOpen }
+        if (p.prefs && typeof p.prefs === 'object') {
+          const legacyPrefs = p.prefs as unknown as Record<string, unknown>
+          delete legacyPrefs.reasoningTrace
+          delete legacyPrefs.reasoningOpen
+        }
         // The ledger itself is stored outside this payload; the in-memory copy
         // loaded at store creation must survive a merge that lacks the key.
         if (!Array.isArray(p.usage)) p.usage = []
