@@ -72,15 +72,22 @@ try {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 20_000 })
 
+    // Wait for the app to render first: the welcome dialog and composer mount
+    // together, so checking for the dialog before this raced the boot and left
+    // the modal blocking the composer click.
+    const composer = page.locator('[aria-label="Message"]')
+    await composer.waitFor({ timeout: 20_000 })
+
     // A first visit shows the setup dialog over the composer. Dismiss it the
     // short way; that also proves the dialog opens and closes cleanly.
     const skip = page.getByRole('button', { name: 'Skip setup' })
-    if (await skip.isVisible().catch(() => false)) await skip.click()
+    if (await skip.isVisible().catch(() => false)) {
+      await skip.click()
+      await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {})
+    }
     await page.waitForTimeout(300)
 
     // First run on localhost seeds the local test endpoint and selects it.
-    const composer = page.locator('[aria-label="Message"]')
-    await composer.waitFor({ timeout: 20_000 })
     await composer.click()
     await composer.fill('Say hello from the smoke test')
     await page.getByTitle('Send', { exact: true }).click()
