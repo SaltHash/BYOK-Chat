@@ -1,5 +1,21 @@
 /* Pure config import/export helpers (no React, no store). UI stays in Extra.tsx. */
 
+/** Settings retired from the UI. Persisted, imported, exported and synced
+ *  copies drop them so an old value cannot reappear as a dead key. */
+export const RETIRED_FIELDS = {
+  prefs: ['customSearch', 'pinContextPercent', 'paletteMax', 'settingsWidth', 'settingsHeight', 'modelPickerHeight', 'modalBlur', 'fontBody', 'fontMono', 'fontHeader'],
+  search: ['timeoutMs', 'maxSnippetChars', 'maxRetries', 'retryBaseMs', 'fetchTimeoutMs', 'fetchMaxChars', 'fetchMaxRetries', 'fetchRetryBaseMs'],
+  docPrefs: ['perFileChars', 'totalChars', 'privateNames'],
+  codeRun: ['timeoutMs', 'maxOutput', 'pyodideUrl'],
+} as const
+export const RETIRED_PREFS = RETIRED_FIELDS.prefs
+export const withoutRetiredFields = <T extends Record<string, unknown>>(section: keyof typeof RETIRED_FIELDS, v: T): T => {
+  const out = { ...v }
+  for (const k of RETIRED_FIELDS[section]) delete out[k]
+  return out
+}
+export const withoutRetiredPrefs = <T extends Record<string, unknown>>(v: T): T => withoutRetiredFields('prefs', v)
+
 export type ExportCategory =
   | 'eps' | 'prompts' | 'pls' | 'cmds' | 'skills' | 'memory' | 'keys'
   | 'appearance' | 'features' | 'tools' | 'tuning' | 'widgets' | 'stats' | 'chats'
@@ -81,7 +97,7 @@ export function mergeImportedSearch<T extends Record<string, unknown>>(current: 
   }
   const fileReaderKey = typeof next.readerKey === 'string' ? next.readerKey.trim() : ''
   const readerKey = fileReaderKey ? next.readerKey as string : (typeof cur.readerKey === 'string' ? cur.readerKey : '')
-  return { ...next, keys, readerKey } as T & { keys: Record<string, string>; readerKey: string }
+  return withoutRetiredFields('search', { ...next, keys, readerKey } as T & { keys: Record<string, string>; readerKey: string })
 }
 
 /** Build the JSON payload for `dl('chat-config.json', …)` (pure). */
@@ -93,7 +109,12 @@ export function buildExportPayload(
   normSearch: (v: unknown) => { keys: Record<string, string> } & Record<string, unknown>,
 ): Record<string, unknown> {
   const data: Record<string, unknown> = { v: 4 }
-  if (exports.appearance) { data.themeMode = s.themeMode; data.themeDark = s.themeDark; data.themeLight = s.themeLight; data.customDarkColors = s.customDarkColors; data.customLightColors = s.customLightColors; data.customDarkTheme = s.customDarkTheme; data.customLightTheme = s.customLightTheme; data.prefs = s.prefs }
+  if (exports.appearance) {
+    data.themeMode = s.themeMode; data.themeDark = s.themeDark; data.themeLight = s.themeLight
+    data.customDarkColors = s.customDarkColors; data.customLightColors = s.customLightColors
+    data.customDarkTheme = s.customDarkTheme; data.customLightTheme = s.customLightTheme
+    data.prefs = s.prefs && typeof s.prefs === 'object' && !Array.isArray(s.prefs) ? withoutRetiredPrefs(s.prefs as Record<string, unknown>) : s.prefs
+  }
   if (exports.keys) data.keys = s.keys
   if (exports.eps) { data.eps = (s.eps as Record<string, unknown>[]).map((e) => ({ ...e, key: withKeys ? (e as { key: unknown }).key : '' })); data.sel = s.sel; data.favs = Array.isArray(s.favs) ? s.favs : [] }
   if (exports.prompts) { data.globalPrompt = s.globalPrompt; data.qualities = s.qualities }
@@ -124,9 +145,13 @@ export function buildExportPayload(
       return { ...rec, headers: '', ...(env ? { env } : {}) }
     })
     data.imageGen = s.imageGen
-    data.codeRun = s.codeRun
+    data.codeRun = s.codeRun && typeof s.codeRun === 'object' && !Array.isArray(s.codeRun) ? withoutRetiredFields('codeRun', s.codeRun as Record<string, unknown>) : s.codeRun
   }
-  if (exports.tuning) { data.params = s.params; data.effort = s.effort; data.workspacePrefs = s.workspacePrefs; data.docPrefs = s.docPrefs; data.voicePrefs = s.voicePrefs }
+  if (exports.tuning) {
+    data.params = s.params; data.effort = s.effort; data.workspacePrefs = s.workspacePrefs
+    data.docPrefs = s.docPrefs && typeof s.docPrefs === 'object' && !Array.isArray(s.docPrefs) ? withoutRetiredFields('docPrefs', s.docPrefs as Record<string, unknown>) : s.docPrefs
+    data.voicePrefs = s.voicePrefs
+  }
   if (exports.widgets) { data.widgets = s.widgets; data.widgetPrefs = s.widgetPrefs }
   if (exports.stats) data.stats = s.stats
   if (exports.stats) data.routeStats = s.routeStats

@@ -7,7 +7,7 @@ import { DEFAULT_QUALITY_FAVS, normQualities, normQualityFavs, type PromptQualit
 import { CI } from '../meta'
 import { composerWidth } from '../layout'
 import { can, readAtts, ocrImage, fetchPage, pdfAttAsText } from '../engine'
-import { fitDoc } from '../docs'
+import { DOC_PER_FILE_CHARS, DOC_TOTAL_CHARS, fitDoc } from '../docs'
 import { isPill, mentionsOf, tokenizeMentions, type Mention, type Seg as MentionSeg } from '../mentions'
 import { Btn, Input, Item, Menu, Pop, Seg, SearchInput, RangeSlider, ImageLightbox, PdfLightbox, TextLightbox, cx, type Ic } from './ui'
 import { SortableList } from './dnd'
@@ -238,7 +238,7 @@ function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void
   return (
     /* A fixed height, not a max: switching to Playlists, typing a search or
      * opening the effort slider must not resize the picker under the pointer. */
-    <div className="flex flex-col" style={{ height: `min(${s.prefs.modelPickerHeight ?? 480}px, 85dvh)` }}>
+    <div className="flex flex-col" style={{ height: 'min(480px, 85dvh)' }}>
       {plsOn && <Seg label="Model source" v={t} set={setT} opts={[['ep', 'Models', Cpu], ['pl', 'Playlists', ListMusic]]} />}
       <div className="my-2"><SearchInput value={q} set={setQ} label="Search models and playlists" placeholder="Search" /></div>
       {/* One reported level is not a choice, so the slider stays hidden. */}
@@ -440,9 +440,8 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
     try {
       const page = await fetchPage(u, fetchOptsOf(normSearch(s.search)))
       const txtChars = att.reduce((a, x) => a + (x.text?.length ?? 0), 0)
-      const dp = normDocs(s.docPrefs)
-      const { text } = fitDoc(page.text, Math.min(dp.perFileChars, 200000))
-      if (txtChars + text.length > dp.totalChars) { s.patch({ notice: { t: 'That page did not fit, because this message is already at its text limit. Shorten the message or remove an attachment, then try again.' } }); return }
+      const { text } = fitDoc(page.text, DOC_PER_FILE_CHARS)
+      if (txtChars + text.length > DOC_TOTAL_CHARS) { s.patch({ notice: { t: 'That page did not fit, because this message is already at its text limit. Shorten the message or remove an attachment, then try again.' } }); return }
       setAtt((a) => [...a, { name: (page.title || u).slice(0, 80), kind: 'txt', size: `${Math.round(text.length / 1024)} KB`, source: 'url', text: `[from URL: ${page.url}]\n${text}` }])
       setUrlVal(''); setUrlOpen(false)
     } catch (x: any) { s.patch({ notice: { t: `That page could not be attached (${String(x?.message ?? x)}). Check the link is reachable, or paste the text instead.` } }) }
@@ -893,9 +892,8 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
               // so the model sees a clear file boundary instead of treating the
               // pasted document as an instruction.
               if (isLargePaste(text)) {
-                const dp = normDocs(s.docPrefs)
                 const used = att.reduce((n, a) => n + (a.text?.length ?? 0), 0)
-                if (used + text.length > dp.totalChars) {
+                if (used + text.length > DOC_TOTAL_CHARS) {
                   s.patch({ notice: { t: 'That paste is too large to attach because this message is already at its text limit. Send it in a file instead, or remove an attachment first.' } })
                   return
                 }

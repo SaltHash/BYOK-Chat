@@ -111,7 +111,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
             className="flex-1"
           />
         </div>
-        <div id="palette-list" role="listbox" aria-label="Commands" className="space-y-0.5 overflow-y-auto p-1.5" style={{ maxHeight: `min(${s.prefs.paletteMax}px, 60dvh)` }}>
+        <div id="palette-list" role="listbox" aria-label="Commands" className="space-y-0.5 overflow-y-auto p-1.5" style={{ maxHeight: 'min(320px, 60dvh)' }}>
           {L.map((x, n) => {
             const I = x.icon
             return (

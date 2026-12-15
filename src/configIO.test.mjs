@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildExportPayload, mergeImportedSearch } from './configIO.ts'
+import { buildExportPayload, mergeImportedSearch, withoutRetiredPrefs } from './configIO.ts'
 import { normSearch } from './store.ts'
 
 /* A save's search credentials are only ever exported when the user ticks
@@ -48,4 +48,22 @@ test('credentials the file does carry replace the stored ones', () => {
   assert.equal(merged.keys.tinyfish, 'tf-new')
   assert.equal(merged.readerKey, 'reader-new')
   assert.equal(merged.provider, 'tinyfish')
+})
+
+test('retired preferences are stripped from exports and imports', () => {
+  const prefs = { enterSends: true, customSearch: false, pinContextPercent: 20, paletteMax: 720, modalBlur: 0 }
+  assert.deepEqual(withoutRetiredPrefs(prefs), { enterSends: true })
+  const payload = buildExportPayload(
+    { ...state, eps: [], tools: {}, mcps: [], prefs },
+    { ...OFF, appearance: true },
+    false,
+    (v) => ({ skills: v }),
+    normSearch,
+  )
+  assert.deepEqual(payload.prefs, { enterSends: true })
+  // Old search knobs do not travel in exports either.
+  const exported = exportSearch(false)
+  for (const k of ['timeoutMs', 'maxSnippetChars', 'maxRetries', 'retryBaseMs', 'fetchTimeoutMs', 'fetchMaxChars', 'fetchMaxRetries', 'fetchRetryBaseMs']) {
+    assert.equal(k in exported, false, `${k} must not be exported`)
+  }
 })

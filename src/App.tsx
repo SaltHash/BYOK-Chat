@@ -109,7 +109,7 @@ export default function App() {
   // it, so the overlay switch is the single source of the flat look.
   useThemeCss({
     themeMode, themeDark, themeLight, customDarkColors, customLightColors, resolvedMode,
-    modalBlur: prefs.reduceTransparency ? 0 : prefs.modalBlur ?? 12,
+    modalBlur: prefs.reduceTransparency ? 0 : 12,
   })
   useEffect(() => {
     if (!canUseDOM()) return

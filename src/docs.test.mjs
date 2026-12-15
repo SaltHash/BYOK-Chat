@@ -113,11 +113,18 @@ test('pairTranscripts merges matching transcripts into media', () => {
   assert.equal(solo.atts[0].text, undefined)
 })
 
-test('normDocs fills safe defaults and clamps budgets', () => {
+test('normDocs fills safe defaults and keeps only supported fields', () => {
   assert.deepEqual(d.normDocs(null), d.BLANK_DOCS)
-  assert.equal(d.normDocs({ ocr: 'always', perFileChars: 999999 }).perFileChars, 200000)
+  assert.equal(d.normDocs({ ocr: 'always' }).ocr, 'always')
   assert.equal(d.normDocs({ ocr: 'bogus' }).ocr, 'auto')
   assert.equal(d.normDocs({ pdfText: false }).pdfText, false)
+  // Old stored budgets and the retired private-name toggle are not carried forward.
+  const legacy = d.normDocs({ perFileChars: 999999, totalChars: 100, privateNames: false })
+  assert.equal('perFileChars' in legacy, false)
+  assert.equal('totalChars' in legacy, false)
+  assert.equal('privateNames' in legacy, false)
+  assert.equal(d.DOC_PER_FILE_CHARS, 60000)
+  assert.equal(d.DOC_TOTAL_CHARS, 500000)
 })
 
 test('runExtraction dispatches every job kind to the shared extractors', () => {
@@ -145,15 +152,4 @@ test('extractOffThread falls back to in-process extraction without workers', asy
   assert.match(sheet.text, /Name/)
   const bad = await d.extractOffThread('docx', zipSync({ 'other.txt': strToU8('x') })).then(() => null, (e) => e)
   assert.match(bad.message, /Word document/)
-})
-
-test('the message-wide document budget is configurable and clamped', () => {
-  assert.equal(d.normDocs({ totalChars: 9999999 }).totalChars, 1000000)
-  assert.equal(d.normDocs({ totalChars: 1 }).totalChars, 50000)
-  assert.equal(d.normDocs({}).totalChars, 500000)
-})
-
-test('private file names default on and can be turned off', () => {
-  assert.equal(d.normDocs({}).privateNames, true)
-  assert.equal(d.normDocs({ privateNames: false }).privateNames, false)
 })

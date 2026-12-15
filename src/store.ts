@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_TOOLS, KEYS, WIDGETS } from './meta'
 import { uid } from './uid'
 export { uid }
+import { withoutRetiredPrefs } from './configIO'
 import { clampInt } from './clamp'
 import { est, redact, stream, wire, trimHistory, estimateHistoryTokens, estimateTokens, runToolLoop, toolsFor, type ToolCall, type ToolResult, searchWeb, formatSearch, fetchPage, formatPage, can, ocrImage, clearSessionCache, setDynamicTools, DYNAMIC_TOOLS, type ToolSpec, type PageExcerpt } from './engine'
 import { DEFAULT_TOOL_APPROVAL, cancelToolApprovals, needsToolApproval, normToolApproval, normToolMode, requestToolApproval, type ToolMode } from './toolApprovals'
@@ -13,7 +14,7 @@ import { forkAt as forkTree, switchTo as switchTree, type Fork } from './convers
 import { DEFAULT_ARENA, normArena, type ArenaState } from './arena'
 import { withCompaction, shouldCompact, selectCompactionMessages, transcriptFor, compactionSystemPrompt, compactionAsk, compactionOutputTokens, compactionInputChars, compactionAnchor, compactionDetail, isHandoff, type CompactionRecord } from './compaction'
 import { normMcpServers, mcpBindings, callMcpTool, toolParameters, type McpServer } from './mcp'
-import { attachmentAppendix, projectFileBlock, uniqueAttachmentNames, anonymizeAttachmentNames, realPromptNames, promptNameOf } from './attachments'
+import { attachmentAppendix, projectFileBlock, uniqueAttachmentNames, anonymizeAttachmentNames, promptNameOf } from './attachments'
 import { generateImages, normImageGen, BLANK_IMAGE_GEN, imageSummary, type ImageGenPrefs } from './imagegen'
 import { runCodeWithSandbox, codeLanguagesOf, formatCodeResult, normCodeRun, BLANK_CODE_RUN, type CodeRunPrefs, type CodeLang } from './codesandbox'
 import type { EndpointAuth } from './endpointAuth'
@@ -686,20 +687,21 @@ export const READER_PROVIDERS: [ReaderProvider, string][] = [
 ]
 export type SearchPrefs = {
   provider: SearchProvider; keys: Record<SearchProvider, string>; zone: string
-  maxResults: number; timeoutMs: number; maxSnippetChars: number
-  maxRetries: number; retryBaseMs: number
-  fetchTimeoutMs: number; fetchMaxChars: number; fetchMaxRetries: number; fetchRetryBaseMs: number
+  maxResults: number
   citeStyle: CiteStyle; sourcesOpen: boolean; reader: boolean; strictCitations: boolean
   readerProvider: ReaderProvider; readerKey: string; readerUrl: string; readerFallback: boolean
   readerSummary: boolean; readerSummaryEp: string; readerSummaryModel?: string; readerSummaryFlow?: boolean; readerSummaryPl?: string
 }
+/** Fixed request limits for search and page reads. These used to be editable
+ *  knobs; they stay exported so every caller and test uses the same values. */
+export const SEARCH_HTTP_DEFAULTS = { timeoutMs: 8000, maxSnippetChars: 1800, maxRetries: 2, retryBaseMs: 300 } as const
+export const READER_HTTP_DEFAULTS = { timeoutMs: 8000, maxChars: 12000, maxRetries: 2, retryBaseMs: 300 } as const
 export const BLANK_SEARCH: SearchPrefs = {
   provider: 'tinyfish', keys: {
     tinyfish: '', you: '', exa: '', firecrawl: '', brightdata: '', jina: '', tavily: '', parallel: '', valyu: '',
     perplexity: '', serper: '', brave: '', serpapi: '', linkup: '', octen: '', google: '', openai: '', anthropic: '', azure: '',
   }, zone: '',
-  maxResults: 8, timeoutMs: 8000, maxSnippetChars: 1800,
-  maxRetries: 2, retryBaseMs: 300, fetchTimeoutMs: 8000, fetchMaxChars: 12000, fetchMaxRetries: 2, fetchRetryBaseMs: 300,
+  maxResults: 8,
   citeStyle: 'pills', sourcesOpen: false, reader: true, strictCitations: false,
   readerProvider: 'direct', readerKey: '', readerUrl: '', readerFallback: true,
   readerSummary: false, readerSummaryEp: '', readerSummaryModel: '', readerSummaryFlow: false, readerSummaryPl: '',
@@ -749,7 +751,7 @@ export const normHelperEffort = (v: unknown): Partial<Record<HelperTask, string>
   return out
 }
 
-export const DEFAULT_PREFS: S['prefs'] = { showBy: false, showLog: true, showTps: false, replyModelLabel: 'name', replyStats: [], enterSends: true, sendWhileBusy: 'queue', autoTitle: true, temporaryByDefault: false, seasonal: true, cues: false, showModelPricing: false, showContextMeter: true, customSearch: true, stylePreset: 'bubbly', density: 'comfortable', uiSpacing: {}, showTimestamps: false, alwaysShowActions: false, revertSend: false, showReplyPicker: true, showCopyAction: true, showPinAction: false, showBookmarkAction: false, showRetryAction: true, showBranchAction: false, showDeleteAction: true, userMarkdown: true, titleEp: '', titleModel: '', compactEp: 'main', compactModel: '', recallEp: '', recallModel: '', tempHours: 3, archiveDays: 60, startup: 'recent', tempShow: 2, tempShowStreaming: true, tempShowDone: true, draftSurvive: 'both', fontOverrides: {}, fontBody: 'system', fontMono: 'system', fontHeader: 'system', modelPrimary: 'name', modelSecondary: 'none', paletteMax: 320, chatWidth: 'standard', settingsWidth: 1024, settingsHeight: 780, modelPickerHeight: 480, favoritesSection: true, hideFavoritesInProviders: true, collapsedProviders: [], sidebarWidth: 288, widgetWidth: 320, workspaceWidth: 0.4, workspaceSplit: 0.2,  modalBlur: 12, settingsOpacity: 55, streamFade: 0.3, streamMd: true, remoteImages: false, glassComposer: true, glassBlur: 10, glassOpacity: 88, showDisabledFeatures: false, proxyMode: 'auto', textScale: 105, codeWrap: false, reduceTransparency: false, promptRecall: 'empty', highContrast: false, hideFavoriteProvider: false, qualityFavs: [...DEFAULT_QUALITY_FAVS], logDetail: 'standard', logTiming: true, logModels: true, codeLines: false, codeMaxHeight: 0, pinContext: true, pinContextPercent: 50, keepUsageHistory: true, compactAuto: true, compactAt: 80 }
+export const DEFAULT_PREFS: S['prefs'] = { showBy: false, showLog: true, showTps: false, replyModelLabel: 'name', replyStats: [], enterSends: true, sendWhileBusy: 'queue', autoTitle: true, temporaryByDefault: false, seasonal: true, cues: false, showModelPricing: false, showContextMeter: true, stylePreset: 'bubbly', density: 'comfortable', uiSpacing: {}, showTimestamps: false, alwaysShowActions: false, revertSend: false, showReplyPicker: true, showCopyAction: true, showPinAction: false, showBookmarkAction: false, showRetryAction: true, showBranchAction: false, showDeleteAction: true, userMarkdown: true, titleEp: '', titleModel: '', compactEp: 'main', compactModel: '', recallEp: '', recallModel: '', tempHours: 3, archiveDays: 60, startup: 'recent', tempShow: 2, tempShowStreaming: true, tempShowDone: true, draftSurvive: 'both', fontOverrides: {}, modelPrimary: 'name', modelSecondary: 'none', chatWidth: 'standard', favoritesSection: true, hideFavoritesInProviders: true, collapsedProviders: [], sidebarWidth: 288, widgetWidth: 320, workspaceWidth: 0.4, workspaceSplit: 0.2, settingsOpacity: 55, streamFade: 0.3, streamMd: true, remoteImages: false, glassComposer: true, glassBlur: 10, glassOpacity: 88, showDisabledFeatures: false, proxyMode: 'auto', textScale: 105, codeWrap: false, reduceTransparency: false, promptRecall: 'empty', highContrast: false, hideFavoriteProvider: false, qualityFavs: [...DEFAULT_QUALITY_FAVS], logDetail: 'standard', logTiming: true, logModels: true, codeLines: false, codeMaxHeight: 0, pinContext: true, keepUsageHistory: true, compactAuto: true, compactAt: 80 }
 export const DEFAULT_PARAMS: S['params'] = { def: true, temp: 0.7, topp: 1, max: 4096, maxToolRounds: 8, highToolsUnlocked: false }
 export const DEFAULT_WIDGET_PREFS: S['widgetPrefs'] = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, charsPerToken: 4, hideDoneTodos: false }
 const SEARCH_VALID_PROVIDERS: SearchProvider[] = SEARCH_PROVIDERS.map(([id]) => id)
@@ -762,14 +764,6 @@ export const normSearch = (v: any): SearchPrefs => {
     keys,
     zone: typeof v?.zone === 'string' ? v.zone : '',
     maxResults: clampInt(v?.maxResults, 1, 10, BLANK_SEARCH.maxResults),
-    timeoutMs: clampInt(v?.timeoutMs, 1000, 30000, BLANK_SEARCH.timeoutMs),
-    maxSnippetChars: clampInt(v?.maxSnippetChars, 200, 3000, BLANK_SEARCH.maxSnippetChars),
-    maxRetries: clampInt(v?.maxRetries, 0, 4, BLANK_SEARCH.maxRetries),
-    retryBaseMs: clampInt(v?.retryBaseMs, 50, 2000, BLANK_SEARCH.retryBaseMs),
-    fetchTimeoutMs: clampInt(v?.fetchTimeoutMs, 1000, 30000, BLANK_SEARCH.fetchTimeoutMs),
-    fetchMaxChars: clampInt(v?.fetchMaxChars, 1000, 50000, BLANK_SEARCH.fetchMaxChars),
-    fetchMaxRetries: clampInt(v?.fetchMaxRetries, 0, 4, BLANK_SEARCH.fetchMaxRetries),
-    fetchRetryBaseMs: clampInt(v?.fetchRetryBaseMs, 50, 2000, BLANK_SEARCH.fetchRetryBaseMs),
     citeStyle: v?.citeStyle === 'links' ? 'links' : v?.citeStyle === 'off' ? 'off' : 'pills',
     sourcesOpen: v?.sourcesOpen === true,
     reader: v?.reader !== false,
@@ -804,10 +798,7 @@ export const searchOptsOf = (prefs: SearchPrefs, requested?: unknown) => ({
   apiKey: searchKeyOf(prefs),
   zone: prefs.zone,
   count: searchCountOf(prefs, requested),
-  timeoutMs: prefs.timeoutMs,
-  maxSnippetChars: prefs.maxSnippetChars,
-  maxRetries: prefs.maxRetries,
-  retryBaseMs: prefs.retryBaseMs,
+  ...SEARCH_HTTP_DEFAULTS,
 })
 /* Full per-request page-reader options from the user's search settings. The
  * reader may use a different provider/key than web search; when its key is
@@ -823,10 +814,7 @@ export const fetchOptsOf = (prefs: SearchPrefs) => ({
   apiKey: readerKeyOf(prefs),
   baseUrl: prefs.readerUrl || '',
   fallback: prefs.readerFallback !== false,
-  timeoutMs: prefs.fetchTimeoutMs,
-  maxChars: prefs.fetchMaxChars,
-  maxRetries: prefs.fetchMaxRetries,
-  retryBaseMs: prefs.fetchRetryBaseMs,
+  ...READER_HTTP_DEFAULTS,
 })
 /* Generation options every run assembles the same way: the reader's global
  * params (or none when defaults are pinned), and the per-model effort with a
@@ -932,8 +920,8 @@ type S = {
   /** Named custom palettes saved from the theme editor. */
   savedThemes: SavedTheme[]
   setupDone: boolean
-  prefs: { showBy: boolean; showLog: boolean; showTps: boolean; /** Model name shown at the top of a reply, and whether its endpoint is appended. */ replyModelLabel?: ReplyModelLabel; /** Metric pills shown below a reply. */ replyStats?: ReplyMetric[]; enterSends: boolean; autoTitle: boolean; temporaryByDefault: boolean; seasonal?: boolean; cues?: boolean; showModelPricing: boolean; showContextMeter: boolean; customSearch?: boolean; /** Hide the provider name beside starred models in the picker's Favorites section. */ hideFavoriteProvider?: boolean; /** Qualities pinned in the composer's quick switcher; `global` is the global prompt row. */ qualityFavs?: string[]; /** How much detail the Process-to-answer panel shows per step. */ logDetail?: LogDetail; /** Show each step's duration in the process log. */ logTiming?: boolean; /** Show the model beside each step in the process log. */ logModels?: boolean; /** Show line numbers in code blocks. */ codeLines?: boolean; /** Max code-block height in pixels before scrolling (0 = no cap). */ codeMaxHeight?: number; /** Include the pinned reply in the model context. */ pinContext?: boolean; /** Maximum slice of the context window the pinned reply may use (5–50%). */ pinContextPercent?: number; /** Replace older turns with a model-written handoff when the context nears the limit. */ compactAuto?: boolean; /** Context share at which auto-compaction starts (5–100, in 5% steps). */ compactAt?: number; /** Queue a message sent while the same chat is replying, or require a stop first. */ sendWhileBusy?: 'queue' | 'stop'; /** Buttons shown under a reply. The picker, copy, retry and delete are on by default; pin, bookmark and new path start hidden. */ showReplyPicker?: boolean; showCopyAction?: boolean; showPinAction?: boolean; showBookmarkAction?: boolean; showRetryAction?: boolean; showBranchAction?: boolean; showDeleteAction?: boolean; /** Render Markdown in the reader's own messages. */ userMarkdown?: boolean; titleEp: string; titleModel?: string; /** 'main' (or empty) writes the handoff with the replying model; 'none'
-   *  turns model-written handoffs off and trims instead. */ compactEp?: string; compactModel?: string; recallEp: string; recallModel?: string; /** Reasoning level per helper task; empty keeps the task's automatic level. */ helperEffort?: Partial<Record<HelperTask, string>>; tempHours: number; /** Days before an archived chat is deleted; the top slider value means never. */ archiveDays?: number; startup?: StartupMode; tempShow?: number; /** Keep temporary chats that are still replying listed past the temporary-chats-shown limit. */ tempShowStreaming?: boolean; /** Keep temporary chats whose reply finished in the background listed until they are opened. */ tempShowDone?: boolean; draftSurvive?: 'off' | 'new' | 'chats' | 'both'; /** Fonts chosen in the Typography section, kept apart from the theme so one type choice works with every theme. */ fontOverrides?: Partial<ThemeFonts>; fontBody: string; fontMono: string; fontHeader: string; modelPrimary: 'id' | 'name'; modelSecondary: 'none' | 'provider' | 'id' | 'name'; modelDisplay?: 'none' | 'name' | 'provider' | 'both'; paletteMax: number; chatWidth: 'narrow' | 'standard' | 'wide'; settingsWidth: number; settingsHeight: number; modelPickerHeight: number; /** Show a Favorites section at the top of the model picker. */ favoritesSection?: boolean; /** Hide starred models from their normal provider groups. */ hideFavoritesInProviders?: boolean; /** Endpoint ids whose provider groups are collapsed in the picker. */ collapsedProviders?: string[]; sidebarWidth?: number; widgetWidth?: number; workspaceWidth?: number; workspaceSplit?: number; modalBlur: number; settingsOpacity: number; routingMode?: RoutingMode; streamFade: number; streamMd: boolean; remoteImages?: boolean; glassComposer?: boolean; /** Composer glass backdrop blur in pixels (0–40). */ glassBlur?: number; /** Composer glass surface opacity percent (0–100). */ glassOpacity?: number; /** Keep settings for disabled features visible, marked off, instead of hiding them. */ showDisabledFeatures?: boolean; proxyMode?: 'auto' | 'always' | 'off';  stylePreset: StylePreset; density: Density; uiSpacing?: SpacingOverrides; showTimestamps?: boolean; alwaysShowActions?: boolean; /** Turn the edit button on a user message into a revert-send button. */ revertSend?: boolean; /** Root font-size percent (50–200, 100 = unchanged). */ textScale?: number; /** Soft-wrap long lines inside code blocks instead of scrolling sideways. */ codeWrap?: boolean; /** Disable glass, blur and dropped shadows (flat, opaque surfaces). */ reduceTransparency?: boolean; /** When ↑/↓ recall sent prompts; 'off' also stops recording them. */ promptRecall?: PromptRecallMode; /** Raise muted-text and border contrast beyond the theme's values. */ highContrast?: boolean; /** Keep every attempt in a permanent ledger so usage survives deleting, archiving or expiring its chat. Off keeps only the attempts still on saved chats. */ keepUsageHistory?: boolean }
+  prefs: { showBy: boolean; showLog: boolean; showTps: boolean; /** Model name shown at the top of a reply, and whether its endpoint is appended. */ replyModelLabel?: ReplyModelLabel; /** Metric pills shown below a reply. */ replyStats?: ReplyMetric[]; enterSends: boolean; autoTitle: boolean; temporaryByDefault: boolean; seasonal?: boolean; cues?: boolean; showModelPricing: boolean; showContextMeter: boolean; /** Hide the provider name beside starred models in the picker's Favorites section. */ hideFavoriteProvider?: boolean; /** Qualities pinned in the composer's quick switcher; `global` is the global prompt row. */ qualityFavs?: string[]; /** How much detail the Process-to-answer panel shows per step. */ logDetail?: LogDetail; /** Show each step's duration in the process log. */ logTiming?: boolean; /** Show the model beside each step in the process log. */ logModels?: boolean; /** Show line numbers in code blocks. */ codeLines?: boolean; /** Max code-block height in pixels before scrolling (0 = no cap). */ codeMaxHeight?: number; /** Include the pinned reply in the model context. */ pinContext?: boolean; /** Replace older turns with a model-written handoff when the context nears the limit. */ compactAuto?: boolean; /** Context share at which auto-compaction starts (5–100, in 5% steps). */ compactAt?: number; /** Queue a message sent while the same chat is replying, or require a stop first. */ sendWhileBusy?: 'queue' | 'stop'; /** Buttons shown under a reply. The picker, copy, retry and delete are on by default; pin, bookmark and new path start hidden. */ showReplyPicker?: boolean; showCopyAction?: boolean; showPinAction?: boolean; showBookmarkAction?: boolean; showRetryAction?: boolean; showBranchAction?: boolean; showDeleteAction?: boolean; /** Render Markdown in the reader's own messages. */ userMarkdown?: boolean; titleEp: string; titleModel?: string; /** 'main' (or empty) writes the handoff with the replying model; 'none'
+   *  turns model-written handoffs off and trims instead. */ compactEp?: string; compactModel?: string; recallEp: string; recallModel?: string; /** Reasoning level per helper task; empty keeps the task's automatic level. */ helperEffort?: Partial<Record<HelperTask, string>>; tempHours: number; /** Days before an archived chat is deleted; the top slider value means never. */ archiveDays?: number; startup?: StartupMode; tempShow?: number; /** Keep temporary chats that are still replying listed past the temporary-chats-shown limit. */ tempShowStreaming?: boolean; /** Keep temporary chats whose reply finished in the background listed until they are opened. */ tempShowDone?: boolean; draftSurvive?: 'off' | 'new' | 'chats' | 'both'; /** Fonts chosen in the Typography section, kept apart from the theme so one type choice works with every theme. */ fontOverrides?: Partial<ThemeFonts>; modelPrimary: 'id' | 'name'; modelSecondary: 'none' | 'provider' | 'id' | 'name'; modelDisplay?: 'none' | 'name' | 'provider' | 'both'; chatWidth: 'narrow' | 'standard' | 'wide'; /** Show a Favorites section at the top of the model picker. */ favoritesSection?: boolean; /** Hide starred models from their normal provider groups. */ hideFavoritesInProviders?: boolean; /** Endpoint ids whose provider groups are collapsed in the picker. */ collapsedProviders?: string[]; sidebarWidth?: number; widgetWidth?: number; workspaceWidth?: number; workspaceSplit?: number; settingsOpacity: number; routingMode?: RoutingMode; streamFade: number; streamMd: boolean; remoteImages?: boolean; glassComposer?: boolean; /** Composer glass backdrop blur in pixels (0–40). */ glassBlur?: number; /** Composer glass surface opacity percent (0–100). */ glassOpacity?: number; /** Keep settings for disabled features visible, marked off, instead of hiding them. */ showDisabledFeatures?: boolean; proxyMode?: 'auto' | 'always' | 'off';  stylePreset: StylePreset; density: Density; uiSpacing?: SpacingOverrides; showTimestamps?: boolean; alwaysShowActions?: boolean; /** Turn the edit button on a user message into a revert-send button. */ revertSend?: boolean; /** Root font-size percent (50–200, 100 = unchanged). */ textScale?: number; /** Soft-wrap long lines inside code blocks instead of scrolling sideways. */ codeWrap?: boolean; /** Disable glass, blur and dropped shadows (flat, opaque surfaces). */ reduceTransparency?: boolean; /** When ↑/↓ recall sent prompts; 'off' also stops recording them. */ promptRecall?: PromptRecallMode; /** Raise muted-text and border contrast beyond the theme's values. */ highContrast?: boolean; /** Keep every attempt in a permanent ledger so usage survives deleting, archiving or expiring its chat. Off keeps only the attempts still on saved chats. */ keepUsageHistory?: boolean }
   widgets: Record<string, boolean>; widgetPrefs: { usageGroup: 'endpoint' | 'model'; usageMode: 'success' | 'tokens'; usageFormat: string; usageTotal: boolean; usagePeriod: 'session' | 'day' | 'week' | 'month' | 'custom' | 'all'; usageFrom?: string; usageTo?: string; lastSpeed: boolean; timeUnit: 'ms' | 's' | 'auto'; widgetOrder: string[]; shortcuts: string[]; contextLimit: number; showDisabledEndpoints: boolean; scratchRows: number; snippetLimit: number; costDecimals: number; charsPerToken: number; hideDoneTodos: boolean }; rail: boolean; pad: string; snips: string[]
   params: { def: boolean; temp: number; topp: number; max: number; maxToolRounds: number; highToolsUnlocked: boolean }; effort: Record<string, string>
   workspacePrefs: WorkspacePrefs
@@ -1154,15 +1142,14 @@ function contextBudget(st: S, cand: Ep[]) {
 /* ---- pinned reply ----
  * One assistant reply per chat can be pinned. It stays visible under the
  * header and is re-sent with every request, so the model keeps the answer the
- * user cares about in view. It may occupy at most a configurable slice of the
- * context window (50% by default); a larger reply is truncated rather than
+ * user cares about in view. It may occupy at most 50% of the context window; a larger reply is truncated rather than
  * dropped or allowed to crowd out the conversation. */
 export const pinnedReplyOf = (chat?: Pick<Chat, 'msgs'> | null): Msg | undefined =>
   chat?.msgs.find((m) => m.pin === true && m.r === 'assistant' && !m.err)
 
 export function pinnedContextFor(
   chat: Pick<Chat, 'msgs'> | null | undefined,
-  prefs: { pinContext?: boolean; pinContextPercent?: number } | null | undefined,
+  prefs: { pinContext?: boolean } | null | undefined,
   contextLimit: number,
   charsPerToken = 4,
 ): { text: string; note: string; tokens: number; originalTokens: number; truncated: boolean } | null {
@@ -1172,7 +1159,7 @@ export function pinnedContextFor(
   if (!full) return null
   const cpt = Math.min(10, Math.max(1, Number(charsPerToken) || 4))
   const limit = Math.max(1000, Math.floor(Number(contextLimit) || 128000))
-  const percent = Math.min(50, Math.max(5, Math.round(Number(prefs?.pinContextPercent) || 50)))
+  const percent = 50
   const budget = Math.max(200, Math.floor(limit * percent / 100))
   const originalTokens = Math.ceil(full.length / cpt)
   let text = full
@@ -1412,6 +1399,7 @@ export function migratePersisted(p: any, v: number) {
   if (p.prefs && p.prefs.showTps === undefined) p.prefs.showTps = false
   p.prefs = { ...p.prefs, hideFavoriteProvider: p.prefs?.hideFavoriteProvider === true, revertSend: p.prefs?.revertSend === true, logDetail: normLogDetail(p.prefs?.logDetail), logTiming: p.prefs?.logTiming !== false, logModels: p.prefs?.logModels !== false, codeLines: p.prefs?.codeLines === true, codeMaxHeight: typeof p.prefs?.codeMaxHeight === 'number' && Number.isFinite(p.prefs.codeMaxHeight) ? Math.max(0, Math.min(1200, Math.round(p.prefs.codeMaxHeight))) : 0, pinContext: p.prefs?.pinContext !== false, pinContextPercent: typeof p.prefs?.pinContextPercent === 'number' && Number.isFinite(p.prefs.pinContextPercent) ? Math.max(5, Math.min(50, Math.round(p.prefs.pinContextPercent))) : 50, tempHours: p.prefs?.tempHours ?? 3, archiveDays: normArchiveDays(p.prefs?.archiveDays), startup: normStartup(p.prefs?.startup), tempShow: Number.isInteger(p.prefs?.tempShow) ? Math.max(0, Math.min(6, p.prefs.tempShow)) : 2, tempShowStreaming: p.prefs?.tempShowStreaming !== false, tempShowDone: p.prefs?.tempShowDone !== false, draftSurvive: ['off', 'new', 'chats', 'both'].includes(p.prefs?.draftSurvive) ? p.prefs.draftSurvive : 'both', fontBody: p.prefs?.fontBody ?? 'system', fontMono: p.prefs?.fontMono ?? 'system', fontHeader: p.prefs?.fontHeader ?? 'system', modelPrimary: p.prefs?.modelPrimary ?? ({ none: 'id', name: 'name', provider: 'id', both: 'name' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'name', modelSecondary: p.prefs?.modelSecondary ?? ({ none: 'none', name: 'none', provider: 'provider', both: 'provider' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'none', paletteMax: p.prefs?.paletteMax ?? 320, chatWidth: p.prefs?.chatWidth ?? 'standard', settingsWidth: p.prefs?.settingsWidth ?? 1024, settingsHeight: p.prefs?.settingsHeight ?? 780, modelPickerHeight: p.prefs?.modelPickerHeight ?? 480, showModelPricing: p.prefs?.showModelPricing ?? false, showContextMeter: p.prefs?.showContextMeter ?? true, replyModelLabel: ['name', 'slug', 'name-endpoint', 'slug-endpoint'].includes(p.prefs?.replyModelLabel) ? p.prefs.replyModelLabel : 'name', replyStats: Array.isArray(p.prefs?.replyStats) ? [...new Set(p.prefs.replyStats.filter((x: unknown): x is ReplyMetric => x === 'tps' || x === 'tokens' || x === 'time' || x === 'cost'))] : [...DEFAULT_REPLY_STATS], titleEp: p.prefs?.titleEp ?? '', titleModel: p.prefs?.titleModel ?? '', compactEp: typeof p.prefs?.compactEp === 'string' ? p.prefs.compactEp : 'main', compactModel: p.prefs?.compactModel ?? '', recallEp: p.prefs?.recallEp ?? '', recallModel: p.prefs?.recallModel ?? '', helperEffort: normHelperEffort(p.prefs?.helperEffort), routingMode: ['ordered', 'fastest', 'cheapest'].includes(p.prefs?.routingMode) ? p.prefs.routingMode : 'ordered', sidebarWidth: p.prefs?.sidebarWidth ?? 288, widgetWidth: p.prefs?.widgetWidth ?? 320, workspaceWidth: typeof p.prefs?.workspaceWidth === 'number' && p.prefs.workspaceWidth <= 1 ? p.prefs.workspaceWidth : 0.4, workspaceSplit: typeof p.prefs?.workspaceSplit === 'number' ? p.prefs.workspaceSplit : 0.2, modalBlur: p.prefs?.modalBlur ?? 12, settingsOpacity: p.prefs?.settingsOpacity ?? 55, temporaryByDefault: p.prefs?.temporaryByDefault ?? false, streamFade: typeof p.prefs?.streamFade === 'number' && p.prefs.streamFade >= 0 && p.prefs.streamFade <= 1 ? p.prefs.streamFade : 0.3, streamMd: p.prefs?.streamMd ?? true, proxyMode: p.prefs?.proxyMode === 'always' || p.prefs?.proxyMode === 'off' ? p.prefs.proxyMode : 'auto', glassComposer: p.prefs?.glassComposer ?? true, glassBlur: typeof p.prefs?.glassBlur === 'number' && Number.isFinite(p.prefs.glassBlur) ? Math.max(0, Math.min(40, Math.round(p.prefs.glassBlur))) : 10, glassOpacity: typeof p.prefs?.glassOpacity === 'number' && Number.isFinite(p.prefs.glassOpacity) ? Math.max(0, Math.min(100, Math.round(p.prefs.glassOpacity))) : 88, showDisabledFeatures: p.prefs?.showDisabledFeatures === true, stylePreset: normStylePreset(p.prefs?.stylePreset), density: normDensity(p.prefs?.density), uiSpacing: normSpacing(p.prefs?.uiSpacing), showTimestamps: p.prefs?.showTimestamps === true, alwaysShowActions: p.prefs?.alwaysShowActions === true, textScale: typeof p.prefs?.textScale === 'number' && Number.isFinite(p.prefs.textScale) ? Math.round(Math.min(200, Math.max(50, p.prefs.textScale))) : 105, codeWrap: p.prefs?.codeWrap === true, reduceTransparency: p.prefs?.reduceTransparency === true, promptRecall: normPromptRecall(p.prefs?.promptRecall), highContrast: p.prefs?.highContrast === true }
   p.favs = Array.isArray(p.favs) ? [...new Set(p.favs.filter((x: unknown) => typeof x === 'string' && x.includes('::')))] : []
+  p.prefs = withoutRetiredPrefs(p.prefs)
   p.prefs = { ...p.prefs, qualityFavs: normQualityFavs(p.prefs?.qualityFavs, (Array.isArray(p.qualities) ? p.qualities : DEFAULT_QUALITIES).map((q: Quality) => q.id)), favoritesSection: p.prefs?.favoritesSection !== false, hideFavoritesInProviders: p.prefs?.hideFavoritesInProviders !== false, collapsedProviders: Array.isArray(p.prefs?.collapsedProviders) ? p.prefs.collapsedProviders.filter((x: unknown) => typeof x === 'string') : [] }
   // Image backgrounds were removed; drop their persisted settings.
   if (p.prefs && typeof p.prefs === 'object') {
@@ -2653,7 +2641,7 @@ export const useS = create<S>()(
             pinTokens = pin.tokens
             pinChars = pin.note.length + 2
             system += `${system ? '\n\n' : ''}${pin.note}`
-            log.push({ n: 'Pinned reply', m: '', detail: pin.truncated ? `Included the pinned reply (~${pin.tokens.toLocaleString()} of ${pin.originalTokens.toLocaleString()} estimated tokens; truncated to fit the configured ${g.prefs.pinContextPercent ?? 50}% context share).` : `Included the pinned reply (~${pin.tokens.toLocaleString()} estimated tokens).`, at: Date.now() })
+            log.push({ n: 'Pinned reply', m: '', detail: pin.truncated ? `Included the pinned reply (~${pin.tokens.toLocaleString()} of ${pin.originalTokens.toLocaleString()} estimated tokens; truncated to fit its 50% context share).` : `Included the pinned reply (~${pin.tokens.toLocaleString()} estimated tokens).`, at: Date.now() })
           }
           // A complete copy now rides in the system prompt, so the history
           // copy would charge the reader for the same text twice.
@@ -3597,11 +3585,9 @@ export const useS = create<S>()(
             ...(existingChat?.msgs ?? []).flatMap((m) => (m.att ?? []).flatMap((a) => [promptNameOf(a), a.name])),
             ...(existingProj?.context ?? []).map((f) => f.name),
           ])
-          // Private names are the default; turning the setting off lets the
-          // model match a file the user names in their request.
-          const namedAtt = normDocs(s.docPrefs).privateNames
-            ? anonymizeAttachmentNames(uniqueAttachmentNames(att), { taken: takenNames })
-            : realPromptNames(uniqueAttachmentNames(att), takenNames)
+          // Attachment names stay private: the model sees neutral aliases, never
+          // the real file names.
+          const namedAtt = anonymizeAttachmentNames(uniqueAttachmentNames(att), { taken: takenNames })
           // Deep research is a request carried by the message, not a call
           // typed into it. The chip wording ("Deep research on X") still opens
           // the flow, and that intent is stored on the message as well.
@@ -4286,6 +4272,7 @@ export const useS = create<S>()(
         // older persisted state cannot resurrect them.
         delete (p as any).prompts
         delete (p as any).pr
+        p.prefs = withoutRetiredPrefs({ ...DEFAULT_PREFS, ...(p.prefs && typeof p.prefs === 'object' && !Array.isArray(p.prefs) ? p.prefs : {}) })
         p.qualities = normQualityList(p.qualities)
         // Development convenience: a real same-origin endpoint that streams
         // canned replies, calls tools and runs deep research without a key.
