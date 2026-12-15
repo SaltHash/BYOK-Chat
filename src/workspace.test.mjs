@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, buildRunnablePreview, RUN_PREVIEW_SANDBOX, RUN_PREVIEW_CSP, previewKindFor, parseCsvPreview, fileChangeStats, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, addWorkspaceBinaryFiles, isBinaryWorkspaceFile, workspaceBytes, WORKSPACE_READ_MAX_LINES } = await import('./workspace.ts')
+const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, buildRunnablePreview, RUN_PREVIEW_SANDBOX, RUN_PREVIEW_CSP, previewKindFor, parseCsvPreview, fileChangeStats, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, replaceWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, addWorkspaceBinaryFiles, isBinaryWorkspaceFile, workspaceBytes, WORKSPACE_READ_MAX_LINES } = await import('./workspace.ts')
 
 test('workspace edits require the file to have been read in the same reply', () => {
   const uid = (() => { let n = 0; return () => `id-${++n}` })()
@@ -329,4 +329,41 @@ test('buildRunnablePreview wraps a fragment and resolves root-relative assets sa
   assert.match(out.document, /<body><p>Hi<\/p><script>document\.title = "ok"<\/script><\/body>/)
   assert.deepEqual(out.inlined, ['js/app.js'])
   assert.deepEqual(out.missing, [])
+})
+
+test('replaceWorkspaceFiles replaces literally, supports regex captures and refuses runaway queries', () => {
+  const files = [
+    { path: 'src/a.js', content: 'const foo = 1\nconst food = 2\n' },
+    { path: 'src/b.js', content: 'foo(); foo();' },
+    { path: 'img/pic.png', content: '', blobId: 'blob-1' },
+    { path: 'readme.md', content: 'foo' },
+  ]
+  const lit = replaceWorkspaceFiles(files, 'foo', 'bar')
+  assert.equal(lit.fileCount, 3)
+  assert.equal(lit.totalReplacements, 5)
+  assert.equal(lit.files.find((f) => f.path === 'src/a.js').content, 'const bar = 1\nconst bard = 2\n')
+  assert.equal(lit.files.find((f) => f.path === 'src/b.js').content, 'bar(); bar();')
+  // Literal replacement does not interpret $& or $1.
+  const literalCash = replaceWorkspaceFiles(files, 'foo', '$&-$1')
+  assert.equal(literalCash.files.find((f) => f.path === 'readme.md').content, '$&-$1')
+  // Scoped by path.
+  const scoped = replaceWorkspaceFiles(files, 'foo', 'x', { path: 'src' })
+  assert.deepEqual(scoped.files.map((f) => f.path).sort(), ['src/a.js', 'src/b.js'])
+  // Bare | means OR, like search.
+  const or = replaceWorkspaceFiles([{ path: 'x.txt', content: 'cat dog' }], 'cat|dog', 'pet')
+  assert.equal(or.totalReplacements, 2)
+  assert.equal(or.files[0].content, 'pet pet')
+  // Regex captures work in regex mode.
+  const re = replaceWorkspaceFiles([{ path: 'n.txt', content: 'v1.2 and v3.4' }], 'v(\\d)\\.(\\d)', 'v$1-$2', { regex: true })
+  assert.equal(re.files[0].content, 'v1-2 and v3-4')
+  // Case-insensitive by default, exact when asked.
+  const ci = replaceWorkspaceFiles([{ path: 'n.txt', content: 'Foo foo' }], 'foo', 'x')
+  assert.equal(ci.totalReplacements, 2)
+  const cs = replaceWorkspaceFiles([{ path: 'n.txt', content: 'Foo foo' }], 'foo', 'x', { caseSensitive: true })
+  assert.equal(cs.totalReplacements, 1)
+  // Runaway caps refuse instead of rewriting everything.
+  assert.throws(() => replaceWorkspaceFiles(files, 'foo', 'x', { maxReplacements: 2 }), /limit/)
+  assert.throws(() => replaceWorkspaceFiles(files, 'foo', 'x', { maxFiles: 1 }), /more than 1 files/)
+  assert.throws(() => replaceWorkspaceFiles(files, '', 'x'), /needs a query/)
+  assert.throws(() => replaceWorkspaceFiles(files, '(a+)+', 'x', { regex: true }), /nests a quantifier/)
 })
