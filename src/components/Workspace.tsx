@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Copy, ChevronRight, ChevronDown, ChevronUp, Download, ExternalLink, Eye, Maximize2, Minimize2, FileCode, FileJson, FileText, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, LayoutTemplate, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, RotateCcw, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Check, Copy, ChevronRight, ChevronDown, ChevronUp, Download, ExternalLink, Eye, Maximize2, Minimize2, FileCode, FileJson, FileText, Globe, Image, Music, Video, Braces, Terminal, Database, Cog, Hash, LayoutTemplate, Files, Folder, FolderOpen, Pencil, X, Diff as DiffIcon, Trash2, Send, Share2, Save, RotateCcw, Search, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { strToU8, zipSync } from 'fflate'
 import { useS, uid, type Msg } from '../store'
 import { clampWorkspaceSplit } from '../layout'
 import type { ToolCall } from '../engine'
 import { Md } from './Md'
-import { Area, Btn, Confirm, Dialog, Field, Input, Modal, Seg, Sel, Toggle, cx } from './ui'
+import { Area, Btn, Checkbox, Confirm, Dialog, Field, Input, Modal, SearchInput, Seg, Sel, Toggle, cx } from './ui'
 import { extractPdfText } from '../docs'
-import { buildZipEntries, workspaceLines, workspaceSize, workspaceBytes, isBinaryWorkspaceFile, buildFolderTree, expandedFoldersForPath, findWritingPath, groupWorkspaceVersions, sanitizePath, zipFilename, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, buildRunnablePreview, RUN_PREVIEW_SANDBOX, previewKindFor, highlightLanguageFor, parseCsvPreview, isTruncatedContent, fileChangeStats, type Workspace, type WorkspaceFile, type WorkspaceRevision, type FileChangeStat } from '../workspace'
+import { buildZipEntries, workspaceLines, workspaceSize, workspaceBytes, isBinaryWorkspaceFile, buildFolderTree, expandedFoldersForPath, findWritingPath, groupWorkspaceVersions, sanitizePath, zipFilename, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, buildRunnablePreview, RUN_PREVIEW_SANDBOX, previewKindFor, highlightLanguageFor, parseCsvPreview, isTruncatedContent, fileChangeStats, searchWorkspaceFiles, replaceWorkspaceFiles, type Workspace, type WorkspaceFile, type WorkspaceRevision, type WorkspaceReplaceResult, type FileChangeStat } from '../workspace'
 import { blobGet } from '../storage/durable'
 
 const fence = (lang: string, code: string) => {
@@ -769,6 +769,7 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState(workspace.name)
   const [gistOpen, setGistOpen] = useState(false)
+  const [findOpen, setFindOpen] = useState(false)
   const [previewWindow, setPreviewWindow] = useState<'window' | 'full' | null>(null)
   const [flash, setFlash] = useState<'copy' | 'download' | null>(null)
   const flashFor = (k: 'copy' | 'download') => { setFlash(k); setTimeout(() => setFlash(null), 1200) }
@@ -925,6 +926,29 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
     void send(`The runnable preview of \`${selectedFile.path}\` in workspace "${workspace.name}" (workspaceId "${workspace.id}") reported these browser errors:\n${lines}\n\nFind the cause and fix it with workspace_upsert calls against that workspaceId. Read the affected files in this turn before editing them.`, [])
   }
 
+  const applyReplaceAll = (result: WorkspaceReplaceResult) => {
+    const st = useS.getState(), ws = st.workspaces[workspace.id]
+    if (!ws || !result.fileCount) return
+    const latest = ws.revisions[ws.revisions.length - 1]
+    const changed = new Map(result.files.map((f) => [f.path, f.content]))
+    const next: WorkspaceRevision = {
+      id: uid(),
+      name: `Replace all (${result.totalReplacements})`,
+      msgId: msg.id,
+      files: latest.files.map((f) => (changed.has(f.path) ? { ...f, content: changed.get(f.path)! } : f)),
+      createdAt: Date.now(),
+    }
+    st.patch({
+      workspaces: { ...st.workspaces, [ws.id]: { ...ws, revisions: [...ws.revisions, next] } },
+      selectedRevision: { ...st.selectedRevision, [ws.id]: next.id },
+      notice: { t: `Replaced ${result.totalReplacements.toLocaleString()} occurrence${result.totalReplacements === 1 ? '' : 's'} in ${result.fileCount} file${result.fileCount === 1 ? '' : 's'}.` },
+    })
+    setSelectedRevisionId(next.id)
+    setFindOpen(false)
+    const first = result.files[0]?.path
+    if (first) { pickFile(first); setView('diff') }
+  }
+
   const saveName = () => {
     const name = nameDraft.trim().slice(0, 80)
     const st = useS.getState(), ws = st.workspaces[workspace.id]
@@ -980,6 +1004,7 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
           onSelect={setSelectedRevisionId}
           className="w-32 shrink-0 sm:w-64"
         />
+        <Btn sm icon={Search} title="Find and replace across files" onClick={() => setFindOpen(true)} />
         <Btn sm icon={Share2} title="Share via GitHub Gist (optional token)" onClick={() => setGistOpen(true)} />
         <Btn sm icon={X} title="Close workspace panel" onClick={() => { setSel(null); onClose(); }} />
       </div>
@@ -1098,6 +1123,19 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
         <Confirm title="Delete this file?" text={`"${selectedFile.path}" is removed in a new "Removed" revision. The model can recreate it later.`} ok="Delete file" close={() => setConfirmDelete(false)} run={deleteLocalFile} />
       )}
       {gistOpen && <GistModal workspace={workspace} revision={revision} close={() => setGistOpen(false)} />}
+      {findOpen && (
+        <WorkspaceFindDialog
+          files={workspace.revisions[workspace.revisions.length - 1]?.files ?? files}
+          onOpen={(p) => {
+            const latest = workspace.revisions[workspace.revisions.length - 1]
+            if (latest && selectedRevisionId !== latest.id) setSelectedRevisionId(latest.id)
+            pickFile(p)
+            setFindOpen(false)
+          }}
+          onReplace={applyReplaceAll}
+          close={() => setFindOpen(false)}
+        />
+      )}
       {previewWindow && selectedFile && (
         <PreviewWindow
           path={selectedFile.path}
@@ -1111,6 +1149,87 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
         />
       )}
     </div>
+  )
+}
+
+/* Find and replace across the latest revision's text files. Search shows the
+ * matches with a click-to-open row; Replace all writes one new revision so the
+ * change is reviewable in the diff tab and reversible from the revision picker. */
+function WorkspaceFindDialog({ files, onOpen, onReplace, close }: {
+  files: WorkspaceFile[]; onOpen: (path: string) => void; onReplace: (result: WorkspaceReplaceResult) => void; close: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const [replacement, setReplacement] = useState('')
+  const [regex, setRegex] = useState(false)
+  const [caseSensitive, setCaseSensitive] = useState(false)
+  const [applyError, setApplyError] = useState('')
+  const textFiles = useMemo(() => files.filter((f) => !isBinaryWorkspaceFile(f)), [files])
+  const lookup = useMemo(() => {
+    if (!query.trim()) return { res: null as ReturnType<typeof searchWorkspaceFiles> | null, error: '' }
+    try {
+      return { res: searchWorkspaceFiles(textFiles, query, { regex, caseSensitive, maxResults: 100, maxTextChars: 160 }), error: '' }
+    } catch (x: any) {
+      return { res: null, error: String(x?.message ?? x) }
+    }
+  }, [textFiles, query, regex, caseSensitive])
+  const res = lookup.res
+  const apply = () => {
+    setApplyError('')
+    if (!query.trim()) return
+    try {
+      const out = replaceWorkspaceFiles(textFiles, query, replacement, { regex, caseSensitive })
+      if (!out.fileCount) { setApplyError('No text changed.'); return }
+      onReplace(out)
+    } catch (x: any) {
+      setApplyError(String(x?.message ?? x))
+    }
+  }
+  return (
+    <Dialog title="Find and replace in workspace" icon={Search} sub="Searches the latest revision; Replace all makes a new revision you can step back from." close={close} width="xl" scroll>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-48 flex-1">
+          <Field label="Find">
+            <SearchInput autoFocus value={query} set={(v) => { setQuery(v); setApplyError('') }} label="Find in workspace files" placeholder="Text, or a pattern in regex mode" size="sm" clear />
+          </Field>
+        </div>
+        <Checkbox checked={regex} set={(v) => { setRegex(v); setApplyError('') }} label="Regex" />
+        <Checkbox checked={caseSensitive} set={(v) => { setCaseSensitive(v); setApplyError('') }} label="Match case" />
+      </div>
+      {lookup.error && <p role="alert" className="text-sm text-er">{lookup.error}</p>}
+      {res && (
+        <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-mu">
+          <span>
+            {res.totalMatches
+              ? `${res.matchCount} of ${res.totalMatches} match${res.totalMatches === 1 ? '' : 'es'} in ${res.filesMatched} file${res.filesMatched === 1 ? '' : 's'}`
+              : `No matches in ${res.filesSearched} file${res.filesSearched === 1 ? '' : 's'}`}
+            {res.truncated ? ' · list truncated' : ''}
+          </span>
+          {res.hint && <span>{res.hint}</span>}
+        </div>
+      )}
+      {res && res.matches.length > 0 && (
+        <ul className="max-h-64 space-y-0.5 overflow-y-auto rounded-lg border border-bor bg-bg p-1">
+          {res.matches.map((m) => (
+            <li key={`${m.path}:${m.line}`}>
+              <button type="button" onClick={() => onOpen(m.path)} className="flex w-full min-w-0 items-baseline gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-hov focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40">
+                <span className="shrink-0 font-mono text-ac">{m.path}:{m.line}</span>
+                <span className="min-w-0 truncate font-mono text-mu">{m.text.trim() || ' '}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-end gap-3 border-t border-bor pt-3">
+        <div className="min-w-48 flex-1">
+          <Field label="Replace with">
+            <Input value={replacement} set={(v) => { setReplacement(v); setApplyError('') }} size="sm" placeholder={regex ? 'Regex mode supports $1 and $& captures' : 'Text to put in its place'}
+              onKeyDown={(e) => { if (e.key === 'Enter' && res?.totalMatches) apply() }} />
+          </Field>
+        </div>
+        <Btn v="solid" icon={Pencil} disabled={!res || !res.totalMatches} onClick={apply}>Replace all</Btn>
+      </div>
+      {applyError && <p role="alert" className="text-sm text-er">{applyError}</p>}
+    </Dialog>
   )
 }
 

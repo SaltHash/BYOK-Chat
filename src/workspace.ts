@@ -947,6 +947,25 @@ function literalSearchSource(query: string): string {
   return alternatives.map(escapeSearchText).join('|')
 }
 
+/** Validate and compile a workspace search pattern once, so search and replace
+ *  agree on literal `|` ORs, case sensitivity and the ReDoS refusal. */
+function compileWorkspaceSearch(query: string, opts: { regex?: boolean; caseSensitive?: boolean }): RegExp {
+  const needle = String(query ?? '')
+  if (!needle.length) throw Error('search needs a query: the text or pattern to find.')
+  if (needle.length > 500) throw Error('search query is too long (keep it under 500 characters).')
+  // A nested quantifier such as `(a+)+` can backtrack for minutes on one long
+  // line and freeze the tab. Refuse the obvious cases instead of risking it.
+  if (opts.regex && /\((?:\?:)?[^()]*[*+][^()]*\)\s*[*+]/.test(needle)) {
+    throw Error('That regular expression nests a quantifier inside a repeated group, which can hang the search. Simplify the pattern or use a literal search.')
+  }
+  const flags = opts.caseSensitive ? '' : 'i'
+  try {
+    return new RegExp(opts.regex ? needle : literalSearchSource(needle), flags)
+  } catch (error) {
+    throw Error(`Invalid regular expression: ${(error as Error).message}`)
+  }
+}
+
 /** Grep across workspace files. Literal by default, with a bare `|` as OR
  *  between alternatives; `regex` switches to a full pattern. Always bounded,
  *  so a broad query cannot fill the context. */
@@ -958,18 +977,7 @@ export function searchWorkspaceFiles(
   const needle = String(query ?? '')
   if (!needle.length) throw Error('search needs a query: the text or pattern to find.')
   if (needle.length > 500) throw Error('search query is too long (keep it under 500 characters).')
-  // A nested quantifier such as `(a+)+` can backtrack for minutes on one long
-  // line and freeze the tab. Refuse the obvious cases instead of risking it.
-  if (opts.regex && /\((?:\?:)?[^()]*[*+][^()]*\)\s*[*+]/.test(needle)) {
-    throw Error('That regular expression nests a quantifier inside a repeated group, which can hang the search. Simplify the pattern or use a literal search.')
-  }
-  const flags = opts.caseSensitive ? '' : 'i'
-  let matcher: RegExp
-  try {
-    matcher = new RegExp(opts.regex ? needle : literalSearchSource(needle), flags)
-  } catch (error) {
-    throw Error(`Invalid regular expression: ${(error as Error).message}`)
-  }
+  const matcher = compileWorkspaceSearch(needle, opts)
   const maxResults = clampInt(opts.maxResults, 1, 200, 50)
   const contextLines = clampInt(opts.contextLines, 0, 3, 0)
   const maxText = clampInt(opts.maxTextChars, 60, 500, 200)
@@ -1023,6 +1031,58 @@ export function searchWorkspaceFiles(
   }
 }
 
+export type WorkspaceReplacement = { path: string; content: string; replacements: number }
+
+export type WorkspaceReplaceResult = {
+  /** Only the files whose text changed, in the same order as the input. */
+  files: WorkspaceReplacement[]
+  fileCount: number
+  totalReplacements: number
+}
+
+/** Replace across workspace text files with the same matcher rules as search:
+ *  literal by default (bare `|` is OR), regex when requested, case-insensitive
+ *  unless caseSensitive. Literal replacements are inserted verbatim; regex mode
+ *  supports `$1`/`$&` capture syntax. Refuses more than `maxReplacements` so an
+ *  accidental empty pattern cannot rewrite the whole project. Pure. */
+export function replaceWorkspaceFiles(
+  files: readonly PreviewFileLike[],
+  query: string,
+  replacement: string,
+  opts: { regex?: boolean; caseSensitive?: boolean; path?: string; glob?: string; maxFiles?: number; maxReplacements?: number } = {},
+): WorkspaceReplaceResult {
+  const matcher = compileWorkspaceSearch(query, opts)
+  const global = new RegExp(matcher.source, matcher.flags.includes('g') ? matcher.flags : `${matcher.flags}g`)
+  const maxFiles = clampInt(opts.maxFiles, 1, 200, 50)
+  const maxReplacements = clampInt(opts.maxReplacements, 1, 20000, 5000)
+  const literal = String(replacement ?? '')
+  const changed: WorkspaceReplacement[] = []
+  let totalReplacements = 0
+  for (const file of files ?? []) {
+    if (!file || typeof file.path !== 'string') continue
+    if (file.blobId && !file.content) continue
+    if (!workspacePathMatches(file.path, opts)) continue
+    const source = String(file.content ?? '')
+    let count = 0
+    let next: string
+    if (opts.regex) {
+      count = source.match(global)?.length ?? 0
+      next = count ? source.replace(global, literal) : source
+    } else {
+      next = source.replace(global, () => { count++; return literal })
+    }
+    if (!count || next === source) continue
+    totalReplacements += count
+    if (totalReplacements > maxReplacements) {
+      throw Error(`That would make ${totalReplacements.toLocaleString()} replacements (limit ${maxReplacements.toLocaleString()}); narrow the search first.`)
+    }
+    if (changed.length >= maxFiles) {
+      throw Error(`That would change more than ${maxFiles} files; narrow the search with a path or glob first.`)
+    }
+    changed.push({ path: file.path, content: next, replacements: count })
+  }
+  return { files: changed, fileCount: changed.length, totalReplacements }
+}
 
 type TreeDir = { folders: Map<string, TreeDir>; files: { name: string; lines: number }[] }
 
