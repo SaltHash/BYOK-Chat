@@ -27,7 +27,8 @@ jobs:
       - name: Run tests and show failures
         run: |
           npm test > /tmp/test.log 2>&1 || {
-            grep -E -B2 -A25 "^not ok" /tmp/test.log | head -400
+            grep -E "^not ok|location:|error:|expected:|actual:|operator:" /tmp/test.log | head -80
+            tail -8 /tmp/test.log
             exit 1
           }
           tail -6 /tmp/test.log
