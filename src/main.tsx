@@ -30,45 +30,55 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 
 // Hydrate before mounting or starting sync. This prevents a slow IndexedDB
 // read from replacing edits or navigation made after the UI became interactive.
-void hydrateDurable((p) => useS.setState(p as Parameters<typeof useS.setState>[0]), initial)
+const showBootFailure = () => {
+  // Do not mount a fresh empty store or start sync after failed recovery.
+  const root = document.getElementById('root')
+  if (!root) return
+  const message = document.createElement('div')
+  message.setAttribute('role', 'alert')
+  message.className = 'grid min-h-dvh place-items-center bg-bg p-6 text-tx'
+  const card = document.createElement('div')
+  card.className = 'w-full max-w-lg space-y-4 rounded-2xl border border-bor bg-surf p-6'
+  const text = document.createElement('p')
+  text.className = 'text-sm leading-6 text-mu'
+  text.textContent = 'Could not restore local data. Reload to retry; do not clear browser storage.'
+  const retry = document.createElement('button')
+  retry.type = 'button'
+  retry.textContent = 'Reload'
+  retry.className = 'inline-flex h-9 items-center rounded-lg bg-ac px-3 text-sm font-medium text-acx hover:opacity-90'
+  retry.onclick = () => window.location.reload()
+  card.append(text, retry)
+  message.append(card)
+  root.replaceChildren(message)
+}
+
+// Start from a promise so even a synchronous throw from local storage snapshot
+// reading reaches the error handler instead of leaving a blank document.
+void Promise.resolve()
+  .then(() => hydrateDurable((p) => useS.setState(p as Parameters<typeof useS.setState>[0]), initial))
   .then(() => {
     // Discard any migration/recovery writes queued while the saved data was
     // being inspected; then persist the fully hydrated state instead.
-    persistStorage.flush()
+    try { persistStorage.flush() } catch { /* storage unavailable */ }
     allowPersistWritesAfterBoot()
-    useS.setState({})
+    try { useS.setState({}) } catch { /* storage unavailable */ }
     // First run with permanent statistics: adopt the attempts already saved on
     // this device, so old chats keep counting even after they are deleted.
-    useS.getState().seedUsageHistory()
+    try { useS.getState().seedUsageHistory() } catch { /* statistics are best-effort */ }
     let prevChats: unknown = useS.getState().chats, prevWs: unknown = useS.getState().workspaces
     useS.subscribe((s) => {
       if (s.chats !== prevChats || s.workspaces !== prevWs) {
         prevChats = s.chats; prevWs = s.workspaces
-        mirrorToDurable(withoutExpiredTemps(s.chats), s.workspaces)
+        try { mirrorToDurable(withoutExpiredTemps(s.chats), s.workspaces) } catch { /* storage unavailable */ }
       }
     })
-    mirrorToDurable(withoutExpiredTemps(useS.getState().chats), useS.getState().workspaces)
-    if (DEVICE_SYNC_ENABLED) startSyncRuntime()
+    try { mirrorToDurable(withoutExpiredTemps(useS.getState().chats), useS.getState().workspaces) } catch { /* storage unavailable */ }
+    if (DEVICE_SYNC_ENABLED) { try { startSyncRuntime() } catch { /* sync is best-effort */ } }
     // Watch credential edits only when a vault exists: from here on, a change
     // reseals the record instead of writing a plain-text key.
-    startVaultRuntime()
+    try { startVaultRuntime() } catch { /* vault is best-effort */ }
     ;(window as Window & { __byokReady?: boolean }).__byokReady = true
     window.dispatchEvent(new Event('byok:ready'))
     createRoot(document.getElementById('root')!).render(<ErrorBoundary><App /></ErrorBoundary>)
-    // Settings is its own ~45 kB (gzipped) chunk; fetching and parsing it on
-    // the click is what made the panel take up to a second to appear. Warm it
-    // once the app is interactive so the first open is immediate. Best-effort:
-    // a failure is ignored here and the real load retries on demand.
-    const warmSettings = () => { void import('./components/Settings').catch(() => {}) }
-    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
-    if (idle) idle(warmSettings, { timeout: 4000 })
-    else setTimeout(warmSettings, 2000)
   })
-  .catch(() => {
-    // Do not mount a fresh empty store or start sync after failed recovery.
-    const root = document.getElementById('root')!
-    const message = document.createElement('p')
-    message.setAttribute('role', 'alert')
-    message.textContent = 'Could not restore local data. Reload to retry; do not clear browser storage.'
-    root.replaceChildren(message)
-  })
+  .catch(showBootFailure)
