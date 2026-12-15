@@ -29,7 +29,7 @@
 
 import { buildSyncPayload, checkSyncCompat, decryptSyncDelta, decryptSyncPayload, encryptSyncDelta, encryptSyncPayload, parseSyncToken, type SyncPayload } from './sync'
 import { chatChangesToDelta, chatPushFitsOneRequest, encryptChatPush, encryptChatPushChunks, type SyncChatPush } from './chatSync'
-import { mergeSyncData, type SyncData } from './syncMerge'
+import { dropRetiredSettings, mergeSyncData, type SyncData } from './syncMerge'
 import { applyDeltaToBaseline, applySyncDelta, baselineAfterPush, baselineFromData, baselineMatches, computeSyncDelta, emptyBaseline, settingsOnlyDelta, type SyncBaseline, type SyncDelta } from './syncDelta'
 import { detectChatConflicts, recordSyncConflicts } from './syncConflicts'
 import { shapeSyncData, type SyncShapeOptions } from './syncShaping'
@@ -314,7 +314,7 @@ export function applySyncData(data: SyncData): void {
   // repair left to do here is a pointer whose chat the merge deleted: the real
   // pointer is only known at this boundary, not in the pure merge.
   const current = useS.getState() as unknown as { chat?: unknown; newChatPending?: unknown; activeProject?: unknown; draft?: unknown; drafts?: unknown; busy?: unknown; notice?: unknown; flashMsg?: unknown; researchPanel?: unknown }
-  const settings = { ...data.settings }
+  const settings = dropRetiredSettings({ ...data.settings })
   // Full snapshots from older clients may contain live-only fields. Filter at
   // the final write boundary as well as during normal snapshot creation.
   for (const key of SYNC_LIVE_ONLY) delete settings[key]

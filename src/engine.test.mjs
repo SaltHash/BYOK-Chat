@@ -1273,13 +1273,13 @@ test('readAtt decodes UTF-16 and Windows-1252 text instead of replacement charac
   if (c.ok) assert.equal(c.att.text, 'café')
 })
 
-test('readAtt honours the configurable message-wide file budget', async () => {
+test('readAtt enforces the fixed message-wide file budget', async () => {
   const file = (text) => new File([text], 'notes.txt', { type: 'text/plain' })
-  const roomy = await readAtt(file('small'), 60000, { totalChars: 200000 })
+  const roomy = await readAtt(file('small'), 60000)
   assert.equal(roomy.ok, true)
-  const full = await readAtt(file('small'), 500000, { totalChars: 500000 })
+  const full = await readAtt(file('small'), 500000)
   assert.equal(full.ok, false)
-  if (!full.ok) assert.match(full.message, /Raise the limit in Settings/)
+  if (!full.ok) assert.match(full.message, /limit 500k/)
 })
 
 test('history estimates use the built prompt once instead of t plus full plus ctx', () => {

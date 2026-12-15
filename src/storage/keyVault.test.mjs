@@ -36,7 +36,7 @@ const liveState = () => ({
   ],
   shares: [{ id: 's1', token: 'share-token-secret' }, { id: 's2', token: '' }],
   codeRun: { sandbox: { piston: { key: 'sandbox-secret' }, judge0: { key: '' } } },
-  prefs: { fontBody: 'system' },
+  prefs: { enterSends: true },
   chats: [{ id: 'c1', msgs: [] }],
 })
 

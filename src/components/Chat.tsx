@@ -2065,7 +2065,6 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'f') return
-      if (s.prefs.customSearch === false) return
       if (!c?.msgs.length) return
       if (document.querySelector('[role="dialog"]')) return
       e.preventDefault()
@@ -2074,7 +2073,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     }
     window.addEventListener('keydown', f)
     return () => window.removeEventListener('keydown', f)
-  }, [c?.msgs.length, s.prefs.customSearch])
+  }, [c?.msgs.length])
 
   /* Selected assistant text offers a reply-with-quote action right where the
    * reader selected it: the conversational gesture that used to require
@@ -2170,7 +2169,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
         ) : (
         <>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {findOpen && s.prefs.customSearch !== false && (
+          {findOpen && (
             <div className="absolute inset-x-3 top-3 z-30 mx-auto flex w-full max-w-xl items-center gap-3 rounded-2xl border border-bor bg-surf p-3 shadow-2xl">
               <Search size={20} className="ml-1 shrink-0 text-mu" aria-hidden="true" />
               <Input id="chat-find" value={findQ} set={setFindQ} placeholder="Find in conversation" aria-label="Find in conversation" size="lg" tone="none" onKeyDown={(e) => {

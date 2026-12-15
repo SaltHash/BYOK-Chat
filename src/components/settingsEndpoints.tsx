@@ -254,8 +254,8 @@ function EndpointWizard({ close }: { close: () => void }) {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   // The dialog mirrors the composer's model picker so the two read as the same
-  // size: same width, and the Menu height preference as its height.
-  const pickerHeight = useS((st) => st.prefs.modelPickerHeight ?? 480)
+  // size: same width and the same fixed 480px menu height.
+  const pickerHeight = 480
 
   // A preset that carries its own URL needs no connection step at all.
   const custom = !PRE[preset]?.[1]

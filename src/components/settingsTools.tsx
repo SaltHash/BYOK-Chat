@@ -10,7 +10,7 @@ import { Card, helperEffortLabel } from './settingsPrimitives'
 import { Anchor, Panel, Section, SettingRow } from './settingsPrimitives'
 import { useFlipAnimate } from './dnd'
 import { BLANK_IMAGE_GEN, IMAGE_SIZES, normImageGen } from '../imagegen'
-import { BLANK_CODE_RUN, CODE_OUTPUT_MAX, CODE_TIMEOUT_MAX, CODE_TIMEOUT_MIN, normCodeRun, PYODIDE_DEFAULT_URL } from '../codesandbox'
+import { BLANK_CODE_RUN, normCodeRun } from '../codesandbox'
 import { SANDBOX_PROVIDERS, availableCodeLanguages, sandboxConfigured, codeLangLabelOf, E2B_DEFAULT_BASE, E2B_DEFAULT_HOST, E2B_DEFAULT_TEMPLATE, PISTON_DEFAULT_BASE, JUDGE0_DEFAULT_BASE, type SandboxProvider } from '../sandbox'
 import { useVaultLocked } from '../storage/vaultRuntime'
 
@@ -98,14 +98,13 @@ function CodeRunCard() {
   const setPiston = (p: Partial<typeof sb.piston>) => setSandbox({ piston: { ...sb.piston, ...p } })
   const setJudge0 = (p: Partial<typeof sb.judge0>) => setSandbox({ judge0: { ...sb.judge0, ...p } })
   const setCustom = (p: Partial<typeof sb.custom>) => setSandbox({ custom: { ...sb.custom, ...p } })
-  const secs = c.timeoutMs / 1000
   const langs = availableCodeLanguages(c)
   const ready = sandboxConfigured(sb)
   const providerLabel = SANDBOX_PROVIDERS.find((p) => p.id === provider)?.label ?? 'This browser'
   const langsText = langs.length ? langs.map((l) => codeLangLabelOf(l)).join(' and ') : 'not configured'
   return (
     <Anchor id="code-execution">
-      <Card icon={Code2} title="Code execution" sub={c.on ? `@run_code · ${providerLabel} · ${langsText} · ${secs}s limit` : '@run_code · Off'} muted={!c.on} right={<Toggle on={c.on} set={(on) => set({ on })} label="Allow code execution" />}>
+      <Card icon={Code2} title="Code execution" sub={c.on ? `@run_code · ${providerLabel} · ${langsText}` : '@run_code · Off'} muted={!c.on} right={<Toggle on={c.on} set={(on) => set({ on })} label="Allow code execution" />}>
         <Anchor id="code-sandbox">
           <Field label="Where code runs">
             <Sel
@@ -171,16 +170,6 @@ function CodeRunCard() {
             <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">The endpoint receives <code>{`{ language, code, timeout_ms }`}</code> and should answer with JSON containing <code>stdout</code> (or <code>output</code>), optionally <code>stderr</code>, <code>exit_code</code>, <code>result</code> and <code>error</code>. To support attached files, also accept <code>{`{ files: [{ name, content_base64 }], outputs }`}</code> and return created files as <code>{`{ files: [{ name, content_base64 }] }`}</code>. Modal, Daytona, Riza and a home server all fit.</p>
           </>
         )}
-        <Anchor id="code-timeout">
-          <Field label={`Time limit · ${secs}s`}>
-            <RangeSlider label="Code time limit" min={CODE_TIMEOUT_MIN / 1000} max={CODE_TIMEOUT_MAX / 1000} step={1} value={secs} valueText={`${secs} second${secs === 1 ? '' : 's'}`} set={(n) => set({ timeoutMs: Math.round(n) * 1000 })} className="w-full" />
-          </Field>
-        </Anchor>
-        <Anchor id="code-output">
-          <Field label="Output limit" row>
-            <Sel value={String(c.maxOutput)} set={(v) => set({ maxOutput: Number(v) })} opts={[['5000', '5k characters'], ['20000', '20k characters'], ['50000', '50k characters'], [String(CODE_OUTPUT_MAX), '100k characters (max)']]} />
-          </Field>
-        </Anchor>
         {provider === 'local' && <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 text-sm font-medium">Enable Python</div>
           <Toggle on={c.python} set={(python) => set({ python })} label="Allow Python code execution" />
@@ -192,18 +181,13 @@ function CodeRunCard() {
               <Toggle on={c.pyPackages} set={(pyPackages) => set({ pyPackages })} label="Load Python packages on demand" />
             </div>
           </Anchor>
-          <Anchor id="code-pyodide-url">
-            <Field label="Pyodide URL">
-              <Input value={c.pyodideUrl} set={(pyodideUrl) => set({ pyodideUrl })} placeholder={PYODIDE_DEFAULT_URL} />
-            </Field>
-          </Anchor>
-          <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">Python runs locally, but its runtime can reach the network through its JavaScript bridge. Only keep Python enabled if you trust code the model writes. Pyodide URL changes apply to the next run.</p>
+          <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">Python runs locally, but its runtime can reach the network through its JavaScript bridge. Only keep Python enabled if you trust code the model writes.</p>
         </>}
         <div className="flex items-center justify-between gap-3 rounded-lg border border-bor/60 bg-bg p-2.5">
           <div className="min-w-0 text-sm font-medium">Require approval</div>
           <Toggle on={!!s.toolApproval.run_code} set={(v) => s.patch({ toolApproval: { ...s.toolApproval, run_code: v } })} label="Require approval for code execution" />
         </div>
-        <div className="flex justify-end"><Btn v="soft" icon={RotateCcw} onClick={() => s.patch({ codeRun: { ...BLANK_CODE_RUN, on: c.on, sandbox: { ...sb, provider } } })}>Reset limits</Btn></div>
+        <div className="flex justify-end"><Btn v="soft" icon={RotateCcw} onClick={() => s.patch({ codeRun: { ...BLANK_CODE_RUN, on: c.on, sandbox: { ...sb, provider } } })}>Reset code execution</Btn></div>
       </Card>
     </Anchor>
   )
@@ -335,11 +319,6 @@ export function ToolsTab() {
             <div className="flex items-center gap-1.5 text-sm font-medium">Require approval</div>
             <Toggle on={!!s.toolApproval[k]} set={(v) => s.patch({ toolApproval: { ...s.toolApproval, [k]: v } })} label={`Require approval for ${n}`} />
           </div>
-          {k === 'workspace_upsert' && <Anchor id="workspace-view"><div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
-            <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Default view for workspace tiles</div><Seg v={s.workspacePrefs?.defaultView ?? 'pinned'} set={(defaultView) => s.patch({ workspacePrefs: { ...s.workspacePrefs, defaultView } })} opts={[['pinned', 'Pinned'], ['latest', 'Latest']]} /></div>
-            <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Auto-open workspace panel</div><Toggle on={s.workspacePrefs?.autoOpen ?? true} set={(autoOpen) => s.patch({ workspacePrefs: { ...s.workspacePrefs, autoOpen } })} label="Auto-open workspace panel" /></div>
-            <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Auto-follow active file</div><Toggle on={s.workspacePrefs?.autoFollow ?? true} set={(autoFollow) => s.patch({ workspacePrefs: { ...s.workspacePrefs, autoFollow } })} label="Auto-follow active file" /></div>
-          </div></Anchor>}
           {k === 'search' && <div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
             <Anchor id="search-provider">
             <Field label="API provider" row>
@@ -360,26 +339,6 @@ export function ToolsTab() {
             <Anchor id="search-max-results">
             <Field label={`Results per search · ${search.maxResults}`}>
               <RangeSlider label="Results per search" min={1} max={10} step={1} value={search.maxResults} valueText={`${search.maxResults} result${search.maxResults === 1 ? '' : 's'}`} set={(maxResults) => setSearch({ maxResults: Math.round(maxResults) })} className="w-full" />
-            </Field>
-            </Anchor>
-            <Anchor id="search-timeout">
-            <Field label={`Request timeout · ${(search.timeoutMs / 1000).toFixed(search.timeoutMs % 1000 ? 1 : 0)}s`}>
-              <RangeSlider label="Request timeout" min={1000} max={30000} step={1000} value={search.timeoutMs} valueText={`${(search.timeoutMs / 1000).toFixed(search.timeoutMs % 1000 ? 1 : 0)} seconds`} set={(timeoutMs) => setSearch({ timeoutMs: Math.round(timeoutMs) })} className="w-full" />
-            </Field>
-            </Anchor>
-            <Anchor id="search-snippet">
-            <Field label={`Snippet length · ${search.maxSnippetChars} characters`}>
-              <RangeSlider label="Snippet length" min={200} max={3000} step={100} value={search.maxSnippetChars} valueText={`${search.maxSnippetChars.toLocaleString()} characters`} set={(maxSnippetChars) => setSearch({ maxSnippetChars: Math.round(maxSnippetChars) })} className="w-full" />
-            </Field>
-            </Anchor>
-            <Anchor id="search-retries">
-            <Field label="Retries" row>
-              <Sel value={String(search.maxRetries)} set={(v) => setSearch({ maxRetries: Number(v) })} opts={[['0', '0 · none'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 · max']]} />
-            </Field>
-            </Anchor>
-            <Anchor id="search-retry-delay">
-            <Field label="Retry base delay" row>
-              <Sel value={String(search.retryBaseMs)} set={(v) => setSearch({ retryBaseMs: Number(v) })} opts={[['50', '50ms'], ['100', '100ms'], ['300', '300ms'], ['500', '500ms'], ['1000', '1s'], ['2000', '2s · max']]} />
             </Field>
             </Anchor>
             <Anchor id="citations">
@@ -429,26 +388,6 @@ export function ToolsTab() {
               </p>
               </Anchor>
             )}
-            <Anchor id="fetch-timeout">
-            <Field label={`Page request timeout · ${(search.fetchTimeoutMs / 1000).toFixed(search.fetchTimeoutMs % 1000 ? 1 : 0)}s`}>
-              <RangeSlider label="Page request timeout" min={1000} max={30000} step={1000} value={search.fetchTimeoutMs} valueText={`${(search.fetchTimeoutMs / 1000).toFixed(search.fetchTimeoutMs % 1000 ? 1 : 0)} seconds`} set={(fetchTimeoutMs) => setSearch({ fetchTimeoutMs: Math.round(fetchTimeoutMs) })} className="w-full" />
-            </Field>
-            </Anchor>
-            <Anchor id="fetch-chars">
-            <Field label={`Text kept per page · ${(search.fetchMaxChars / 1000).toFixed(search.fetchMaxChars % 1000 ? 1 : 0)}k characters`}>
-              <RangeSlider label="Text kept per page" min={1000} max={50000} step={1000} value={search.fetchMaxChars} valueText={`${search.fetchMaxChars.toLocaleString()} characters`} set={(fetchMaxChars) => setSearch({ fetchMaxChars: Math.round(fetchMaxChars) })} className="w-full" />
-            </Field>
-            </Anchor>
-            <Anchor id="fetch-retries">
-            <Field label="Page retries" row>
-              <Sel value={String(search.fetchMaxRetries)} set={(v) => setSearch({ fetchMaxRetries: Number(v) })} opts={[['0', '0 · none'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 · max']]} />
-            </Field>
-            </Anchor>
-            <Anchor id="fetch-retry-delay">
-            <Field label="Page retry base delay" row>
-              <Sel value={String(search.fetchRetryBaseMs)} set={(v) => setSearch({ fetchRetryBaseMs: Number(v) })} opts={[['50', '50ms'], ['100', '100ms'], ['300', '300ms'], ['500', '500ms'], ['1000', '1s'], ['2000', '2s · max']]} />
-            </Field>
-            </Anchor>
           </div>}
         </Card>
         </Anchor>

@@ -15,11 +15,10 @@ export type DocPrefs = {
   ocr: OcrMode
   ocrEp: string
   ocrModel: string
-  perFileChars: number
-  totalChars: number
-  /** Keep real file names out of the prompt (neutral `file-1.pdf` aliases). */
-  privateNames: boolean
 }
+/** Fixed text budgets: 60k characters per document, 500k across one message. */
+export const DOC_PER_FILE_CHARS = 60000
+export const DOC_TOTAL_CHARS = 500000
 export const BLANK_DOCS: DocPrefs = {
   pdfText: true,
   office: true,
@@ -27,9 +26,6 @@ export const BLANK_DOCS: DocPrefs = {
   ocr: 'auto',
   ocrEp: '',
   ocrModel: '',
-  perFileChars: 60000,
-  totalChars: 500000,
-  privateNames: true,
 }
 export const normDocs = (v: any): DocPrefs => ({
   pdfText: v?.pdfText !== false,
@@ -38,9 +34,6 @@ export const normDocs = (v: any): DocPrefs => ({
   ocr: v?.ocr === 'always' ? 'always' : v?.ocr === 'off' ? 'off' : 'auto',
   ocrEp: typeof v?.ocrEp === 'string' ? v.ocrEp : '',
   ocrModel: typeof v?.ocrModel === 'string' ? v.ocrModel : '',
-  perFileChars: Math.min(200000, Math.max(5000, Math.floor(Number(v?.perFileChars) || 60000))),
-  totalChars: Math.min(1000000, Math.max(50000, Math.floor(Number(v?.totalChars) || 500000))),
-  privateNames: v?.privateNames !== false,
 })
 
 export const DOC_MAX_ENTRIES = 25

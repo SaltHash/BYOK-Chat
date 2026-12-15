@@ -18,6 +18,7 @@
  * No DOM, no store imports. */
 
 import { isObj } from './lean'
+import { RETIRED_FIELDS, withoutRetiredFields, withoutRetiredPrefs } from '../configIO'
 
 export type SyncMergeMode = 'merge' | 'remote' | 'local'
 
@@ -34,6 +35,18 @@ type AnyChat = { id?: unknown; title?: unknown; folder?: unknown; msgs?: unknown
 const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const asObj = (v: unknown): Obj => (isObj(v) ? v : {})
 const asStrArr = (v: unknown): string[] => asArr(v).filter((x): x is string => typeof x === 'string')
+
+/** Retired settings that older clients may still carry. Drop them from merged
+ *  and adopted settings so a synced copy cannot keep dead controls alive. */
+export function dropRetiredSettings(settings: Obj): Obj {
+  const out: Obj = { ...settings }
+  if (isObj(out.prefs)) out.prefs = withoutRetiredPrefs(asObj(out.prefs))
+  for (const key of ['search', 'docPrefs', 'codeRun'] as const) {
+    if (!isObj(out[key])) continue
+    out[key] = withoutRetiredFields(key, asObj(out[key]))
+  }
+  return out
+}
 
 /** The message ids of a chat when every message carries a stable one. `null`
  *  means the chat cannot be compared by sequence and must be treated as a
@@ -348,6 +361,7 @@ export function mergeSearch(local: unknown, remote: unknown): Obj {
   const l = asObj(local)
   const r = asObj(remote)
   const search: Obj = { ...l, ...r }
+  for (const k of RETIRED_FIELDS.search) delete search[k]
   let incomingCreds = false
   const keys = { ...asObj(l.keys) }
   for (const [id, value] of Object.entries(asObj(r.keys))) {
@@ -572,7 +586,7 @@ export function mergeSettings(local: Obj, remote: Obj, projects: Obj[]): Obj {
   // Older clients only know `folders`; keep the key in lockstep so mixed
   // versions still sync the grouping.
   out.folders = projects
-  return out
+  return dropRetiredSettings(out)
 }
 
 /* ---- selected revision ---- */
@@ -632,10 +646,10 @@ export function mergeSyncData(local: SyncData, remote: SyncData, mode: SyncMerge
     // indistinguishable from an old cloud copy that still has it. Keep the
     // newer model-list edit on shared endpoints.
     const settings = keepLocalModelEdits(local.settings.eps, keepLocalProjectFileText(local.settings.projects ?? local.settings.folders, adopted))
-    return { settings: resolveChatPointer(local.settings.chat, settings, remote.chats), chats: keepLocalChatsLogs(local.chats, remote.chats), workspaces: { ...asObj(remote.workspaces) }, selectedRevision: { ...asObj(remote.selectedRevision) } }
+    return { settings: dropRetiredSettings(resolveChatPointer(local.settings.chat, settings, remote.chats)), chats: keepLocalChatsLogs(local.chats, remote.chats), workspaces: { ...asObj(remote.workspaces) }, selectedRevision: { ...asObj(remote.selectedRevision) } }
   }
   if (mode === 'local') {
-    return { settings: resolveChatPointer(local.settings.chat, { ...remote.settings, ...local.settings }, local.chats), chats: local.chats, workspaces: { ...asObj(local.workspaces) }, selectedRevision: { ...asObj(local.selectedRevision) } }
+    return { settings: dropRetiredSettings(resolveChatPointer(local.settings.chat, { ...remote.settings, ...local.settings }, local.chats)), chats: local.chats, workspaces: { ...asObj(local.workspaces) }, selectedRevision: { ...asObj(local.selectedRevision) } }
   }
   // Projects were renamed from folders; accept either key from a remote or
   // local snapshot and always emit the new one (plus the legacy alias).
@@ -647,5 +661,5 @@ export function mergeSyncData(local: SyncData, remote: SyncData, mode: SyncMerge
   const workspaces = mergeWorkspaces(local.workspaces, remote.workspaces)
   const settings = mergeSettings(local.settings, remote.settings, projects)
   const selectedRevision = mergeSelectedRevision(local.selectedRevision, remote.selectedRevision, workspaces)
-  return { settings: resolveChatPointer(local.settings.chat, settings, chats), chats, workspaces, selectedRevision }
+  return { settings: dropRetiredSettings(resolveChatPointer(local.settings.chat, settings, chats)), chats, workspaces, selectedRevision }
 }
