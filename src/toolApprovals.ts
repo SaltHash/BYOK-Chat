@@ -38,12 +38,14 @@ export function normToolMode(value: unknown): ToolMode {
   return TOOL_MODES.some((m) => m.id === value) ? value as ToolMode : DEFAULT_TOOL_MODE
 }
 
-/** Keep only explicit true flags, so an imported or older store cannot make a
- *  tool ask because of a truthy string or object. */
+/** Keep only explicit booleans, so an imported or older store cannot make a
+ *  tool ask because of a truthy string or object. An explicit false is kept:
+ *  it is how "Always allow" remembers a tool that asks by default, and
+ *  dropping it while merging the defaults would silently turn asking back on. */
 export function normToolApproval(value: unknown): Record<string, boolean> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, boolean> = {}
-  for (const [name, on] of Object.entries(value as Record<string, unknown>)) if (on === true) out[name] = true
+  for (const [name, on] of Object.entries(value as Record<string, unknown>)) if (on === true || on === false) out[name] = on
   return out
 }
 
