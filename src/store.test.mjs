@@ -21,6 +21,18 @@ test('drafts are remembered per chat and never leak across chats', () => {
   assert.equal(s().draft, 'b draft')
 })
 
+test('switching chats while setting a draft stores it on the chat being opened', () => {
+  const s = () => useS.getState()
+  seed()
+  s().patch({ draft: 'outgoing' })
+  s().patch({ chat: 'b', draft: 'incoming' })
+  assert.equal(s().draft, 'incoming')
+  assert.equal(s().drafts.b, 'incoming')
+  assert.equal(s().drafts.a, 'outgoing')
+  s().patch({ chat: 'a' })
+  assert.equal(s().draft, 'outgoing')
+})
+
 /* "Never" must not keep a draft anywhere: the in-memory stash is dropped too,
  * so a chat switch cannot resurrect text typed in a previous chat (a reload
  * used to be the only thing that cleared it). */
