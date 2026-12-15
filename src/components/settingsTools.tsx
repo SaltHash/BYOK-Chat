@@ -7,7 +7,7 @@ import { TOOLS, orderTools } from '../meta'
 import { ToolAccessCard } from './ToolAccess'
 import { Btn, Field, Input, Sel, Toggle, Seg, RangeSlider, Checkbox, Dialog } from './ui'
 import { Card, helperEffortLabel } from './settingsPrimitives'
-import { Anchor, Panel, Section } from './settingsPrimitives'
+import { Anchor, Panel, Section, SettingRow } from './settingsPrimitives'
 import { useFlipAnimate } from './dnd'
 import { BLANK_IMAGE_GEN, IMAGE_SIZES, normImageGen } from '../imagegen'
 import { BLANK_CODE_RUN, CODE_OUTPUT_MAX, CODE_TIMEOUT_MAX, CODE_TIMEOUT_MIN, normCodeRun, PYODIDE_DEFAULT_URL } from '../codesandbox'
@@ -74,7 +74,7 @@ function ImageGenCard() {
             <Sel value={String(g.count)} set={(v) => set({ count: Number(v) })} opts={[['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']]} />
           </Field>
         </div>
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-bg p-2.5">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-bor/60 bg-bg p-2.5">
           <div className="min-w-0 text-sm font-medium">Require approval</div>
           <Toggle on={!!s.toolApproval.generate_image} set={(v) => s.patch({ toolApproval: { ...s.toolApproval, generate_image: v } })} label="Require approval for image generation" />
         </div>
@@ -199,7 +199,7 @@ function CodeRunCard() {
           </Anchor>
           <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">Python runs locally, but its runtime can reach the network through its JavaScript bridge. Only keep Python enabled if you trust code the model writes. Pyodide URL changes apply to the next run.</p>
         </>}
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-bg p-2.5">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-bor/60 bg-bg p-2.5">
           <div className="min-w-0 text-sm font-medium">Require approval</div>
           <Toggle on={!!s.toolApproval.run_code} set={(v) => s.patch({ toolApproval: { ...s.toolApproval, run_code: v } })} label="Require approval for code execution" />
         </div>
@@ -307,22 +307,21 @@ export function ToolsTab() {
   }, [layoutKey])
   return (
     <Panel id="tools">
-      <Section title="Execution">
+      <Section title="Execution" hint="How freely tools may run, and where generated code executes.">
       <ToolAccessCard />
       <ToolLimitCard />
       <CodeRunCard />
       </Section>
-      <Section title="Capabilities">
+      <Section title="Capabilities" hint="Optional tools that create media or run a deeper research pass.">
       <ImageGenCard />
       <Anchor id="deep-research">
       <Card icon={Brain} title="Deep research" sub="Start it from the composer's + menu" />
       </Anchor>
       </Section>
-      <Section title="Tools">
-      <div className="flex items-center justify-between gap-3 rounded-xl bg-surf p-3">
-        <div className="flex min-w-0 items-center gap-1.5 text-sm font-medium">Ask before enabling device tools</div>
+      <Section title="Available tools">
+      <SettingRow label="Ask before enabling device tools" hint="Location, clipboard, date and time ask once before they switch on.">
         <Toggle on={!consent} set={(v) => s.patch({ toolConsent: !v })} label="Ask before enabling device tools" />
-      </div>
+      </SettingRow>
       {listed.map(([k, n, I, u, d, p]) => (
         <div key={k} ref={(el) => { if (el) cardEls.current.set(k, el); else cardEls.current.delete(k) }}>
         <Anchor id={`tool-${k}`}>
@@ -332,16 +331,16 @@ export function ToolsTab() {
             <Toggle on={!!s.tools[k]} set={(v) => toggleTool(k, v)} label={`Enable ${n} tool`} />
           </>
         }>
-          <div className="flex items-center justify-between gap-3 rounded-lg bg-bg p-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-bor/60 bg-bg p-2.5">
             <div className="flex items-center gap-1.5 text-sm font-medium">Require approval</div>
             <Toggle on={!!s.toolApproval[k]} set={(v) => s.patch({ toolApproval: { ...s.toolApproval, [k]: v } })} label={`Require approval for ${n}`} />
           </div>
-          {k === 'workspace_upsert' && <Anchor id="workspace-view"><div className="space-y-3 rounded-xl bg-bg p-3">
+          {k === 'workspace_upsert' && <Anchor id="workspace-view"><div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
             <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Default view for workspace tiles</div><Seg v={s.workspacePrefs?.defaultView ?? 'pinned'} set={(defaultView) => s.patch({ workspacePrefs: { ...s.workspacePrefs, defaultView } })} opts={[['pinned', 'Pinned'], ['latest', 'Latest']]} /></div>
             <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Auto-open workspace panel</div><Toggle on={s.workspacePrefs?.autoOpen ?? true} set={(autoOpen) => s.patch({ workspacePrefs: { ...s.workspacePrefs, autoOpen } })} label="Auto-open workspace panel" /></div>
             <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Auto-follow active file</div><Toggle on={s.workspacePrefs?.autoFollow ?? true} set={(autoFollow) => s.patch({ workspacePrefs: { ...s.workspacePrefs, autoFollow } })} label="Auto-follow active file" /></div>
           </div></Anchor>}
-          {k === 'search' && <div className="space-y-3 rounded-xl bg-bg p-3">
+          {k === 'search' && <div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
             <Anchor id="search-provider">
             <Field label="API provider" row>
               <Sel value={search.provider} set={(provider) => { setShowSearchKey(false); setSearch({ provider: provider as typeof search.provider }) }} opts={SEARCH_PROVIDERS.map(([id, label]) => [id, label] as [string, string])} />
@@ -384,7 +383,7 @@ export function ToolsTab() {
             </Field>
             </Anchor>
             <Anchor id="citations">
-            <div className="space-y-3 rounded-xl bg-surf p-3">
+            <div className="space-y-3 rounded-xl border border-bor/60 bg-surf/40 p-3">
               <div className="text-sm font-medium">Sources & transparency</div>
               <Field label="Inline citations" row>
                 <Seg v={search.citeStyle} set={(citeStyle) => setSearch({ citeStyle })} opts={[['off', 'Off'], ['pills', 'Pills'], ['links', 'Links']]} />
@@ -394,7 +393,7 @@ export function ToolsTab() {
             </div>
             </Anchor>
           </div>}
-          {k === 'fetch_page' && <div className="space-y-3 rounded-xl bg-bg p-3">
+          {k === 'fetch_page' && <div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
             <Anchor id="page-reader">
             <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Page reader</div><Toggle on={search.reader} set={(reader) => setSearch({ reader })} label="Page reader" /></div>
             </Anchor>
@@ -475,7 +474,7 @@ export function ToolsTab() {
                   ? (featOn(s, 'memory') ? (s.memoryPrefs.enabled ? 'Offered while the memory tool is enabled' : 'Idle: the memory tool is disabled in Memory settings') : 'Idle: the Memory feature is off')
                   : ''
               return (
-                <div key={name} className="space-y-1 rounded-xl bg-bg p-3">
+                <div key={name} className="space-y-1 rounded-xl border border-bor/60 bg-bg p-3">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     <span className="font-mono">{name}</span>
                     <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-mu">{live ? <ShieldCheck size={14} className="text-ac" /> : <Shield size={14} />}{live ? 'Allowed' : 'Off'}</span>

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { useS, useSConfig, isPlaylistRef, modelsOf, modelNameOf, splitHelperRef, type Kind } from '../store'
-import { SETTINGS_TABS, settingDomId } from '../settingsCatalog'
+import { settingDomId } from '../settingsCatalog'
 import { Btn, cx, type Ic } from './ui'
 import { SortableList, type SortHandleProps, type SortItemApi } from './dnd'
 
@@ -15,29 +15,34 @@ export function Anchor({ id, children }: { id: string; children: ReactNode }) {
   return <div id={settingDomId(id)} data-anchor={id} className="scroll-mt-6">{children}</div>
 }
 
-/** A titled group of related settings inside a tab. `hint` is the one line that
- *  says what the group is for, so a row's label can stay short. */
+/** A titled group of related settings inside a tab: one card on the settings
+ *  pane, with hairline rows connected inside it. The tinted header names the
+ *  group and says what it is for, so rows can stay short. */
 export function Section({ title, hint, children }: { title?: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <section>
+    <section className="settings-section rounded-2xl border border-bor/80 bg-bg">
       {(title || hint) && (
-        <div className="pb-2">
-          {title && <h3 className="font-display text-[12px] font-semibold uppercase tracking-[0.1em] text-mu">{title}</h3>}
-          {hint && <p className="mt-1 text-xs leading-relaxed text-mu">{hint}</p>}
-        </div>
+        <header className="rounded-t-2xl border-b border-bor/60 bg-surf/50 px-4 py-3.5 sm:px-5">
+          {title && <h4 className="font-display text-[15px] font-semibold leading-5 text-tx">{title}</h4>}
+          {hint && <p className={cx('max-w-[70ch] text-xs leading-relaxed text-mu', title && 'mt-1')}>{hint}</p>}
+        </header>
       )}
-      {/* Hairlines between rows instead of a card per setting. */}
-      <div className="divide-y divide-bor">{children}</div>
+      {/* Hairlines between rows, with enough inset that fields never touch the card edge. */}
+      <div className="settings-section-body divide-y divide-bor/60 px-4 sm:px-5">{children}</div>
     </section>
   )
 }
 
-/** Label on the left, control on the right. The shared shape for settings. */
-export function SettingRow({ label, children, className = '' }: { label: ReactNode; children: ReactNode; className?: string }) {
+/** Label on the left, control on the right. The shared shape for settings.
+ *  The label keeps a readable measure and the controls wrap under it narrow. */
+export function SettingRow({ label, hint, children, className = '' }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className={`flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 ${className}`}>
-      <div className="min-w-0 text-sm">{label}</div>
-      <div className="ml-auto flex shrink-0 items-center justify-end gap-2">{children}</div>
+    <div className={cx('flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-2.5 py-3.5', className)}>
+      <div className="min-w-0 flex-1 basis-48">
+        <div className="text-sm leading-5 text-tx">{label}</div>
+        {hint && <p className="mt-0.5 max-w-[58ch] text-xs leading-relaxed text-mu">{hint}</p>}
+      </div>
+      <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">{children}</div>
     </div>
   )
 }
@@ -53,16 +58,15 @@ export function fadeDurationLabel(ms: number): string {
 
 export function Panel({ id, k, n, add, addId, children }: { id: string; k?: Kind; n?: number; add?: string; addId?: string; children: ReactNode }) {
   const a = useS((s) => s.add)
-  const t = SETTINGS_TABS.find((x) => x[0] === id)!
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {(k || add) && (
-        <div className="flex items-center gap-3">
-          <h2 className="flex-1 text-sm font-medium">{t[1]}</h2>
-          {k && <Anchor id={addId ?? `add-${id}`}><Btn v="soft" icon={Plus} onClick={() => a(k)}>{add}</Btn></Anchor>}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="flex-1" />
+          {k && <Anchor id={addId ?? `add-${id}`}><Btn v="solid" icon={Plus} onClick={() => a(k)}>{add}</Btn></Anchor>}
         </div>
       )}
-      {n === 0 && <p className="py-8 text-center text-sm text-mu">{id === 'eps' ? 'No endpoints yet. Add one above to get started.' : 'Nothing here yet.'}</p>}
+      {n === 0 && <p className="rounded-2xl border border-dashed border-bor px-4 py-7 text-center text-sm text-mu">{id === 'eps' ? 'No endpoints yet. Add your first endpoint below.' : 'Nothing here yet.'}</p>}
       {children}
     </div>
   )
@@ -94,6 +98,7 @@ export function Card({ icon: I, title, sub, right, open0, open, onOpenChange, ha
   const setO = (v: boolean) => { setInner(v); onOpenChange?.(v) }
   const hasBody = children != null && children !== false
   const anchorKey = useMemo(() => collectAnchors(children).join('|'), [children])
+  const bodyId = `${useId().replace(/:/g, '')}-card-body`
   useEffect(() => {
     if (!anchorKey) return
     const ids = anchorKey.split('|')
@@ -105,22 +110,36 @@ export function Card({ icon: I, title, sub, right, open0, open, onOpenChange, ha
     return () => window.removeEventListener('byok:anchor', onRequest)
   }, [anchorKey])
   return (
-    <div>
-      <div className="flex items-center gap-3 py-3">
+    <div className="settings-card">
+      <div className="flex items-center gap-2.5 py-3.5 sm:gap-3">
         {handle && <span {...handle} title="Drag to reorder" className="dnd-handle -mr-1 cursor-grab text-mu"><GripVertical size={16} /></span>}
-        <div role={hasBody ? 'button' : undefined} tabIndex={hasBody ? 0 : undefined} onClick={hasBody ? () => setO(!o) : undefined} onKeyDown={hasBody ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setO(!o) } } : undefined} className={cx('flex min-w-0 flex-1 items-center gap-2.5 text-left', hasBody && 'cursor-pointer')}>
-          <I size={16} className={cx('shrink-0', muted ? 'text-mu/60' : 'text-mu')} />
-          <span className="min-w-0"><span className="block truncate text-sm font-medium">{title}</span>{sub && <span className="block truncate text-xs text-mu">{sub}</span>}</span>
+        <div
+          role={hasBody ? 'button' : undefined}
+          tabIndex={hasBody ? 0 : undefined}
+          aria-expanded={hasBody ? o : undefined}
+          aria-controls={hasBody ? bodyId : undefined}
+          onClick={hasBody ? () => setO(!o) : undefined}
+          onKeyDown={hasBody ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setO(!o) } } : undefined}
+          className={cx('group/card flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ac/40', hasBody && 'cursor-pointer')}
+        >
+          <span aria-hidden="true" className={cx('grid size-8 shrink-0 place-items-center rounded-lg border border-bor/60 bg-surf/50 transition-colors', muted ? 'text-mu/60' : 'text-mu', hasBody && 'group-hover/card:border-bor group-hover/card:bg-surf group-hover/card:text-tx')}>
+            <I size={15} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium leading-5 text-tx">{title}</span>
+            {sub && <span className="mt-0.5 block text-xs leading-4 text-mu">{sub}</span>}
+          </span>
         </div>
-        {right}
-        {hasBody && <Btn sm icon={ChevronRight} title={o ? 'Collapse' : 'Expand'} onClick={() => setO(!o)} className={cx('transition-transform', o && 'rotate-90')} />}
+        {right && <div className="flex shrink-0 items-center gap-1.5">{right}</div>}
+        {hasBody && <Btn sm icon={ChevronRight} title={o ? 'Collapse' : 'Expand'} aria-expanded={o} aria-controls={bodyId} onClick={() => setO(!o)} className={cx('transition-transform', o && 'rotate-90')} />}
       </div>
-      {hasBody && o && <div className="space-y-4 pb-4">{children}</div>}
+      {hasBody && o && <div id={bodyId} className="mb-4 space-y-3.5 rounded-xl border border-bor/70 bg-bg p-3.5 sm:p-4">{children}</div>}
     </div>
   )
 }
 
-/** Vertical reorder list for settings cards with continuous spatial reflow. */
+/** Vertical reorder list for settings cards: one connected stack with
+ *  hairline dividers, animated through SortableList's spatial reflow. */
 export function SortableCards({ k, ids, label, renderCard }: { k: Kind; ids: string[]; label: string; renderCard: (id: string, handle: SortHandleProps) => ReactNode }) {
   const reorder = useS((s) => s.reorder)
   return (
@@ -128,7 +147,7 @@ export function SortableCards({ k, ids, label, renderCard }: { k: Kind; ids: str
       ids={ids}
       onCommit={(from, to) => { if (from !== to) reorder(k, ids[from], ids[to]) }}
       label={label}
-      className="space-y-3"
+      className="divide-y divide-bor/60"
       renderItem={(id, api: SortItemApi) => renderCard(id, api.handleProps(`Reorder ${label}`))}
     />
   )

@@ -394,7 +394,7 @@ function PeriodBar({ period, from, to, range, records, now, setPeriod, setDates 
   setDates: (from: string, to: string) => void
 }) {
   return (
-    <div id={settingDomId('usage-period')} data-anchor="usage-period" className="sticky -top-4 z-10 -mx-1 space-y-2 rounded-xl border border-bor bg-bg p-3 pr-12 sm:-top-6 sm:pr-3" role="group" aria-label="Usage period">
+    <div id={settingDomId('usage-period')} data-anchor="usage-period" className="sticky top-2 z-10 -mx-1 space-y-2 rounded-xl border border-bor/80 bg-bg p-3 pr-12 shadow-sm max-sm:static sm:pr-3" role="group" aria-label="Usage period">
       <div className="space-y-2">
         <div>
           <div className="mb-1 text-xs font-medium text-mu">Period</div>
@@ -1417,11 +1417,6 @@ export function UsageStats({ onOpenChat }: { onOpenChat: (chatId: string, messag
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-3 pr-10">
-        <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 text-lg font-semibold"><TrendingUp size={20} className="text-ac" />Stats</h2>
-        </div>
-      </div>
       <SubNav view={ui.view} setView={setView} />
       <div className="sr-only" aria-live="polite">{ui.detail ? `${detail?.kind} detail open` : `${VIEWS.find(([k]) => k === ui.view)?.[1] ?? ''} view`}</div>
       <PeriodBar period={period} from={from} to={to} range={range} records={records} now={now} setPeriod={setPeriod} setDates={setDates} />
@@ -1464,9 +1459,9 @@ function Lifetime({ stats, resetOpen, setResetOpen }: {
   const clearUsageHistory = useS((s) => s.clearUsageHistory)
   const [clearOpen, setClearOpen] = useState(false)
   return (
-    <div className="space-y-3 border-t border-bor pt-4">
+    <div className="space-y-3 rounded-2xl border border-bor/80 bg-bg p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <h3 className="text-sm font-semibold">Lifetime counters</h3>
+        <h3 className="font-display text-[15px] font-semibold">Lifetime counters</h3>
         <span className="text-xs text-mu">since {new Date(stats.since).toLocaleDateString()}</span>
       </div>
       <Anchor id="lifetime-counters">
@@ -1474,8 +1469,7 @@ function Lifetime({ stats, resetOpen, setResetOpen }: {
           <Anchor id="tokens-sent"><div className="rounded-lg bg-surf px-3 py-2"><div className="flex items-center gap-1.5 text-xs text-mu"><ArrowUp size={12} className="text-ac" />Tokens sent</div><div className="text-lg font-semibold tabular-nums">{stats.tin.toLocaleString()}</div><div className="text-[11px] text-mu">{stats.explicitIn.toLocaleString()} explicit · {stats.historyIn.toLocaleString()} history</div></div></Anchor>
           <Anchor id="tokens-generated"><div className="rounded-lg bg-surf px-3 py-2"><div className="flex items-center gap-1.5 text-xs text-mu"><ArrowDown size={12} className="text-ac" />Tokens generated</div><div className="text-lg font-semibold tabular-nums">{stats.tout.toLocaleString()}</div><div className="text-[11px] text-mu">reply tokens, partial replies included</div></div></Anchor>
           <Anchor id="messages-sent"><div className="rounded-lg bg-surf px-3 py-2"><div className="flex items-center gap-1.5 text-xs text-mu"><MessageSquare size={12} className="text-ac" />Messages sent</div><div className="text-lg font-semibold tabular-nums">{stats.sent.toLocaleString()}</div><div className="text-[11px] text-mu">edited and resent included</div></div></Anchor>
-          <Anchor id="chats-started"><div className="rounded-lg bg-surf px-3 py-2"><div className="flex items-center gap-1.5 text-xs text-mu"><CalendarDays size={12} className="text-ac" />Chats started</div><div className="text-lg font-semibold tabular-nums">{stats.chats.toLocaleString()}</div><div className="text-[11px] text-mu">counted on the first message</div></div></Anchor>
-        </div>
+          <Anchor id="chats-started"><div className="rounded-lg bg-surf px-3 py-2"><div className="flex items-center gap-1.5 text-xs text-mu"><CalendarDays size={12} className="text-ac" />Chats started</div><div className="text-lg font-semibold tabular-nums">{stats.chats.toLocaleString()}</div><div className="text-[11px] text-mu">counted on the first message</div></div></Anchor>        </div>
       </Anchor>
       <p className="text-[11px] leading-4 text-mu">Lifetime counters start with this browser&rsquo;s first reply, so the recorded usage above can include older chats.</p>
       <Anchor id="keep-usage-history">

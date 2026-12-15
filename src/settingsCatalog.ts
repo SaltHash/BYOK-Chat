@@ -109,7 +109,7 @@ export const SETTINGS_GROUPS: { label: string; tabs: SettingsTabId[] }[] = [
   // switchboard that gates the rest, so it sits on its own above the groups.
   { label: '', tabs: ['features'] },
   { label: 'Essentials', tabs: ['look', 'chats', 'prompts', 'eps', 'tools'] },
-  { label: 'More', tabs: ['pls', 'skills', 'cmds', 'voice', 'mcp', 'memory', 'workspace', 'widgets', 'library', 'arena'] },
+  { label: 'Tools & workflow', tabs: ['pls', 'skills', 'cmds', 'voice', 'mcp', 'memory', 'workspace', 'widgets', 'library', 'arena'] },
   { label: 'System', tabs: ['keys', 'stats', 'data', 'adv'] },
 ]
 
