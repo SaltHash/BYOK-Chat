@@ -1026,7 +1026,7 @@ export async function readAtt(f: File, existingTxtChars = 0, docs = BLANK_DOCS):
   if (f.size > 2e7) return fail('too_large', `${f.name} is over 20 MB and was not attached.`)
   if (!img && !pdf) {
     const totalBudget = DOC_TOTAL_CHARS
-    if (existingTxtChars >= totalBudget) return fail('budget', `${f.name} was not attached: the message already carries ~${Math.round(existingTxtChars / 1000)}k characters of text files (limit ${Math.round(totalBudget / 1000)}k). Remove an attachment or start a new message.`)
+    if (existingTxtChars >= totalBudget) return fail('budget', `${f.name} was not attached: the message's text-file budget is full (limit ${Math.round(totalBudget / 1000)}k characters, already carrying ~${Math.round(existingTxtChars / 1000)}k). Remove an attachment or start a new message.`)
     const decoded = decodeTextBytes(new Uint8Array(await f.arrayBuffer()))
     const total = decoded.length
     // Use the same head/tail excerpt as extracted documents, so a long log or
