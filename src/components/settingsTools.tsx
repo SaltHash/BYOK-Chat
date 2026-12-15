@@ -74,7 +74,7 @@ function ImageGenCard() {
             <Sel value={String(g.count)} set={(v) => set({ count: Number(v) })} opts={[['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']]} />
           </Field>
         </div>
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-bor/60 bg-bg p-2.5">
+        <div className="flex items-center justify-between gap-3 border-t border-bor/55 pt-3">
           <div className="min-w-0 text-sm font-medium">Require approval</div>
           <Toggle on={!!s.toolApproval.generate_image} set={(v) => s.patch({ toolApproval: { ...s.toolApproval, generate_image: v } })} label="Require approval for image generation" />
         </div>
@@ -131,7 +131,7 @@ function CodeRunCard() {
               <div className="flex items-center gap-1.5 text-sm font-medium">Sandbox internet access</div>
               <Toggle on={sb.e2b.internet} set={(internet) => setE2b({ internet })} label="Allow the E2B sandbox internet access" />
             </div>
-            <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">Each run creates a sandbox from the template and deletes it afterwards. The template's preinstalled Python packages are available; other providers start from the standard library. Attached files can be copied into the sandbox, and files the code creates are returned as download links.</p>
+            <p role="note" className="border-l-2 border-bor py-0.5 pl-3 text-xs leading-relaxed text-mu">Each run creates a sandbox from the template and deletes it afterwards. The template's preinstalled Python packages are available; other providers start from the standard library. Attached files can be copied into the sandbox, and files the code creates are returned as download links.</p>
           </>
         )}
         {provider === 'piston' && (
@@ -160,14 +160,14 @@ function CodeRunCard() {
               <Field label="Python language id"><Input type="number" min={1} max={200} value={sb.judge0.pythonId} set={(v) => setJudge0({ pythonId: Number(v) || 71 })} /></Field>
               <Field label="JavaScript language id"><Input type="number" min={1} max={200} value={sb.judge0.javascriptId} set={(v) => setJudge0({ javascriptId: Number(v) || 63 })} /></Field>
             </div>
-            <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">Language ids differ between Judge0 installs; check your instance's /languages list. The defaults are CE ids for Python 3.8 and JavaScript (Node 12).</p>
+            <p role="note" className="border-l-2 border-bor py-0.5 pl-3 text-xs leading-relaxed text-mu">Language ids differ between Judge0 installs; check your instance's /languages list. The defaults are CE ids for Python 3.8 and JavaScript (Node 12).</p>
           </>
         )}
         {provider === 'custom' && (
           <>
             <Field label="Runner URL"><Input value={sb.custom.base} set={(base) => setCustom({ base })} placeholder="https://your-runner.example/run" /></Field>
             <Field label="Bearer token (optional)"><Input type="password" autoComplete="off" value={sb.custom.key} set={(key) => setCustom({ key })} placeholder="Sent as Authorization: Bearer …" disabled={locked} /></Field>
-            <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">The endpoint receives <code>{`{ language, code, timeout_ms }`}</code> and should answer with JSON containing <code>stdout</code> (or <code>output</code>), optionally <code>stderr</code>, <code>exit_code</code>, <code>result</code> and <code>error</code>. To support attached files, also accept <code>{`{ files: [{ name, content_base64 }], outputs }`}</code> and return created files as <code>{`{ files: [{ name, content_base64 }] }`}</code>. Modal, Daytona, Riza and a home server all fit.</p>
+            <p role="note" className="border-l-2 border-bor py-0.5 pl-3 text-xs leading-relaxed text-mu">The endpoint receives <code>{`{ language, code, timeout_ms }`}</code> and should answer with JSON containing <code>stdout</code> (or <code>output</code>), optionally <code>stderr</code>, <code>exit_code</code>, <code>result</code> and <code>error</code>. To support attached files, also accept <code>{`{ files: [{ name, content_base64 }], outputs }`}</code> and return created files as <code>{`{ files: [{ name, content_base64 }] }`}</code>. Modal, Daytona, Riza and a home server all fit.</p>
           </>
         )}
         {provider === 'local' && <div className="flex items-center justify-between gap-3">
@@ -181,9 +181,9 @@ function CodeRunCard() {
               <Toggle on={c.pyPackages} set={(pyPackages) => set({ pyPackages })} label="Load Python packages on demand" />
             </div>
           </Anchor>
-          <p role="note" className="rounded-lg bg-bg px-3 py-2 text-xs text-mu">Python runs locally, but its runtime can reach the network through its JavaScript bridge. Only keep Python enabled if you trust code the model writes.</p>
+          <p role="note" className="border-l-2 border-bor py-0.5 pl-3 text-xs leading-relaxed text-mu">Python runs locally, but its runtime can reach the network through its JavaScript bridge. Only keep Python enabled if you trust code the model writes.</p>
         </>}
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-bor/60 bg-bg p-2.5">
+        <div className="flex items-center justify-between gap-3 border-t border-bor/55 pt-3">
           <div className="min-w-0 text-sm font-medium">Require approval</div>
           <Toggle on={!!s.toolApproval.run_code} set={(v) => s.patch({ toolApproval: { ...s.toolApproval, run_code: v } })} label="Require approval for code execution" />
         </div>
@@ -315,11 +315,11 @@ export function ToolsTab() {
             <Toggle on={!!s.tools[k]} set={(v) => toggleTool(k, v)} label={`Enable ${n} tool`} />
           </>
         }>
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-bor/60 bg-bg p-2.5">
+          <div className="flex items-center justify-between gap-3 border-t border-bor/55 pt-3">
             <div className="flex items-center gap-1.5 text-sm font-medium">Require approval</div>
             <Toggle on={!!s.toolApproval[k]} set={(v) => s.patch({ toolApproval: { ...s.toolApproval, [k]: v } })} label={`Require approval for ${n}`} />
           </div>
-          {k === 'search' && <div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
+          {k === 'search' && <div className="space-y-3 border-t border-bor/55 pt-3">
             <Anchor id="search-provider">
             <Field label="API provider" row>
               <Sel value={search.provider} set={(provider) => { setShowSearchKey(false); setSearch({ provider: provider as typeof search.provider }) }} opts={SEARCH_PROVIDERS.map(([id, label]) => [id, label] as [string, string])} />
@@ -342,7 +342,7 @@ export function ToolsTab() {
             </Field>
             </Anchor>
             <Anchor id="citations">
-            <div className="space-y-3 rounded-xl border border-bor/60 bg-surf/40 p-3">
+            <div className="space-y-3 border-t border-bor/55 pt-3">
               <div className="text-sm font-medium">Sources & transparency</div>
               <Field label="Inline citations" row>
                 <Seg v={search.citeStyle} set={(citeStyle) => setSearch({ citeStyle })} opts={[['off', 'Off'], ['pills', 'Pills'], ['links', 'Links']]} />
@@ -352,7 +352,7 @@ export function ToolsTab() {
             </div>
             </Anchor>
           </div>}
-          {k === 'fetch_page' && <div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
+          {k === 'fetch_page' && <div className="space-y-3 border-t border-bor/55 pt-3">
             <Anchor id="page-reader">
             <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-1.5 text-sm font-medium">Page reader</div><Toggle on={search.reader} set={(reader) => setSearch({ reader })} label="Page reader" /></div>
             </Anchor>
@@ -413,7 +413,7 @@ export function ToolsTab() {
                   ? (featOn(s, 'memory') ? (s.memoryPrefs.enabled ? 'Offered while the memory tool is enabled' : 'Idle: the memory tool is disabled in Memory settings') : 'Idle: the Memory feature is off')
                   : ''
               return (
-                <div key={name} className="space-y-1 rounded-xl border border-bor/60 bg-bg p-3">
+                <div key={name} className="space-y-1 border-t border-bor/55 pt-3">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     <span className="font-mono">{name}</span>
                     <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-mu">{live ? <ShieldCheck size={14} className="text-ac" /> : <Shield size={14} />}{live ? 'Allowed' : 'Off'}</span>
@@ -431,8 +431,8 @@ export function ToolsTab() {
         <Dialog title={`Enable ${asked[1]}?`} icon={ShieldCheck} close={() => { setAsk(null); setAskAlways(false) }} width="sm"
           footer={<><Btn v="soft" onClick={() => { setAsk(null); setAskAlways(false) }}>Cancel</Btn><Btn v="solid" icon={Check} onClick={() => allowTool(asked[0], askAlways)}>Enable</Btn></>}>
           <p className="text-sm text-mu">{asked[5]}</p>
-          <div className="rounded-xl bg-surf p-3"><Checkbox checked={askApprove} set={setAskApprove} label="Require approval before each call" /></div>
-          <div className="rounded-xl bg-surf p-3"><Checkbox checked={askAlways} set={setAskAlways} label="Do not show again" /></div>
+          <div className="py-0.5"><Checkbox checked={askApprove} set={setAskApprove} label="Require approval before each call" /></div>
+          <div className="py-0.5"><Checkbox checked={askAlways} set={setAskAlways} label="Do not show again" /></div>
         </Dialog>
       )}
     </Panel>

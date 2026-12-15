@@ -261,8 +261,8 @@ export function AppearanceSettings() {
 
         {customActive && (
           <Anchor id="custom-colors">
-            <div className="my-4 rounded-xl border border-bor/80 bg-surf/40">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-bor/70 px-4 py-3">
+            <div className="my-5 border-t border-bor/70 pt-2">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-bor/70 py-4">
                 <div>
                   <div className="font-display text-lg font-semibold">Theme studio</div>
                   <p className="text-xs leading-relaxed text-mu">Pick three colours and three fonts. Contrast is measured live as you go.</p>
@@ -272,9 +272,9 @@ export function AppearanceSettings() {
                 </div>
               </div>
 
-              <div className="grid gap-4 p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)]">
-                <div className="space-y-3">
-                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-3">
+              <div className="grid gap-6 py-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)]">
+                <div className="space-y-4">
+                  <div>
                     <div className="mb-3 flex items-center gap-2">
                       <Step n={1} />
                       <span className="text-sm font-medium">Colours</span>
@@ -296,7 +296,7 @@ export function AppearanceSettings() {
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-3">
+                  <div className="border-t border-bor/55 pt-4">
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       <Step n={2} />
                       <span className="text-sm font-medium">Type</span>
@@ -327,7 +327,7 @@ export function AppearanceSettings() {
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-3">
+                  <div className="border-t border-bor/55 pt-4">
                     <div className="mb-2 flex flex-wrap items-center gap-2">
                       <Step n={3} />
                       <span className="text-sm font-medium">Contrast</span>
@@ -359,16 +359,16 @@ export function AppearanceSettings() {
                     </div>
                   </div>
 
-                  <details className="group rounded-lg border border-bor/70 bg-bg/60">
-                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
+                  <details className="group border-t border-bor/55">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
                       <span>Advanced colours</span>
                       <span className="ml-auto flex items-center gap-2 text-[11px] text-mu">{Object.keys(custom.overrides).length ? `${Object.keys(custom.overrides).length} overridden` : 'All derived'}<ChevronRight size={16} className="transition-transform group-open:rotate-90" /></span>
                     </summary>
-                    <div className="grid gap-2 px-3 pb-3 sm:grid-cols-2">
+                    <div className="grid gap-x-4 gap-y-2 pb-3 sm:grid-cols-2">
                       {advancedKeys.map((key) => {
                         const overridden = Object.prototype.hasOwnProperty.call(custom.overrides, key)
                         return (
-                          <div key={key} className="space-y-1.5 rounded-lg bg-bg p-2">
+                          <div key={key} className="space-y-1.5 border-t border-bor/45 py-2">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-medium">{THEME_COLOR_LABELS[key]}</span>
                               <button type="button" disabled={!overridden} onClick={() => setOverride(key, null)} className={cx('rounded px-1.5 py-0.5 text-[11px]', overridden ? 'bg-ac/15 text-ac hover:bg-ac/25' : 'text-mu/60')}>{overridden ? 'Reset' : 'Auto'}</button>
@@ -378,15 +378,15 @@ export function AppearanceSettings() {
                         )
                       })}
                     </div>
-                    <div className="flex justify-end px-3 pb-3">
+                    <div className="flex justify-end pb-3">
                       <Btn v="ghost" className="px-2 py-1" disabled={!Object.keys(custom.overrides).length} onClick={() => setCustomTheme({ ...custom, overrides: {} })}>Reset advanced colours</Btn>
                     </div>
                   </details>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-2">
-                    <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] text-mu"><span>Live preview</span><span>{custom.contrast}% contrast</span></div>
+                <div className="space-y-4">
+                  <div className="border-t border-bor/55 pt-4">
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] text-mu"><span>Live preview</span><span>{custom.contrast}% contrast</span></div>
                     <ThemePreview colors={live} font={custom.fonts.display} className="h-24" />
                     <div className="mt-2 rounded-md p-3" style={{ background: live.bg, color: live.tx }}>
                       <div className="text-sm" style={{ fontFamily: fontStack(custom.fonts.display, 'display') }}>Ask anything</div>
@@ -400,7 +400,7 @@ export function AppearanceSettings() {
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-bor/70 bg-bg/60 p-3">
+                  <div className="border-t border-bor/55 pt-4">
                     <div className="text-sm font-medium">Save this theme</div>
                     <p className="mt-0.5 text-[11px] leading-4 text-mu">The name, colours, fonts and contrast are stored as one preset.</p>
                     <div className="mt-2 flex gap-2">

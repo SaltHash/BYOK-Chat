@@ -15,34 +15,39 @@ export function Anchor({ id, children }: { id: string; children: ReactNode }) {
   return <div id={settingDomId(id)} data-anchor={id} className="scroll-mt-6">{children}</div>
 }
 
-/** A titled group of related settings inside a tab: one card on the settings
- *  pane, with hairline rows connected inside it. The tinted header names the
- *  group and says what it is for, so rows can stay short. */
+/** A titled group of related settings inside a tab. It sits directly on the
+ *  settings surface: no card, no fill. The heading shares a rule that runs to
+ *  the right edge, and hairline dividers separate its rows. */
 export function Section({ title, hint, children }: { title?: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <section className="settings-section rounded-2xl border border-bor/80 bg-bg">
+    <section className="settings-section">
       {(title || hint) && (
-        <header className="rounded-t-2xl border-b border-bor/60 bg-surf/50 px-4 py-3.5 sm:px-5">
-          {title && <h4 className="font-display text-[15px] font-semibold leading-5 text-tx">{title}</h4>}
-          {hint && <p className={cx('max-w-[70ch] text-xs leading-relaxed text-mu', title && 'mt-1')}>{hint}</p>}
+        <header className="mb-1">
+          {title && (
+            <div className="flex items-center gap-3">
+              <h4 className="font-display text-[17px] font-semibold leading-6 tracking-[-0.01em] text-tx">{title}</h4>
+              <span aria-hidden="true" className="h-px min-w-4 flex-1 bg-bor" />
+            </div>
+          )}
+          {hint && <p className={cx('max-w-[68ch] text-[13px] leading-relaxed text-mu', title && 'mt-1')}>{hint}</p>}
         </header>
       )}
-      {/* Hairlines between rows, with enough inset that fields never touch the card edge. */}
-      <div className="settings-section-body divide-y divide-bor/60 px-4 sm:px-5">{children}</div>
+      <div className="settings-section-body divide-y divide-bor/55">{children}</div>
     </section>
   )
 }
 
 /** Label on the left, control on the right. The shared shape for settings.
- *  The label keeps a readable measure and the controls wrap under it narrow. */
+ *  Rows sit on the page surface with space instead of nested boxes; the
+ *  controls move under the label when the pane is narrow. */
 export function SettingRow({ label, hint, children, className = '' }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className={cx('flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-2.5 py-3.5', className)}>
-      <div className="min-w-0 flex-1 basis-48">
+    <div className={cx('grid min-h-12 gap-x-6 gap-y-2.5 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center', className)}>
+      <div className="min-w-0">
         <div className="text-sm leading-5 text-tx">{label}</div>
-        {hint && <p className="mt-0.5 max-w-[58ch] text-xs leading-relaxed text-mu">{hint}</p>}
+        {hint && <p className="mt-1 max-w-[62ch] text-xs leading-relaxed text-mu">{hint}</p>}
       </div>
-      <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">{children}</div>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">{children}</div>
     </div>
   )
 }
@@ -59,14 +64,14 @@ export function fadeDurationLabel(ms: number): string {
 export function Panel({ id, k, n, add, addId, children }: { id: string; k?: Kind; n?: number; add?: string; addId?: string; children: ReactNode }) {
   const a = useS((s) => s.add)
   return (
-    <div className="space-y-5">
+    <div className="space-y-10">
       {(k || add) && (
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex-1" />
           {k && <Anchor id={addId ?? `add-${id}`}><Btn v="solid" icon={Plus} onClick={() => a(k)}>{add}</Btn></Anchor>}
         </div>
       )}
-      {n === 0 && <p className="rounded-2xl border border-dashed border-bor px-4 py-7 text-center text-sm text-mu">{id === 'eps' ? 'No endpoints yet. Add your first endpoint below.' : 'Nothing here yet.'}</p>}
+      {n === 0 && <p className="border-y border-dashed border-bor py-8 text-center text-sm text-mu">{id === 'eps' ? 'No endpoints yet. Add your first endpoint below.' : 'Nothing here yet.'}</p>}
       {children}
     </div>
   )
@@ -122,9 +127,7 @@ export function Card({ icon: I, title, sub, right, open0, open, onOpenChange, ha
           onKeyDown={hasBody ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setO(!o) } } : undefined}
           className={cx('group/card flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ac/40', hasBody && 'cursor-pointer')}
         >
-          <span aria-hidden="true" className={cx('grid size-8 shrink-0 place-items-center rounded-lg border border-bor/60 bg-surf/50 transition-colors', muted ? 'text-mu/60' : 'text-mu', hasBody && 'group-hover/card:border-bor group-hover/card:bg-surf group-hover/card:text-tx')}>
-            <I size={15} />
-          </span>
+          <I size={16} aria-hidden="true" className={cx('shrink-0 transition-colors', muted ? 'text-mu/50' : 'text-mu', hasBody && 'group-hover/card:text-tx')} />
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium leading-5 text-tx">{title}</span>
             {sub && <span className="mt-0.5 block text-xs leading-4 text-mu">{sub}</span>}
@@ -133,7 +136,7 @@ export function Card({ icon: I, title, sub, right, open0, open, onOpenChange, ha
         {right && <div className="flex shrink-0 items-center gap-1.5">{right}</div>}
         {hasBody && <Btn sm icon={ChevronRight} title={o ? 'Collapse' : 'Expand'} aria-expanded={o} aria-controls={bodyId} onClick={() => setO(!o)} className={cx('transition-transform', o && 'rotate-90')} />}
       </div>
-      {hasBody && o && <div id={bodyId} className="mb-4 space-y-3.5 rounded-xl border border-bor/70 bg-bg p-3.5 sm:p-4">{children}</div>}
+      {hasBody && o && <div id={bodyId} className="mb-4 ml-[7px] space-y-4 border-l border-bor/70 pb-0.5 pl-5">{children}</div>}
     </div>
   )
 }

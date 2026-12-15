@@ -49,7 +49,7 @@ function VaultSecurity({ options, setOptions, locked = false, onApply, busy }: {
   const summary = vaultOptionsSummary(options)
   if (locked) {
     return (
-      <div className="space-y-2 rounded-xl border border-bor/60 bg-bg p-3">
+      <div className="space-y-2 border-t border-bor/55 pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-medium">Security</span>
           <Chip>{vaultCostLabel(options)}</Chip>
@@ -60,7 +60,7 @@ function VaultSecurity({ options, setOptions, locked = false, onApply, busy }: {
     )
   }
   return (
-    <div className="space-y-2 rounded-xl border border-bor/60 bg-bg p-3">
+    <div className="space-y-2 border-t border-bor/55 pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium">Security</span>
         <div className="flex items-center gap-2">
@@ -749,56 +749,64 @@ function HelperModels() {
   const row = (label: string, task: HelperTask, ref: string, set: (v: string) => void, list: [string, string][] = singleOpts) => {
     const error = HELPER_REQUIRED.includes(task) && !ref ? REQUIRED_HELPER_ERROR : undefined
     return (
-    <div>
-      <SettingRow label={label}>
-        <div className="flex w-60 max-w-full flex-col items-end gap-1">
-          <Sel value={ref} set={set} opts={withCurrent(list, ref)} inline />
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-mu">Reasoning</span>
-            <Sel value={storedEffort(task)} set={(v) => setEffort(task, v)} opts={effortOpts(task, ref)} inline />
-          </div>
+      <div className="grid gap-x-4 gap-y-2 py-3 md:grid-cols-[minmax(7.5rem,0.8fr)_minmax(0,1.7fr)_minmax(0,1.1fr)] md:items-center">
+        <div className="text-sm font-medium text-tx">{label}</div>
+        <div className="min-w-0">
+          <span className="mb-1 block text-[11px] text-mu md:hidden">Model</span>
+          <Sel value={ref} set={set} opts={withCurrent(list, ref)} ariaLabel={`Model for ${label}`} className="w-full" />
+          {error && <p className="mt-1.5 text-xs leading-relaxed text-er">{error}</p>}
         </div>
-      </SettingRow>
-      {error && <p className="pb-2 text-xs text-er">{error}</p>}
-    </div>
-  )
+        <div className="min-w-0">
+          <span className="mb-1 block text-[11px] text-mu md:hidden">Reasoning</span>
+          <Sel value={storedEffort(task)} set={(v) => setEffort(task, v)} opts={effortOpts(task, ref)} ariaLabel={`Reasoning level for ${label}`} className="w-full" />
+        </div>
+      </div>
+    )
   }
   /* Model routing is the one required helper: a multi-model playlist cannot
    * choose a model without it, so choosing None is an error, not a fallback. */
   const REQUIRED_HELPER_ERROR = 'This helper is required: model routing picks the model for multi-model playlists, and a reply that needs it fails while it is set to None.'
+  const cols = 'md:grid-cols-[minmax(7.5rem,0.8fr)_minmax(0,1.7fr)_minmax(0,1.1fr)]'
   return (
     <Anchor id="helper-models">
-      <div className="py-1">
-        <div className="flex flex-wrap items-center justify-between gap-3 py-2">
-          <div className="min-w-0">
-            <div className="text-sm font-medium">Helper flows</div>
-            <p className="text-xs text-mu">Each helper runs on one model, or on a whole playlist in its list order.</p>
-          </div>
+      <div className="pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <span className="text-sm text-tx">Pick helpers from</span>
           <Seg label="Helper flow source" v={source} set={setSource} opts={[['ep', 'Models', Cpu], ['pl', 'Playlists', ListMusic]]} />
         </div>
-        <SettingRow label="Model for all helpers"><div className="w-60 max-w-full"><Sel value={main} set={setAll} opts={withCurrent(opts, main)} inline /></div></SettingRow>
-        <SettingRow label="Reasoning level for all helpers"><div className="w-60 max-w-full"><Sel value={bulkEffort} set={setAllEfforts} opts={bulkOpts} inline /></div></SettingRow>
-        <p className="pb-2 text-xs text-mu">A helper whose model does not offer the level runs at its automatic level.</p>
-        <details className="group" open>
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
-            <span>Per-task models</span>
-            <ChevronRight size={16} className="text-mu transition-transform group-open:rotate-90" />
-          </summary>
-          <div className="space-y-4 pb-3">
-            <div className="space-y-1">
-              <p className="px-0 text-xs font-medium text-mu">Decision helpers</p>
+        <div className="border-t border-bor/55">
+          <div className={`hidden gap-x-4 pb-2 pt-3 text-xs font-medium text-mu md:grid ${cols}`}>
+            <span>Helper</span><span>Model</span><span>Reasoning</span>
+          </div>
+          <div className={`grid gap-x-4 gap-y-2 border-t border-bor/55 py-3 md:items-center ${cols}`}>
+            <div className="text-sm font-medium text-tx">All helpers</div>
+            <div className="min-w-0">
+              <span className="mb-1 block text-[11px] text-mu md:hidden">Model</span>
+              <Sel value={main} set={setAll} opts={withCurrent(opts, main)} ariaLabel="Model for all helpers" className="w-full" />
+            </div>
+            <div className="min-w-0">
+              <span className="mb-1 block text-[11px] text-mu md:hidden">Reasoning</span>
+              <Sel value={bulkEffort} set={setAllEfforts} opts={bulkOpts} ariaLabel="Reasoning level for all helpers" className="w-full" />
+            </div>
+            <p className="text-xs leading-relaxed text-mu md:col-span-3">A helper whose model does not offer the level runs at its automatic level.</p>
+          </div>
+          <div className="border-t border-bor/55 pt-4">
+            <h5 className="font-display text-sm font-semibold text-tx">Decision helpers</h5>
+            <div className="mt-1 divide-y divide-bor/45">
               {row('Model routing', 'cls', refs.cls, (v) => setOne('cls', v))}
               {row('Memory recall', 'recall', refs.recall, (v) => setOne('recall', v))}
             </div>
-            <div className="space-y-1">
-              <p className="px-0 text-xs font-medium text-mu">Writing helpers</p>
+          </div>
+          <div className="border-t border-bor/55 pt-4">
+            <h5 className="font-display text-sm font-semibold text-tx">Writing helpers</h5>
+            <div className="mt-1 divide-y divide-bor/45">
               {row('Chat titles', 'title', refs.title, (v) => setOne('title', v))}
               {row('Context handoff', 'compact', refs.compact, (v) => setOne('compact', v), handleOpts(refs.compact))}
               {row('Page summaries', 'page', refs.page, (v) => setOne('page', v))}
-              <p className="px-0 pb-1 text-xs text-mu">With a helper set to None: model routing stops playlists that need it with an error; memory recall ranks on this device; chat titles are left alone; context handoff trims instead (or uses the replying model); page reads send the raw page. A playlist flow tries its models in order until one answers.</p>
             </div>
           </div>
-        </details>
+        </div>
+        <p className="max-w-[74ch] border-t border-bor/55 pt-3 text-xs leading-relaxed text-mu">With a helper set to None: model routing stops playlists that need it with an error; memory recall ranks on this device; chat titles are left alone; context handoff trims instead (or uses the replying model); page reads send the raw page. A playlist flow tries its models in order until one answers.</p>
       </div>
     </Anchor>
   )
@@ -983,7 +991,7 @@ export function EpsTab() {
             ? <Input autoFocus value={e.name} set={(v) => u({ name: v })} onBlur={() => setEditingName('')} onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === 'Enter' || ev.key === 'Escape') { ev.preventDefault(); setEditingName('') } }} onClick={(ev) => ev.stopPropagation()} aria-label="Endpoint name" size="sm" tone="bg" className="min-w-0 font-medium" />
             : <span className="inline-flex min-w-0 items-center gap-1.5"><span className="truncate">{e.name}</span><button type="button" title="Rename endpoint" aria-label="Rename endpoint" onClick={(ev) => { ev.stopPropagation(); setEditingName(e.id) }} className="grid size-6 shrink-0 place-items-center rounded-sm text-mu hover:bg-hov hover:text-tx"><Pencil size={13}/></button></span>} sub={e.model || 'No model id'} open0={!e.model && !e.key} muted={!e.on} right={<Toggle on={e.on} set={(v) => u({ on: v })} label={`Enable ${e.name}`} />}>
             <div className="space-y-3">
-              <Anchor id="models"><section className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
+              <Anchor id="models"><section className="space-y-3 border-t border-bor/55 pt-4">
               <Field label="Preset"><SearchSelect ariaLabel="Endpoint preset" value={e.preset ?? presetForUrl(e.url)?.[0] ?? ''} set={(v) => v ? selectPreset(e.id, v) : u({ preset: '', endpointId: '', endpointFilter: 'author' })} opts={[[ '', 'Choose a preset'], ...Object.keys(PRE).map((k) => [k, k] as [string, string])]} placeholder="Search endpoints" /></Field>
               {needsUrl && <Field label="Base URL"><BaseUrlField url={e.url} set={(v: string) => u({ url: v })} type={e.type} /></Field>}
               <Field label="Models">
@@ -993,7 +1001,7 @@ export function EpsTab() {
                 <Seg v={e.modelsMode ?? 'separate'} set={(modelsMode) => u({ modelsMode })} opts={[["separate", "Separate models"], ["playlist", "Treat as playlist"]]} />
               </Field></Anchor>
               </section></Anchor>
-              <Anchor id="credentials"><section className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3"><div className="text-sm font-medium">Credentials</div>
+              <Anchor id="credentials"><section className="space-y-3 border-t border-bor/55 pt-4"><div className="text-sm font-medium">Credentials</div>
               <Field label="API key">
                 <div className="relative">
                   <Input aria-label="Endpoint API key" type={show === e.id ? 'text' : 'password'} value={e.key} set={(v) => u({ key: v })} placeholder={locked ? 'Unlock the key vault to edit' : 'Leave empty for local servers'} disabled={locked} />
@@ -1007,7 +1015,7 @@ export function EpsTab() {
                 <Area rows={3} value={e.headers ?? ''} set={(v) => u({ headers: v })} placeholder={locked ? 'Unlock the key vault to edit' : 'HTTP-Referer: https://example.com\nX-Title: BYOK Chat'} className="font-mono text-xs" spellCheck={false} disabled={locked} />
               </Field>
               </section></Anchor>
-              <Anchor id="advanced-connection"><details open={advanced.includes(e.id)} onToggle={(ev) => { const isOpen = ev.currentTarget.open; setAdvanced(current => isOpen ? [...new Set([...current, e.id])] : current.filter(id => id !== e.id)) }} className="rounded-xl border border-bor/60 bg-bg px-3"><summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-medium text-mu"><span>Advanced connection settings</span><ChevronRight size={16} aria-hidden="true" className={cx('transition-transform', advanced.includes(e.id) && 'rotate-90')} /></summary><div className="space-y-3 pb-3">
+              <Anchor id="advanced-connection"><details open={advanced.includes(e.id)} onToggle={(ev) => { const isOpen = ev.currentTarget.open; setAdvanced(current => isOpen ? [...new Set([...current, e.id])] : current.filter(id => id !== e.id)) }} className="border-t border-bor/55"><summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-medium text-mu"><span>Advanced connection settings</span><ChevronRight size={16} aria-hidden="true" className={cx('transition-transform', advanced.includes(e.id) && 'rotate-90')} /></summary><div className="space-y-3 pb-1">
                 {!needsUrl && <Field label="Base URL"><Input value={e.url} set={(v) => { const match = presetForUrl(v); u({ url: v, ...(match ? { preset: match[0], endpointId: match[1][2], endpointFilter: match[1][3] } : { preset: '', endpointId: '', endpointFilter: 'author' }) }) }} placeholder="https://…/v1" /></Field>}
                 <Field label="API format" row><Seg label="API format" v={e.type} set={(v) => u({ type: v })} opts={[[ 'openai', 'OpenAI-compatible'], ['anthropic', 'Anthropic Messages']]} /></Field>
                 <Field label="Endpoint ID"><Input value={e.endpointId ?? presetForUrl(e.url)?.[1][2] ?? ''} set={(endpointId) => u({ endpointId, endpointFilter: catalogPrefs(endpointId) })} placeholder="e.g. anthropic" /></Field>
@@ -1018,7 +1026,7 @@ export function EpsTab() {
                 </Field>
               </div></details></Anchor>
             </div>
-            {useS.getState().prefs.showModelPricing && modelsOf(e).length > 0 && <Anchor id="model-pricing"><div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
+            {useS.getState().prefs.showModelPricing && modelsOf(e).length > 0 && <Anchor id="model-pricing"><div className="space-y-3 border-t border-bor/55 pt-4">
               <div className="text-sm font-medium">Model pricing</div>
               {modelsOf(e).map((model) => {
                 const price = e.prices?.[model] ?? { input: 0, output: 0 }
@@ -1053,13 +1061,13 @@ export function EpsTab() {
                   else next[kind] = Math.max(0, Math.round(((Number(value) || 0) + Number.EPSILON) * 100) / 100)
                   u({ prices: { ...e.prices, [model]: next } })
                 }
-                return <div key={model} className="rounded-lg bg-surf p-3">
+                return <div key={model} className="border-l border-bor/70 pl-3">
                   <div className="mb-2 truncate text-sm font-medium">{model}</div>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs text-mu">Input $/1M<Input type="number" min="0" step="0.01" value={price.input} set={(v) => setPrice('input', v)} size="xs" tone="bg" className="mt-1" /></label>
-                    <label className="text-xs text-mu">Output $/1M<Input type="number" min="0" step="0.01" value={price.output} set={(v) => setPrice('output', v)} size="xs" tone="bg" className="mt-1" /></label>
-                    <label className="text-xs text-mu">Cache read $/1M<Input type="number" min="0" step="0.01" value={price.cacheRead ?? ''} set={(v) => setCache('cacheRead', v)} placeholder={String(price.input)} size="xs" tone="bg" className="mt-1" /></label>
-                    <label className="text-xs text-mu">Cache write $/1M<Input type="number" min="0" step="0.01" value={price.cacheWrite ?? ''} set={(v) => setCache('cacheWrite', v)} placeholder={String(price.input)} size="xs" tone="bg" className="mt-1" /></label>
+                    <label className="text-xs text-mu">Input $/1M<Input type="number" min="0" step="0.01" value={price.input} set={(v) => setPrice('input', v)} size="xs" className="mt-1" /></label>
+                    <label className="text-xs text-mu">Output $/1M<Input type="number" min="0" step="0.01" value={price.output} set={(v) => setPrice('output', v)} size="xs" className="mt-1" /></label>
+                    <label className="text-xs text-mu">Cache read $/1M<Input type="number" min="0" step="0.01" value={price.cacheRead ?? ''} set={(v) => setCache('cacheRead', v)} placeholder={String(price.input)} size="xs" className="mt-1" /></label>
+                    <label className="text-xs text-mu">Cache write $/1M<Input type="number" min="0" step="0.01" value={price.cacheWrite ?? ''} set={(v) => setCache('cacheWrite', v)} placeholder={String(price.input)} size="xs" className="mt-1" /></label>
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2"><span className="text-xs text-mu">{price.source === 'openrouter' || price.source === 'provider' ? 'Detected price' : e.prices?.[model] ? 'Entered manually' : 'No price set'}</span>{/openrouter\.ai/i.test(e.url) && <Btn sm icon={Search} onClick={detect}>Auto-detect</Btn>}</div>
                 </div>
@@ -1076,10 +1084,12 @@ export function EpsTab() {
       <Section title="Key vault">
         <KeyVaultPanel />
       </Section>
-      <Section title="Helper models">
+      <Section title="Helper models" hint="Each helper runs on one model, or on a whole playlist in its list order.">
         <HelperModels />
+      </Section>
+      <Section title="Model pricing">
         <Anchor id="model-pricing-toggle">
-          <SettingRow label="Show model pricing controls"><Toggle on={s.prefs.showModelPricing} set={(showModelPricing) => s.patch({ prefs: { ...s.prefs, showModelPricing } })} label="Show model pricing controls" /></SettingRow>
+          <SettingRow label="Show model pricing controls" hint="Adds input and output price fields to every endpoint card."><Toggle on={s.prefs.showModelPricing} set={(showModelPricing) => s.patch({ prefs: { ...s.prefs, showModelPricing } })} label="Show model pricing controls" /></SettingRow>
         </Anchor>
       </Section>
       {wizard && <EndpointWizard close={() => setWizard(false)} />}

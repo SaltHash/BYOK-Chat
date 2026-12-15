@@ -332,7 +332,7 @@ function Pls() {
                     const [id, model] = ref.includes('::') ? [ref.slice(0, ref.indexOf('::')), ref.slice(ref.indexOf('::') + 2)] : [ref, '']
                     const e = eps.find((x) => x.id === id)
                     return (
-                      <div className="flex items-center gap-2 rounded-lg bg-bg px-2 py-1.5 text-sm">
+                      <div className="flex items-center gap-2 border-t border-bor/45 px-0.5 py-2 text-sm first:border-t-0">
                         <span {...entryApi.handleProps('Reorder playlist entry')} title="Drag to reorder" className="dnd-handle cursor-grab text-mu"><GripVertical size={16} /></span><span className="w-5 text-mu">{i + 1}</span><Cpu size={15} className="text-mu" />
                         <span className="flex-1 truncate">{e?.name ?? 'Removed endpoint'}<span className="ml-2 text-mu">{model || 'All models'}</span></span>
                         <Btn sm icon={X} title="Remove entry" onClick={() => u({ e: p.e.filter((x) => x !== ref) })} />
@@ -343,8 +343,8 @@ function Pls() {
                 <Sel value="" set={(v) => v && u({ e: [...p.e, v] })} opts={[['', 'Add model…'], ...eps.flatMap((ep) => modelsOf(ep).map((model) => [`${ep.id}::${model}`, `${ep.name} · ${model}`] as [string, string])).filter(([ref]) => !p.e.includes(ref))]} />
               </div>
             </Field>
-          <div className="space-y-3 rounded-xl border border-bor/60 bg-bg p-3">
-              <Anchor id="classifier-routing"><div className="flex items-center gap-2 text-sm font-medium"><Route size={16} className="text-ac" />Classifier routing</div></Anchor>
+          <div className="space-y-3 border-t border-bor/60 pt-4">
+              <Anchor id="classifier-routing"><div className="flex items-center gap-2 text-sm font-medium"><Route size={16} className="text-mu" />Classifier routing</div></Anchor>
               <Field label="Classifier endpoint" row>
                 <Sel value={p.cls} set={(v) => u(v === 'none' ? { cls: v, clsModel: '' } : { cls: v })} opts={[['', 'Default'], ['none', 'None'], ...eps.map((e) => [e.id, e.name] as [string, string])]} />
               </Field>
@@ -365,7 +365,7 @@ function Pls() {
         <div className="space-y-1">
           <Anchor id="observed-performance"><div className="flex items-center justify-between"><span className="text-sm font-medium">Observed performance</span><Btn v="soft" disabled={!statRows.length} onClick={() => useS.getState().patch({ routeStats: {} })}>Reset</Btn></div></Anchor>
           {statRows.slice(0, 12).map((r) => (
-            <div key={r.key} className="flex items-center gap-2 rounded-lg bg-bg px-2.5 py-1.5 text-xs">
+            <div key={r.key} className="flex items-center gap-2 border-t border-bor/45 px-0.5 py-2 text-xs">
               <span className="min-w-0 flex-1 truncate">{r.name}</span>
               <span className="text-mu">{r.calls} tries · {r.fails} failed · ~{r.avg} ms</span>
             </div>
@@ -523,19 +523,20 @@ function SkillsTab() {
 
   return (
     <Panel id="skills">
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-bor/80 bg-bg px-4 py-3.5 sm:px-5">
-        <p className="min-w-0 flex-1 basis-56 text-sm leading-relaxed text-mu">
-          {live.length
-            ? `${on} of ${live.length} on. Each enabled skill adds one line to the prompt; the rest of it is loaded only when the model decides that skill applies.`
-            : 'A skill is a set of instructions the model loads when it applies to your request.'}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Btn v="soft" icon={Library} onClick={() => openCard('skill-catalogue')}>Catalogue</Btn>
-          <Btn v="soft" icon={Plus} onClick={() => openCard('add-skill')}>Write a skill</Btn>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-3 border-b border-bor/70 pb-5">
+          <p className="min-w-0 flex-1 basis-56 text-sm leading-relaxed text-mu">
+            {live.length
+              ? `${on} of ${live.length} on. Each enabled skill adds one line to the prompt; the rest of it is loaded only when the model decides that skill applies.`
+              : 'A skill is a set of instructions the model loads when it applies to your request.'}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Btn v="soft" icon={Library} onClick={() => openCard('skill-catalogue')}>Catalogue</Btn>
+            <Btn v="soft" icon={Plus} onClick={() => openCard('add-skill')}>Write a skill</Btn>
+          </div>
         </div>
+        {!!note && <p role="status" className="border-l-2 border-bor py-0.5 pl-3 text-xs leading-relaxed text-tx">{note}</p>}
       </div>
-
-      {!!note && <p role="status" className="rounded-xl border border-bor/80 bg-bg px-3.5 py-2.5 text-xs leading-relaxed text-tx">{note}</p>}
 
       <Section title="Installed" hint="Turn one off to keep it out of the list the model chooses from.">
         {!!warnings.length && <p role="status" className="py-3 text-xs leading-relaxed text-er">{warnings[0]} Edit or remove the skill below to fix it.</p>}
@@ -856,13 +857,13 @@ function MemoryTab() {
     {clearOpen && <Confirm title="Delete all stored memories?" text="Every memory stored in this browser is removed. Chats and settings are not affected." ok="Delete all" close={() => setClearOpen(false)} run={() => s.patch({ memories: [] })} />}
     {dupes && (
       <Anchor id="check-duplicates">
-      <div className="space-y-2 rounded-xl border border-bor/70 bg-bg p-4">
+      <div className="space-y-2 border-t border-bor/55 pt-3">
         <div className="text-sm font-medium">{dupes.length ? `${dupes.length} near-duplicate pair${dupes.length === 1 ? '' : 's'}` : 'No near-duplicates found.'}</div>
         {dupes.map((p) => {
           const A = s.memories.find((m) => m.id === p.a), B = s.memories.find((m) => m.id === p.b)
           if (!A || !B) return null
           return (
-            <div key={`${p.a}-${p.b}`} className="space-y-1 rounded-lg border border-bor/60 bg-surf/40 p-3 text-sm">
+            <div key={`${p.a}-${p.b}`} className="space-y-1 border-l border-bor/70 pl-3 text-sm">
               <p><span className="text-mu">A · {A.category}:</span> {A.text}</p>
               <p><span className="text-mu">B · {B.category}:</span> {B.text}</p>
               <div className="flex items-center justify-between"><span className="text-xs text-mu">{Math.round(p.score * 100)}% similar</span><Btn v="soft" onClick={() => mergePair(p.a, p.b)}>Merge (keep longer)</Btn></div>
@@ -872,8 +873,8 @@ function MemoryTab() {
       </div>
       </Anchor>
     )}
-    {s.memories.length ? <div className="space-y-3 py-3.5">
-      {s.memories.map((m) => <div key={m.id} className="space-y-2 rounded-xl border border-bor/70 bg-bg p-3"><div className="flex gap-2"><Input value={m.category} set={(category) => s.patch({ memories: s.memories.map((x) => x.id === m.id ? { ...x, category, updatedAt: Date.now() } : x) })} placeholder="Category" /><Btn v="danger" icon={Trash2} title="Delete memory" onClick={() => s.patch({ memories: s.memories.filter((x) => x.id !== m.id) })}>Delete</Btn></div><Area rows={2} value={m.text} set={(text) => s.patch({ memories: s.memories.map((x) => x.id === m.id ? { ...x, text, updatedAt: Date.now() } : x) })} /></div>)}
+    {s.memories.length ? <div className="divide-y divide-bor/45 py-1">
+      {s.memories.map((m) => <div key={m.id} className="space-y-2 py-3"><div className="flex gap-2"><Input value={m.category} set={(category) => s.patch({ memories: s.memories.map((x) => x.id === m.id ? { ...x, category, updatedAt: Date.now() } : x) })} placeholder="Category" /><Btn v="danger" icon={Trash2} title="Delete memory" onClick={() => s.patch({ memories: s.memories.filter((x) => x.id !== m.id) })}>Delete</Btn></div><Area rows={2} value={m.text} set={(text) => s.patch({ memories: s.memories.map((x) => x.id === m.id ? { ...x, text, updatedAt: Date.now() } : x) })} /></div>)}
     </div> : <p className="py-5 text-sm text-mu">No memories stored.</p>}
     </Section>
   </Panel>
@@ -986,7 +987,7 @@ function WorkspaceTab() {
         <div className="space-y-2">
           {WORKSPACE_TEMPLATES.map((t) => (
             <Anchor key={t.id} id={`template-${t.id}`}>
-            <div className="rounded-xl border border-bor/60 bg-bg p-3">
+            <div className="border-l border-bor/70 pl-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-sm font-medium">{t.id}</span>
                 <span className="text-sm">{t.name}</span>
@@ -1292,7 +1293,7 @@ function SettingsSearchResults({ query, results, active, onActive, onOpen, onCle
                   onClick={() => onOpen(r.target)}
                   className={cx('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50', selected ? 'bg-hov text-tx' : 'text-mu hover:bg-hov/60 hover:text-tx')}
                 >
-                  <span aria-hidden="true" className={cx('grid size-7 shrink-0 place-items-center rounded-md border transition-colors', selected ? 'border-ac/30 bg-ac/10 text-ac' : 'border-bor/60 bg-bg text-mu')}><I size={14} /></span>
+                  <I size={15} aria-hidden="true" className={cx('shrink-0 transition-colors', selected ? 'text-ac' : 'text-mu')} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm leading-5"><HighlightMatch text={r.title} query={query} /></span>
                     <span className="mt-0.5 block truncate text-[11px] leading-4 text-mu">{r.section === 'Section' ? 'Settings section' : r.section}</span>
@@ -1414,17 +1415,14 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
        *  set inline: `rounded-xl` and `bg-side` sat beside the panel's own
        *  `rounded-2xl` and `bg-bg`, so two utilities competed for one property
        *  and the winner was decided by stylesheet order, not by intent. */}
-      <DialogPanel padded={false} gap={false} style={{ width: `min(${settingsWidth}px, 100%)`, height: `min(${settingsHeight}px, 92dvh)`, background: 'var(--side)' }} className="settings-root overflow-hidden">
-        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-bor bg-side px-4 sm:h-16 sm:px-5">
-          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg border border-ac/15 bg-ac/10 text-ac"><SlidersHorizontal size={16} /></span>
-          <div className="min-w-0 flex-1">
-            <h2 id="settings-title" className="font-display text-[17px] font-semibold leading-6 tracking-[-0.01em] text-tx">Settings</h2>
-            <p className="hidden truncate text-xs leading-4 text-mu sm:block">Find a section or search every setting.</p>
-          </div>
+      <DialogPanel padded={false} gap={false} style={{ width: `min(${settingsWidth}px, 100%)`, height: `min(${settingsHeight}px, 92dvh)` }} className="settings-root overflow-hidden">
+        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-bor bg-bg px-4 sm:h-16 sm:px-6">
+          <SlidersHorizontal size={17} aria-hidden="true" className="shrink-0 text-mu" />
+          <h2 id="settings-title" className="min-w-0 flex-1 truncate font-display text-[19px] font-semibold leading-6 tracking-[-0.015em] text-tx">Settings</h2>
           <Btn sm icon={X} title="Close settings" onClick={() => setTab('')} />
         </div>
         <div className="flex min-h-0 flex-1">
-        <nav aria-label="Settings sections" className="hidden w-56 shrink-0 flex-col border-r border-bor bg-side md:flex lg:w-64">
+        <nav aria-label="Settings sections" className="hidden w-56 shrink-0 flex-col border-r border-bor bg-bg md:flex lg:w-60">
           <div className="shrink-0 p-3">
             <div className="relative">
               <SearchInput id="settings-search-desktop" size="sm" value={query} set={changeQuery} label="Search settings" placeholder="Search settings" clear onKeyDown={onSearchKey} />
@@ -1459,7 +1457,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                         onFocus={() => warmTab(k)}
                         aria-current={active === k ? 'page' : undefined}
                         title={SETTINGS_TAB_HINTS[k]}
-                        className={cx('group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50', active === k ? 'bg-ac/10 font-medium text-tx' : 'text-mu hover:bg-hov/60 hover:text-tx')}
+                        className={cx('group relative flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50', active === k ? 'font-medium text-tx' : 'text-mu hover:bg-hov/60 hover:text-tx')}
                       >
                         {active === k && <span aria-hidden="true" className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-full bg-ac" />}
                         <I size={16} aria-hidden="true" className={cx('shrink-0 transition-colors', active === k ? 'text-ac' : 'text-mu group-hover:text-tx')} />
@@ -1474,17 +1472,17 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
             </div>
           )}
         </nav>
-        <div className="relative flex min-w-0 flex-1 flex-col bg-side">
+        <div className="relative flex min-w-0 flex-1 flex-col bg-bg">
           <div ref={pane} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
             {/* On phones and narrow tablets the section nav is hidden, so the
              *  way out of a long tab stays pinned at the top of the pane. */}
-            <div className="sticky top-0 z-20 border-b border-bor bg-side/95 px-4 pb-3 pt-3 backdrop-blur md:hidden">
+            <div className="sticky top-0 z-20 border-b border-bor bg-bg/95 px-4 pb-3 pt-3 backdrop-blur md:hidden">
               <div className="relative">
                 <SearchInput id="settings-search-mobile" value={query} set={changeQuery} label="Search settings" placeholder="Search settings" clear onKeyDown={onSearchKey} />
                 {!query && searchHint}
               </div>
               {query.trim() ? (
-                <div id="settings-results-mobile" className="mt-2 max-h-64 overflow-y-auto rounded-xl border border-bor bg-bg p-1.5">
+                <div id="settings-results-mobile" className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-bor bg-surf p-1.5 shadow-md">
                   <SettingsSearchResults query={query} results={results} active={safeResultIndex} onActive={setResultIndex} onOpen={openResult} onClear={() => changeQuery('')} compact />
                 </div>
               ) : (
@@ -1493,19 +1491,17 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                 </div>
               )}
             </div>
-            <div className="mx-auto w-full max-w-[860px] px-4 pb-12 pt-5 sm:px-7 sm:pb-14 sm:pt-6">
-              <header className="mb-5 flex items-start gap-3 border-b border-bor/70 pb-5">
-                <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl border border-ac/15 bg-ac/10 text-ac"><ActiveIcon size={19} /></span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-display text-[1.55rem] font-semibold leading-tight tracking-[-0.015em] text-tx">{activeMeta[1]}</h3>
-                    {disabledFeature && <span className="rounded-full border border-bor bg-bg px-2 py-0.5 text-[11px] font-medium text-mu">Feature off</span>}
-                  </div>
-                  <p className="mt-1 max-w-[62ch] text-sm leading-relaxed text-mu">{SETTINGS_TAB_HINTS[active]}</p>
+            <div className="mx-auto w-full max-w-[920px] px-4 pb-16 pt-6 sm:px-8 sm:pb-20 sm:pt-8">
+              <header className="mb-9 border-b border-bor pb-6">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <ActiveIcon size={18} aria-hidden="true" className="shrink-0 text-mu" />
+                  <h3 className="font-display text-[1.9rem] font-semibold leading-tight tracking-[-0.02em] text-tx">{activeMeta[1]}</h3>
+                  {disabledFeature && <span className="rounded-full border border-bor px-2 py-0.5 text-[11px] font-medium text-mu">Feature off</span>}
                 </div>
+                <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-mu">{SETTINGS_TAB_HINTS[active]}</p>
               </header>
               {disabledFeature ? (
-                <div className="rounded-2xl border border-bor/80 bg-bg p-5 sm:p-6">
+                <div className="border-l-2 border-bor py-1 pl-5">
                   <h4 className="font-display text-lg font-semibold">{featureLabel} is off</h4>
                   <p className="mt-1 max-w-prose text-sm leading-relaxed text-mu">Its settings are hidden until you turn the feature back on. Your saved choices stay as they are.</p>
                   <Btn v="solid" className="mt-4" onClick={() => setTab(`features#feature-${disabledFeature}`)}>Open Features</Btn>
