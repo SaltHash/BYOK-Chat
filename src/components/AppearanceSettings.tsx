@@ -502,7 +502,6 @@ export function AppearanceSettings() {
           s.patch({ prefs: { ...s.prefs, modelPrimary, modelSecondary: secondary === modelPrimary ? (modelPrimary === 'name' ? 'id' : 'name') : secondary } })
         }} opts={[["name", "Model name"], ["id", "Model ID"]]} />)}
         {row('model-picker-labels-secondary', 'Secondary label', <Seg v={s.prefs.modelSecondary ?? 'none'} set={(modelSecondary) => s.patch({ prefs: { ...s.prefs, modelSecondary } })} opts={(s.prefs.modelPrimary ?? 'name') === 'name' ? [["provider", "Provider"], ["id", "Model ID"], ["none", "None"]] : [["provider", "Provider"], ["name", "Model name"], ["none", "None"]]} />)}
-        {row('model-picker-height', `Menu height · ${s.prefs.modelPickerHeight}px`, <RangeSlider label="Model picker height" min={320} max={720} step={20} value={s.prefs.modelPickerHeight ?? 480} set={(modelPickerHeight) => s.patch({ prefs: { ...s.prefs, modelPickerHeight } })} className="w-52 max-w-full" />)}
         {row('model-favorites', 'Show Favorites section', <Toggle on={s.prefs.favoritesSection !== false} set={(favoritesSection) => s.patch({ prefs: { ...s.prefs, favoritesSection } })} label="Show Favorites section" />)}
         <Anchor id="model-favorites-provider">
           <SettingRow label="Hide favorites from provider lists"><Toggle on={s.prefs.hideFavoritesInProviders !== false} set={(hideFavoritesInProviders) => s.patch({ prefs: { ...s.prefs, hideFavoritesInProviders } })} label="Hide favorites from provider lists" /></SettingRow>
@@ -527,7 +526,6 @@ export function AppearanceSettings() {
       </Section>
 
       <Section title="Layout">
-        {row('palette-height', `Command palette height · ${s.prefs.paletteMax}px`, <RangeSlider label="Command palette maximum height" min={200} max={720} step={20} value={s.prefs.paletteMax} set={(paletteMax) => s.patch({ prefs: { ...s.prefs, paletteMax } })} className="w-52 max-w-full" />)}
         {row('chat-width', 'Message width', <Seg v={s.prefs.chatWidth} set={(chatWidth) => s.patch({ prefs: { ...s.prefs, chatWidth } })} opts={[["narrow", "Narrow"], ["standard", "Standard"], ["wide", "Wide"]]} />)}
         {row('glass-composer', 'Glass composer', <Toggle on={s.prefs.glassComposer !== false} set={(glassComposer) => s.patch({ prefs: { ...s.prefs, glassComposer } })} label="Glass composer" />)}
         {s.prefs.glassComposer !== false && <>
@@ -536,9 +534,6 @@ export function AppearanceSettings() {
         </>}
         {row('reduce-transparency', 'Reduce transparency', <Toggle on={s.prefs.reduceTransparency === true} set={(reduceTransparency) => s.patch({ prefs: { ...s.prefs, reduceTransparency } })} label="Reduce transparency" />)}
         {row('high-contrast', 'High contrast', <Toggle on={s.prefs.highContrast === true} set={(highContrast) => s.patch({ prefs: { ...s.prefs, highContrast } })} label="High contrast" />)}
-        {row('settings-size', `Settings window width · ${s.prefs.settingsWidth ?? 1024}px`, <RangeSlider label="Settings window width" min={720} max={1440} step={40} value={s.prefs.settingsWidth ?? 1024} set={(settingsWidth) => s.patch({ prefs: { ...s.prefs, settingsWidth } })} className="w-52 max-w-full" />)}
-        {row('settings-height', `Settings window height · ${s.prefs.settingsHeight ?? 780}px`, <RangeSlider label="Settings window height" min={520} max={1000} step={20} value={s.prefs.settingsHeight ?? 780} set={(settingsHeight) => s.patch({ prefs: { ...s.prefs, settingsHeight } })} className="w-52 max-w-full" />)}
-        {row('overlay', `Overlay blur · ${s.prefs.modalBlur}px`, <RangeSlider label="Modal background blur" min={0} max={24} step={1} value={s.prefs.modalBlur} set={(modalBlur) => s.patch({ prefs: { ...s.prefs, modalBlur } })} className="w-52 max-w-full" />)}
         {row('settings-opacity', `Overlay dimming · ${s.prefs.settingsOpacity}%`, <RangeSlider label="Settings background opacity" min={0} max={100} step={5} value={s.prefs.settingsOpacity} set={(settingsOpacity) => s.patch({ prefs: { ...s.prefs, settingsOpacity } })} className="w-52 max-w-full" />)}
       </Section>
 

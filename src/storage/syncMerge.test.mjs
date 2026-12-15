@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { maskSyncToken } from './sync.ts'
-import { mergeSyncData } from './syncMerge.ts'
+import { dropRetiredSettings, mergeSyncData } from './syncMerge.ts'
 
 const TOKEN = 'byok1-abcdefghijklmnop-' + 'Q'.repeat(43)
 
@@ -91,5 +91,35 @@ test('the local open chat survives the merge even when the remote had a differen
   const out = mergeSyncData(local, remote)
   assert.equal(out.settings.chat, 'tmp')
   assert.deepEqual(out.chats.map((c) => c.id), ['tmp', 'perm'])
+})
+
+test('retired settings are dropped from merged and adopted snapshots', () => {
+  const local = empty({ settings: {
+    prefs: { enterSends: true, customSearch: false, modalBlur: 0, paletteMax: 500 },
+    search: { provider: 'exa', keys: { exa: 'k' }, timeoutMs: 100, fetchMaxChars: 5 },
+    docPrefs: { pdfText: false, perFileChars: 1, privateNames: false },
+    codeRun: { on: true, timeoutMs: 1, maxOutput: 2, pyodideUrl: 'https://old.example/' },
+  } })
+  const remote = empty({ settings: {
+    prefs: { customSearch: true, settingsHeight: 900 },
+    search: { maxSnippetChars: 5 },
+    docPrefs: { totalChars: 2 },
+    codeRun: { maxOutput: 5 },
+  } })
+  const merged = mergeSyncData(local, remote, 'merge')
+  assert.deepEqual(merged.settings.prefs, { enterSends: true })
+  assert.equal(merged.settings.search.provider, 'exa')
+  assert.deepEqual(merged.settings.search.keys, { exa: 'k' })
+  assert.deepEqual(merged.settings.docPrefs, { pdfText: false })
+  assert.deepEqual(merged.settings.codeRun, { on: true })
+  const adopted = mergeSyncData(local, remote, 'remote')
+  assert.deepEqual(adopted.settings.prefs, {})
+  assert.deepEqual(adopted.settings.search, { provider: 'exa', keys: { exa: 'k' } })
+  assert.deepEqual(adopted.settings.docPrefs, {})
+  assert.deepEqual(adopted.settings.codeRun, {})
+  for (const [key, fields] of Object.entries({ search: ['timeoutMs', 'fetchMaxChars', 'maxSnippetChars'], docPrefs: ['totalChars'], codeRun: ['maxOutput'] })) {
+    for (const field of fields) assert.equal(field in merged.settings[key], false, `merge: ${key}.${field}`)
+  }
+  assert.deepEqual(dropRetiredSettings({ prefs: { keep: 1, settingsWidth: 800 } }).prefs, { keep: 1 })
 })
 

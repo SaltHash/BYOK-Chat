@@ -59,6 +59,26 @@ test('removed settings are dropped at every version', () => {
   }
 })
 
+test('retired tuning settings are dropped from current saved state', () => {
+  const p = migratePersisted({
+    prefs: { customSearch: false, pinContextPercent: 20, paletteMax: 700, settingsWidth: 1200, settingsHeight: 900, modelPickerHeight: 600, modalBlur: 0, fontBody: 'system', fontMono: 'system', fontHeader: 'system', enterSends: true },
+    search: { provider: 'exa', timeoutMs: 1000, maxSnippetChars: 500, maxRetries: 4, retryBaseMs: 50, fetchTimeoutMs: 1000, fetchMaxChars: 2000, fetchMaxRetries: 4, fetchRetryBaseMs: 50, maxResults: 6 },
+    docPrefs: { perFileChars: 10000, totalChars: 90000, privateNames: false, pdfText: true },
+    codeRun: { timeoutMs: 1000, maxOutput: 100000, pyodideUrl: 'https://old.example/', on: true },
+  }, 32)
+  for (const k of ['customSearch', 'pinContextPercent', 'paletteMax', 'settingsWidth', 'settingsHeight', 'modelPickerHeight', 'modalBlur', 'fontBody', 'fontMono', 'fontHeader']) {
+    assert.equal(k in p.prefs, false, `prefs.${k}`)
+  }
+  for (const k of ['timeoutMs', 'maxSnippetChars', 'maxRetries', 'retryBaseMs', 'fetchTimeoutMs', 'fetchMaxChars', 'fetchMaxRetries', 'fetchRetryBaseMs']) {
+    assert.equal(k in p.search, false, `search.${k}`)
+  }
+  assert.equal(p.search.maxResults, 6)
+  for (const k of ['perFileChars', 'totalChars', 'privateNames']) assert.equal(k in p.docPrefs, false, `docPrefs.${k}`)
+  for (const k of ['timeoutMs', 'maxOutput', 'pyodideUrl']) assert.equal(k in p.codeRun, false, `codeRun.${k}`)
+  assert.equal(p.codeRun.on, true)
+  assert.equal(p.prefs.enterSends, true)
+})
+
 test('current-version state survives migration with defaults filled (v31)', () => {
   const p = migratePersisted({
     settingsScope: {}, allow: {}, fetchMode: 'direct',

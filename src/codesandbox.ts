@@ -6,7 +6,7 @@
  * loop (a busy loop cannot be interrupted from the main thread).
  *
  * JavaScript needs nothing but the browser. Python is compiled to WebAssembly
- * by Pyodide, which is fetched from a configurable CDN only when the user
+ * by Pyodide, which is fetched from a pinned CDN only when the user
  * enables Python: the interpreter is far too large to bundle and the app has no
  * server-side runtime. The first Python run downloads roughly 10 MB, cached by
  * the browser afterwards.
@@ -23,21 +23,14 @@ import {
   runRemoteCode, safeSandboxName, safeSandboxPath,
   type SandboxInputFile, type SandboxOutputFile, type SandboxPrefs,
 } from './sandbox'
-import { clampInt } from './clamp'
 
 export type CodeLang = 'javascript' | 'python'
 
 export type CodeRunPrefs = {
   /** Master switch. Off by default: the tool does not exist while off. */
   on: boolean
-  /** Wall-clock budget for each run, including Python boot on first use. */
-  timeoutMs: number
-  /** Maximum characters of captured stdout + result. */
-  maxOutput: number
-  /** Allow Python (downloads the Pyodide runtime from `pyodideUrl`). */
+  /** Allow Python (downloads the Pyodide runtime from the pinned CDN). */
   python: boolean
-  /** Base URL containing pyodide.js and its data files. */
-  pyodideUrl: string
   /** Let Pyodide fetch prebuilt wheels (numpy, pandas, …) when code imports
    *  them. Off by default because a package can be tens of megabytes. */
   pyPackages: boolean
@@ -45,43 +38,23 @@ export type CodeRunPrefs = {
   sandbox: SandboxPrefs
 }
 
-/** Pinned latest release. Users can point this at a self-hosted copy. */
-export const PYODIDE_DEFAULT_URL = 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/'
-export const CODE_TIMEOUT_MIN = 1000
-export const CODE_TIMEOUT_MAX = 30000
-export const CODE_TIMEOUT_DEFAULT = 5000
-export const CODE_OUTPUT_MIN = 2000
-export const CODE_OUTPUT_MAX = 100000
-export const CODE_OUTPUT_DEFAULT = 20000
+/** Pinned runtime and fixed execution budgets. */
+const PYODIDE_URL = 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/'
+const CODE_TIMEOUT_MS = 5000
+const CODE_OUTPUT_CHARS = 20000
 export const CODE_MAX_CHARS = 20000
 
 export const BLANK_CODE_RUN: CodeRunPrefs = {
   on: false,
-  timeoutMs: CODE_TIMEOUT_DEFAULT,
-  maxOutput: CODE_OUTPUT_DEFAULT,
   python: false,
-  pyodideUrl: PYODIDE_DEFAULT_URL,
   pyPackages: false,
   sandbox: BLANK_SANDBOX,
-}
-
-/** Base URL for Pyodide. Accepts a directory, a trailing-slash URL, or a full
- *  `.../pyodide.js` link, and falls back to the pinned CDN when unusable. */
-export function pyodideIndexUrl(raw: unknown): string {
-  const value = typeof raw === 'string' ? raw.trim() : ''
-  if (!/^https?:\/\//i.test(value)) return PYODIDE_DEFAULT_URL
-  if (value.endsWith('/')) return value
-  if (/\.js(\?.*)?$/i.test(value)) return value.replace(/[^/]*$/, '')
-  return `${value}/`
 }
 
 export function normCodeRun(v: any): CodeRunPrefs {
   return {
     on: v?.on === true,
-    timeoutMs: clampInt(v?.timeoutMs, CODE_TIMEOUT_MIN, CODE_TIMEOUT_MAX, CODE_TIMEOUT_DEFAULT),
-    maxOutput: clampInt(v?.maxOutput, CODE_OUTPUT_MIN, CODE_OUTPUT_MAX, CODE_OUTPUT_DEFAULT),
     python: v?.python === true,
-    pyodideUrl: pyodideIndexUrl(v?.pyodideUrl),
     pyPackages: v?.pyPackages === true,
     sandbox: normSandbox(v?.sandbox),
   }
@@ -145,7 +118,7 @@ const workerUnavailable = (): boolean =>
 /* The harness captures `postMessage` before removing it from the global scope,
  * so a snippet cannot forge a result for the parent. */
 const jsWorkerSource = (maxOutput: number): string => `/* Generated sandbox harness. */
-const MAX = ${Math.max(CODE_OUTPUT_MIN, maxOutput)}
+const MAX = ${maxOutput}
 const post = self.postMessage.bind(self)
 let used = 0
 let truncated = false
@@ -226,7 +199,7 @@ const pyBoot = (mode: 'module' | 'classic'): string => mode === 'module'
 const pyWorkerSource = (indexUrl: string, maxOutput: number, mode: 'module' | 'classic', packages: boolean): string => `/* Generated Pyodide sandbox harness (${mode} worker). */
 const INDEX = ${JSON.stringify(indexUrl)}
 const PACKAGES = ${packages ? 'true' : 'false'}
-const MAX = ${Math.max(CODE_OUTPUT_MIN, maxOutput)}
+const MAX = ${maxOutput}
 const post = self.postMessage.bind(self)
 let used = 0
 let truncated = false
@@ -273,7 +246,7 @@ self.onmessage = async (event) => {
      * runs. */
     if (PACKAGES) {
       try { await py.loadPackagesFromImports(code) } catch (err) {
-        post({ id, ok: false, logs: out.join(''), error: 'Could not load Python packages: ' + String((err && err.message) || err) + '. Check the Pyodide URL and your network connection.', truncated })
+        post({ id, ok: false, logs: out.join(''), error: 'Could not load Python packages: ' + String((err && err.message) || err) + '. Check your network connection.', truncated })
         return
       }
       blockNetwork()
@@ -377,7 +350,7 @@ function runPythonWorker(
     let settled = false
     let execTimer: ReturnType<typeof setTimeout> | undefined
     let packageTimer: ReturnType<typeof setTimeout> | undefined
-    const bootTimer = setTimeout(() => finish({ ok: false, logs: '', error: 'The Python runtime did not finish loading. Check the Pyodide URL and your network connection.', truncated: false }), 60000)
+    const bootTimer = setTimeout(() => finish({ ok: false, logs: '', error: 'The Python runtime did not finish loading. Check your network connection.', truncated: false }), 60000)
     const finish = (r: WorkerOutcome | PyAttempt) => {
       if (settled) return
       settled = true
@@ -401,7 +374,7 @@ function runPythonWorker(
       if (d.type === 'boot-error') { finish({ kind: 'failed', error: String(d.error || 'The Python runtime failed to load.') }); return }
       if (d.type === 'ready') {
         if (packages) {
-          packageTimer = setTimeout(() => finish({ ok: false, logs: '', error: 'Python packages did not finish downloading. Check the Pyodide URL and your network connection.', truncated: false }), 60000)
+          packageTimer = setTimeout(() => finish({ ok: false, logs: '', error: 'Python packages did not finish downloading. Check your network connection.', truncated: false }), 60000)
         } else startExec()
         worker.postMessage({ id: 1, code, files, outputs })
         return
@@ -434,7 +407,7 @@ async function runPython(
   if (legacy.kind === 'done') return legacy.result
   const error = (modern.kind === 'failed' && modern.error)
     || (legacy.kind === 'failed' && legacy.error)
-    || 'The Python runtime at that URL could not be started. Check the Pyodide URL and try again.'
+    || 'The Python runtime could not be started. Check your network connection and try again.'
   return { ok: false, logs: '', error, ms: 0, truncated: false }
 }
 
@@ -455,8 +428,8 @@ export async function runCode(lang: CodeLang, code: string, prefs: CodeRunPrefs,
     checkSandboxFiles(files)
   }
   if (workerUnavailable()) throw Error('Code execution needs a browser with Web Workers and Blob URLs.')
-  if (lang !== 'python') return runJavascript(source, p.timeoutMs, p.maxOutput)
-  const r = await runPython(source, p.timeoutMs, p.maxOutput, pyodideIndexUrl(p.pyodideUrl), p.pyPackages, files, outputs.map(safeSandboxPath))
+  if (lang !== 'python') return runJavascript(source, CODE_TIMEOUT_MS, CODE_OUTPUT_CHARS)
+  const r = await runPython(source, CODE_TIMEOUT_MS, CODE_OUTPUT_CHARS, PYODIDE_URL, p.pyPackages, files, outputs.map(safeSandboxPath))
   // The worker knows the paths; the download chip needs a bare name and type.
   return r.files?.length
     ? { ...r, files: r.files.map((f) => ({ name: safeSandboxName(f.name), b64: f.b64, mime: mimeOfFileName(f.name) })) }
@@ -478,14 +451,14 @@ export async function runCodeWithSandbox(lang: CodeLang, code: string, prefs: Co
   const source = String(code ?? '')
   if (!source.trim()) throw Error('Provide code to run.')
   if (source.length > CODE_MAX_CHARS) throw Error(`Code is too long (${source.length.toLocaleString()} characters). The limit is ${CODE_MAX_CHARS.toLocaleString()}.`)
-  const r = await runRemoteCode(p.sandbox, lang, source, { timeoutMs: Math.max(p.timeoutMs, 15_000), files, outputs })
+  const r = await runRemoteCode(p.sandbox, lang, source, { timeoutMs: Math.max(CODE_TIMEOUT_MS, 15_000), files, outputs })
   return {
     ok: r.ok,
     logs: r.logs,
     value: r.value ?? null,
     ...(r.error ? { error: r.error } : {}),
     ms: r.ms,
-    truncated: r.truncated || r.logs.length + String(r.value ?? '').length >= p.maxOutput,
+    truncated: r.truncated || r.logs.length + String(r.value ?? '').length >= CODE_OUTPUT_CHARS,
     ...(r.files?.length ? { files: r.files.map((f) => ({ name: safeSandboxName(f.name), b64: f.b64, mime: f.mime || mimeOfFileName(f.name) })) } : {}),
     ...(r.outputErrors?.length ? { outputErrors: r.outputErrors } : {}),
   }

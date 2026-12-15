@@ -1,6 +1,6 @@
 import type { Ep, Att, Msg } from './store'
 import { TOOLS } from './meta'
-import { BLANK_DOCS, expandArchives, extractOffThread, fitDoc, pairTranscripts, type DocPrefs } from './docs'
+import { BLANK_DOCS, DOC_PER_FILE_CHARS, DOC_TOTAL_CHARS, expandArchives, extractOffThread, fitDoc, pairTranscripts, type DocPrefs } from './docs'
 import { attachmentAppendix, attachmentManifest, promptNameOf } from './attachments'
 import { WORKSPACE_ACTIONS, compactWorkspaceHistory, isWorkspaceReadAction, sanitizePath, withWorkspaceTags } from './workspace'
 import { withCode, type ErrorCode } from './errors'
@@ -922,7 +922,6 @@ export const formatPage = (data: PageExcerpt, opts: { citeId?: string; summarize
 /* attachments */
 const sz = (n: number) => (n < 1e6 ? Math.ceil(n / 1e3) + ' KB' : (n / 1e6).toFixed(1) + ' MB')
 export const ATT_TXT_LIMIT = 200000
-export const ATT_TOTAL_TXT_BUDGET = 500000
 export const ATT_MEDIA_MAX_BYTES = 200_000_000
 export type AttachmentRejection = 'office' | 'media' | 'archive' | 'unsupported' | 'too_large' | 'budget' | 'unreadable'
 export type ReadAttResult = { ok: true; att: Att } | { ok: false; file: string; reason: AttachmentRejection; message: string }
@@ -983,7 +982,7 @@ export async function readAtt(f: File, existingTxtChars = 0, docs = BLANK_DOCS):
     if (!docs.office) return fail('office', `${f.name}: Office documents are not processed directly. Export it as PDF or copy the text into a .txt/.md file, then attach that.`)
     try {
       const bytes = new Uint8Array(await f.arrayBuffer())
-      const perFile = Math.min(docs.perFileChars, ATT_TXT_LIMIT)
+      const perFile = Math.min(DOC_PER_FILE_CHARS, ATT_TXT_LIMIT)
       if (/\.docx$/i.test(lower)) {
         // Extraction runs on the document worker (in-process fallback when
         // workers are unavailable), so large files never block the UI.
@@ -1026,8 +1025,8 @@ export async function readAtt(f: File, existingTxtChars = 0, docs = BLANK_DOCS):
   }
   if (f.size > 2e7) return fail('too_large', `${f.name} is over 20 MB and was not attached.`)
   if (!img && !pdf) {
-    const totalBudget = Math.max(50000, Math.floor(Number(docs.totalChars) || ATT_TOTAL_TXT_BUDGET))
-    if (existingTxtChars >= totalBudget) return fail('budget', `${f.name} was not attached: the message already carries ~${Math.round(existingTxtChars / 1000)}k characters of text files (budget ${Math.round(totalBudget / 1000)}k). Raise the limit in Settings → Chats → Documents if the model has a larger context window.`)
+    const totalBudget = DOC_TOTAL_CHARS
+    if (existingTxtChars >= totalBudget) return fail('budget', `${f.name} was not attached: the message already carries ~${Math.round(existingTxtChars / 1000)}k characters of text files (limit ${Math.round(totalBudget / 1000)}k). Remove an attachment or start a new message.`)
     const decoded = decodeTextBytes(new Uint8Array(await f.arrayBuffer()))
     const total = decoded.length
     // Use the same head/tail excerpt as extracted documents, so a long log or
@@ -1039,7 +1038,7 @@ export async function readAtt(f: File, existingTxtChars = 0, docs = BLANK_DOCS):
     try {
       const bytes = new Uint8Array(await f.arrayBuffer())
       const { text, pages } = await extractOffThread('pdf', bytes)
-      const perFile = Math.min(docs.perFileChars, ATT_TXT_LIMIT)
+      const perFile = Math.min(DOC_PER_FILE_CHARS, ATT_TXT_LIMIT)
       const d = await new Promise<string>((res) => { const x = new FileReader(); x.onload = () => res(String(x.result)); x.onerror = () => res(''); x.readAsDataURL(f) })
       if (!d) return fail('unreadable', `${f.name} could not be read.`)
       const data = d.split(',')[1]
@@ -1083,7 +1082,7 @@ export async function pdfAttAsText(a: Att, docs: DocPrefs = BLANK_DOCS): Promise
   try {
     const { text, pages } = await extractOffThread('pdf', fromBase64(a.data))
     if (!text.trim()) return null
-    const perFile = Math.min(docs.perFileChars, ATT_TXT_LIMIT)
+    const perFile = Math.min(DOC_PER_FILE_CHARS, ATT_TXT_LIMIT)
     const { text: fit, truncated } = fitDoc(text, perFile)
     return { ...a, source: 'pdf', pages, chars: text.length, ...(truncated ? { truncated: true } : {}), text: `[extracted from PDF${pages ? `, ${pages} pages` : ''}]\n${fit}` }
   } catch { return null }

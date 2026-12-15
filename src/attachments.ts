@@ -123,30 +123,6 @@ export function anonymizeAttachmentNames<T extends NamedFile & { kind?: string }
   })
 }
 
-/** Keep the real file name for the model (opt-in) while still making it
- *  unique across the conversation, so two `report.pdf` uploads cannot be
- *  confused. `name` (the UI chip) is left untouched. */
-export function realPromptNames<T extends NamedFile>(
-  atts: T[],
-  taken: Iterable<string> = [],
-): (T & { modelName: string })[] {
-  const used = new Set<string>()
-  for (const name of taken) used.add(String(name ?? '').trim().toLowerCase())
-  return atts.map((a) => {
-    const base = cleanName(a.name)
-    const [stemRaw, ext] = splitExt(base)
-    const stem = stemRaw.trim() || 'file'
-    let candidate = `${stem}${ext}`
-    let n = 2
-    while (used.has(candidate.toLowerCase())) {
-      candidate = `${stem} (${n})${ext}`
-      n++
-    }
-    used.add(candidate.toLowerCase())
-    return { ...a, modelName: candidate }
-  })
-}
-
 /** How many pasted files the given chat already sent. Reading this at paste
  *  time (rather than subscribing to conversations) keeps the composer off the
  *  streaming render path: a new paste's number continues the chat's sequence

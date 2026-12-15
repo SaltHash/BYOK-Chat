@@ -912,7 +912,7 @@ function WidgetsTab() {
         <Card icon={I} title={n} sub={blocked ? `Needs the ${blocked} feature` : undefined} muted={!!blocked || !s.widgets[k]} right={blocked
           ? <span className="shrink-0 rounded-md bg-hov px-2 py-1 text-xs text-mu">Off</span>
           : <Toggle on={!!s.widgets[k]} set={(v) => s.patch({ widgets: { ...s.widgets, [k]: v }, rail: v || s.rail })} label={`Enable ${n} widget`} />}>
-          <div className={blocked ? 'pointer-events-none opacity-50' : ''}>
+          {k !== 'draft' && <div className={blocked ? 'pointer-events-none opacity-50' : ''}>
           {k === 'usage' && <Anchor id="usage-settings"><div className="space-y-3">
             <Field label="Group usage" row><Seg v={wp.usageGroup} set={(usageGroup) => setWp({ usageGroup })} opts={[["endpoint", "Endpoint totals"], ["model", "Individual models"]]} /></Field>
             <Field label="Show" row><Seg v={wp.usageMode} set={(usageMode) => setWp({ usageMode })} opts={[["success", "OK / fails"], ["tokens", "Tokens"]]} /></Field>
@@ -927,9 +927,8 @@ function WidgetsTab() {
           {k === 'pad' && <Anchor id="scratch-rows"><Field label="Visible note height" row><div className="w-24"><Input type="number" min="2" max="20" value={wp.scratchRows} set={(v) => setWp({ scratchRows: Math.min(20, Math.max(2, Number(v) || 6)) })} /></div></Field></Anchor>}
           {k === 'snips' && <Anchor id="snippet-limit"><Field label="Maximum snippets shown" row><div className="w-24"><Input type="number" min="1" max="100" value={wp.snippetLimit} set={(v) => setWp({ snippetLimit: Math.min(100, Math.max(1, Number(v) || 20)) })} /></div></Field></Anchor>}
           {k === 'cost' && <Anchor id="cost-decimals"><Field label="Decimal places" row><div className="w-24"><Input type="number" min="0" max="8" value={wp.costDecimals} set={(v) => setWp({ costDecimals: Math.min(8, Math.max(0, Number(v) || 0)) })} /></div></Field></Anchor>}
-          {k === 'draft' && <Anchor id="chars-per-token"><Field label="Characters per estimated token" row><div className="w-24"><Input type="number" min="1" max="10" value={wp.charsPerToken} set={(v) => setWp({ charsPerToken: Math.min(10, Math.max(1, Number(v) || 4)) })} /></div></Field></Anchor>}
           {k === 'todo' && <Anchor id="hide-done"><Checkbox checked={wp.hideDoneTodos} set={(hideDoneTodos) => setWp({ hideDoneTodos })} label="Hide completed tasks" /></Anchor>}
-          </div>
+          </div>}
         </Card>
         </Anchor>
         )
@@ -1046,19 +1045,6 @@ function DocumentsSettings() {
         </div>
       )}
       </Anchor>
-      <Anchor id="per-file-chars">
-      <Field label="Text per document" row>
-        <Sel value={String(d.perFileChars)} set={(v) => set({ perFileChars: Number(v) })} opts={[['15000', '15k characters'], ['30000', '30k characters'], ['60000', '60k characters'], ['100000', '100k characters'], ['200000', '200k characters (max)']]} />
-      </Field>
-      </Anchor>
-      <Anchor id="total-file-chars">
-      <Field label="Text across all files" row>
-        <Sel value={String(d.totalChars)} set={(v) => set({ totalChars: Number(v) })} opts={[['100000', '100k characters'], ['250000', '250k characters'], ['500000', '500k characters (default)'], ['750000', '750k characters'], ['1000000', '1M characters']]} />
-      </Field>
-      </Anchor>
-      <Anchor id="private-file-names">
-      <SettingRow label="Private file names"><Toggle on={d.privateNames} set={(privateNames) => set({ privateNames })} label="Private file names" /></SettingRow>
-      </Anchor>
     </div>
     </Anchor>
   )
@@ -1125,15 +1111,8 @@ function Chats() {
           </SettingRow>
         </Anchor>
         {toggle('stream-md', 'streamMd', 'Render markdown while streaming')}
-        {toggle('custom-search', 'customSearch', 'Custom find in conversation (Ctrl+F)')}
         {toggle('remote-images', 'remoteImages', 'Load remote images')}
         {toggle('pinned-context', 'pinContext', 'Include the pinned reply in context')}
-        <Anchor id="pinned-share">
-          <SettingRow label="Pinned reply share">
-            <RangeSlider label="Pinned reply share" min={5} max={50} step={5} value={prefs.pinContextPercent ?? 50} valueText={`${prefs.pinContextPercent ?? 50} percent`} set={(pinContextPercent) => patch({ pinContextPercent })} disabled={prefs.pinContext === false} className="w-40" />
-            <span aria-hidden="true" className="w-12 text-right text-sm tabular-nums">{prefs.pinContextPercent ?? 50}%</span>
-          </SettingRow>
-        </Anchor>
         <Anchor id="stream-fade">
           <SettingRow label="Reply fade-in">
             <RangeSlider label="Reply fade-in duration" min={0} max={1} step={0.1} value={prefs.streamFade ?? 0} valueText={fadeDurationLabel(fadeMs)} set={(streamFade) => patch({ streamFade })} className="w-40" />
@@ -1217,7 +1196,7 @@ function Chats() {
         </Anchor>
       </Section>
 
-      <Section title="Documents" hint="Which attachments are read, and how much text is kept for the model.">
+      <Section title="Documents" hint="Which attachments are read and whether images are transcribed.">
         <DocumentsSettings />
         <HelperPointer anchor="title-model" title="Title generation model" current={helperLabel(s, helperRef(prefs.titleEp, prefs.titleModel), 'Default (model that answered)')} />
       </Section>
@@ -1341,7 +1320,12 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
   const mobileTabs = SETTINGS_TABS.filter(([k]) => showOff || tabs.some(([v]) => v === k))
   const [query, setQuery] = useState('')
   const [resultIndex, setResultIndex] = useState(0)
-  const results = useMemo(() => searchSettings(query), [query])
+  const results = useMemo(() => {
+    // Keep the displayed grouping and keyboard order identical: sections first,
+    // then individual settings, each in the catalog's score order.
+    const all = searchSettings(query)
+    return [...all.filter((r) => r.section === 'Section'), ...all.filter((r) => r.section !== 'Section')]
+  }, [query])
   const safeResultIndex = results.length ? Math.min(resultIndex, results.length - 1) : 0
   const changeQuery = (v: string) => { setQuery(v); setResultIndex(0) }
   const { tab: rawTab, anchor } = splitSettingTarget(tab)
@@ -1353,8 +1337,8 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
   const openResult = (target: string) => { changeQuery(''); setTab(target) }
   const V = VIEWS[active] ?? FeaturesTab
   const settingsOpacity = useS((s) => s.prefs.settingsOpacity)
-  const settingsWidth = useS((s) => s.prefs.settingsWidth ?? 1024)
-  const settingsHeight = useS((s) => s.prefs.settingsHeight ?? 780)
+  const settingsWidth = 1024
+  const settingsHeight = 780
   /* The pane keeps its scroll offset across a tab change unless it is reset,
      which opened every tab that follows a long one part-way down. */
   const pane = useRef<HTMLDivElement>(null)
