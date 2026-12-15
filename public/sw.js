@@ -15,11 +15,18 @@
  *   - /api/* is never cached (responses are personal, and a cached search or
  *     model call would be wrong)
  * Bump CACHE when the shell itself changes. */
-const CACHE = 'byok-shell-v2'
-const SHELL = ['/index.html', '/favicon.png', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
+const CACHE = 'byok-shell-v3'
+/* Every path here must exist in public/ or the whole install is rejected and
+ * the app silently loses its offline shell. Individual misses are tolerated
+ * below too, so a renamed icon can never break installation again. */
+const SHELL = ['/index.html', '/favicon.png', '/favicon.svg', '/favicon-192x.png', '/favicon-512x.png', '/manifest.webmanifest']
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()))
+  event.waitUntil(
+    caches.open(CACHE)
+      .then((cache) => Promise.all(SHELL.map((url) => cache.add(url).catch(() => {}))))
+      .then(() => self.skipWaiting()),
+  )
 })
 
 self.addEventListener('activate', (event) => {
@@ -40,8 +47,12 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone()
-          void caches.open(CACHE).then((c) => c.put('/index.html', copy)).catch(() => {})
+          // Only a healthy HTML response may replace the cached shell; an error
+          // or redirect page cached here would be served back offline forever.
+          if (res.ok && (res.headers.get('content-type') || '').includes('text/html')) {
+            const copy = res.clone()
+            void caches.open(CACHE).then((c) => c.put('/index.html', copy)).catch(() => {})
+          }
           return res
         })
         .catch(() => caches.match('/index.html').then((hit) => hit ?? caches.match('/'))),

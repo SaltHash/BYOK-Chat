@@ -75,3 +75,21 @@ test('recalled results contribute their sources like fresh calls', () => {
   assert.deepEqual(withPage.map((s) => s.citeId), ['S9'])
   assert.deepEqual(c.citationCoverage('see [S9]', withPage).unknown, [])
 })
+
+test('a resumed run seeds citation ids so new sources continue after the old ones', () => {
+  const ids = c.createCiteIds([
+    { url: 'https://one.example/a', citeId: 'S1' },
+    { url: 'https://two.example/b', citeId: 'S3' },
+  ])
+  assert.equal(ids.idFor('https://one.example/a/'), 'S1')
+  assert.equal(ids.idFor('https://two.example/b'), 'S3')
+  assert.equal(ids.idFor('https://three.example/c'), 'S4')
+  assert.equal(ids.idFor('https://three.example/c'), 'S4')
+  // A duplicate id or URL is assigned the next free number instead of colliding.
+  const dup = c.createCiteIds([
+    { url: 'https://a.example/', citeId: 'S2' },
+    { url: 'https://b.example/', citeId: 'S2' },
+  ])
+  assert.equal(dup.idFor('https://a.example/'), 'S2')
+  assert.equal(dup.idFor('https://b.example/'), 'S3')
+})

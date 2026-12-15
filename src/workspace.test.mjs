@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, previewKindFor, parseCsvPreview, fileChangeStats, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, addWorkspaceBinaryFiles, isBinaryWorkspaceFile, workspaceBytes, WORKSPACE_READ_MAX_LINES } = await import('./workspace.ts')
+const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, buildRunnablePreview, RUN_PREVIEW_SANDBOX, RUN_PREVIEW_CSP, previewKindFor, parseCsvPreview, fileChangeStats, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, replaceWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, addWorkspaceBinaryFiles, isBinaryWorkspaceFile, workspaceBytes, WORKSPACE_READ_MAX_LINES } = await import('./workspace.ts')
 
 test('workspace edits require the file to have been read in the same reply', () => {
   const uid = (() => { let n = 0; return () => `id-${++n}` })()
@@ -289,4 +289,81 @@ test('a binary workspace file refuses a text read instead of returning nothing',
     () => applyWorkspaceCall(made.workspaces, { workspaceId: made.workspaceId, action: 'read', path: 'scan.pdf' }, { msgId: 'm1', uid: ids() }),
     /binary file/,
   )
+})
+
+/* ---- Runnable preview and cross-file replace ---- */
+
+test('buildRunnablePreview inlines local scripts and styles, blocks network and reports errors', () => {
+  const files = [
+    { path: 'site/index.html', content: '<!doctype html><html><head><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="../shared.css"><link rel="stylesheet" href="https://cdn.invalid/x.css"><meta http-equiv="Content-Security-Policy" content="script-src \'none\'"></head><body><h1>Hi</h1><script src="app.js"></script><script src="https://cdn.invalid/x.js"></script><script src="missing.js"></script></body></html>' },
+    { path: 'site/style.css', content: 'body{color:red}/* </style> */' },
+    { path: 'site/app.js', content: 'console.error("boom"); const s = "</script>";' },
+    { path: 'shared.css', content: 'h1{font-size:2rem}' },
+  ]
+  const out = buildRunnablePreview('site/index.html', files)
+  assert.equal(RUN_PREVIEW_SANDBOX, 'allow-scripts')
+  assert.doesNotMatch(RUN_PREVIEW_SANDBOX, /allow-same-origin/)
+  assert.match(RUN_PREVIEW_CSP, /connect-src 'none'/)
+  assert.match(out.document, /Content-Security-Policy" content="default-src 'none'/)
+  assert.match(out.document, /<style>body\{color:red\}/)
+  assert.match(out.document, /<style>h1\{font-size:2rem\}/)
+  assert.ok(out.document.includes('<script>console.error("boom")'))
+  assert.ok(!out.document.includes('</script>";'))
+  assert.ok(!out.document.includes('cdn.invalid/x.css'))
+  assert.ok(!out.document.includes('cdn.invalid/x.js'))
+  assert.ok(out.document.indexOf('byok-workspace-run') < out.document.indexOf('console.error("boom")'))
+  assert.deepEqual(out.inlined.sort(), ['shared.css', 'site/app.js', 'site/style.css'])
+  assert.deepEqual(out.missing, ['site/missing.js'])
+  assert.match(out.document, /unhandledrejection/)
+  assert.ok(!/<link\b/i.test(out.document))
+  assert.ok(!/http-equiv="Content-Security-Policy" content="script-src/.test(out.document))
+})
+
+test('buildRunnablePreview wraps a fragment and resolves root-relative assets safely', () => {
+  const files = [
+    { path: 'page.html', content: '<p>Hi</p><script src="/js/app.js"></script>' },
+    { path: 'js/app.js', content: 'document.title = "ok"' },
+  ]
+  const out = buildRunnablePreview('page.html', files)
+  assert.match(out.document, /^<!doctype html><html><head>/)
+  assert.match(out.document, /<body><p>Hi<\/p><script>document\.title = "ok"<\/script><\/body>/)
+  assert.deepEqual(out.inlined, ['js/app.js'])
+  assert.deepEqual(out.missing, [])
+})
+
+test('replaceWorkspaceFiles replaces literally, supports regex captures and refuses runaway queries', () => {
+  const files = [
+    { path: 'src/a.js', content: 'const foo = 1\nconst food = 2\n' },
+    { path: 'src/b.js', content: 'foo(); foo();' },
+    { path: 'img/pic.png', content: '', blobId: 'blob-1' },
+    { path: 'readme.md', content: 'foo' },
+  ]
+  const lit = replaceWorkspaceFiles(files, 'foo', 'bar')
+  assert.equal(lit.fileCount, 3)
+  assert.equal(lit.totalReplacements, 5)
+  assert.equal(lit.files.find((f) => f.path === 'src/a.js').content, 'const bar = 1\nconst bard = 2\n')
+  assert.equal(lit.files.find((f) => f.path === 'src/b.js').content, 'bar(); bar();')
+  // Literal replacement does not interpret $& or $1.
+  const literalCash = replaceWorkspaceFiles(files, 'foo', '$&-$1')
+  assert.equal(literalCash.files.find((f) => f.path === 'readme.md').content, '$&-$1')
+  // Scoped by path.
+  const scoped = replaceWorkspaceFiles(files, 'foo', 'x', { path: 'src' })
+  assert.deepEqual(scoped.files.map((f) => f.path).sort(), ['src/a.js', 'src/b.js'])
+  // Bare | means OR, like search.
+  const or = replaceWorkspaceFiles([{ path: 'x.txt', content: 'cat dog' }], 'cat|dog', 'pet')
+  assert.equal(or.totalReplacements, 2)
+  assert.equal(or.files[0].content, 'pet pet')
+  // Regex captures work in regex mode.
+  const re = replaceWorkspaceFiles([{ path: 'n.txt', content: 'v1.2 and v3.4' }], 'v(\\d)\\.(\\d)', 'v$1-$2', { regex: true })
+  assert.equal(re.files[0].content, 'v1-2 and v3-4')
+  // Case-insensitive by default, exact when asked.
+  const ci = replaceWorkspaceFiles([{ path: 'n.txt', content: 'Foo foo' }], 'foo', 'x')
+  assert.equal(ci.totalReplacements, 2)
+  const cs = replaceWorkspaceFiles([{ path: 'n.txt', content: 'Foo foo' }], 'foo', 'x', { caseSensitive: true })
+  assert.equal(cs.totalReplacements, 1)
+  // Runaway caps refuse instead of rewriting everything.
+  assert.throws(() => replaceWorkspaceFiles(files, 'foo', 'x', { maxReplacements: 2 }), /limit/)
+  assert.throws(() => replaceWorkspaceFiles(files, 'foo', 'x', { maxFiles: 1 }), /more than 1 files/)
+  assert.throws(() => replaceWorkspaceFiles(files, '', 'x'), /needs a query/)
+  assert.throws(() => replaceWorkspaceFiles(files, '(a+)+', 'x', { regex: true }), /nests a quantifier/)
 })

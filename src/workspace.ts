@@ -947,6 +947,25 @@ function literalSearchSource(query: string): string {
   return alternatives.map(escapeSearchText).join('|')
 }
 
+/** Validate and compile a workspace search pattern once, so search and replace
+ *  agree on literal `|` ORs, case sensitivity and the ReDoS refusal. */
+function compileWorkspaceSearch(query: string, opts: { regex?: boolean; caseSensitive?: boolean }): RegExp {
+  const needle = String(query ?? '')
+  if (!needle.length) throw Error('search needs a query: the text or pattern to find.')
+  if (needle.length > 500) throw Error('search query is too long (keep it under 500 characters).')
+  // A nested quantifier such as `(a+)+` can backtrack for minutes on one long
+  // line and freeze the tab. Refuse the obvious cases instead of risking it.
+  if (opts.regex && /\((?:\?:)?[^()]*[*+][^()]*\)\s*[*+]/.test(needle)) {
+    throw Error('That regular expression nests a quantifier inside a repeated group, which can hang the search. Simplify the pattern or use a literal search.')
+  }
+  const flags = opts.caseSensitive ? '' : 'i'
+  try {
+    return new RegExp(opts.regex ? needle : literalSearchSource(needle), flags)
+  } catch (error) {
+    throw Error(`Invalid regular expression: ${(error as Error).message}`)
+  }
+}
+
 /** Grep across workspace files. Literal by default, with a bare `|` as OR
  *  between alternatives; `regex` switches to a full pattern. Always bounded,
  *  so a broad query cannot fill the context. */
@@ -958,18 +977,7 @@ export function searchWorkspaceFiles(
   const needle = String(query ?? '')
   if (!needle.length) throw Error('search needs a query: the text or pattern to find.')
   if (needle.length > 500) throw Error('search query is too long (keep it under 500 characters).')
-  // A nested quantifier such as `(a+)+` can backtrack for minutes on one long
-  // line and freeze the tab. Refuse the obvious cases instead of risking it.
-  if (opts.regex && /\((?:\?:)?[^()]*[*+][^()]*\)\s*[*+]/.test(needle)) {
-    throw Error('That regular expression nests a quantifier inside a repeated group, which can hang the search. Simplify the pattern or use a literal search.')
-  }
-  const flags = opts.caseSensitive ? '' : 'i'
-  let matcher: RegExp
-  try {
-    matcher = new RegExp(opts.regex ? needle : literalSearchSource(needle), flags)
-  } catch (error) {
-    throw Error(`Invalid regular expression: ${(error as Error).message}`)
-  }
+  const matcher = compileWorkspaceSearch(needle, opts)
   const maxResults = clampInt(opts.maxResults, 1, 200, 50)
   const contextLines = clampInt(opts.contextLines, 0, 3, 0)
   const maxText = clampInt(opts.maxTextChars, 60, 500, 200)
@@ -1021,6 +1029,59 @@ export function searchWorkspaceFiles(
     truncated: totalMatches > matches.length || timedOut,
     ...(hint ? { hint } : {}),
   }
+}
+
+export type WorkspaceReplacement = { path: string; content: string; replacements: number }
+
+export type WorkspaceReplaceResult = {
+  /** Only the files whose text changed, in the same order as the input. */
+  files: WorkspaceReplacement[]
+  fileCount: number
+  totalReplacements: number
+}
+
+/** Replace across workspace text files with the same matcher rules as search:
+ *  literal by default (bare `|` is OR), regex when requested, case-insensitive
+ *  unless caseSensitive. Literal replacements are inserted verbatim; regex mode
+ *  supports `$1`/`$&` capture syntax. Refuses more than `maxReplacements` so an
+ *  accidental empty pattern cannot rewrite the whole project. Pure. */
+export function replaceWorkspaceFiles(
+  files: readonly PreviewFileLike[],
+  query: string,
+  replacement: string,
+  opts: { regex?: boolean; caseSensitive?: boolean; path?: string; glob?: string; maxFiles?: number; maxReplacements?: number } = {},
+): WorkspaceReplaceResult {
+  const matcher = compileWorkspaceSearch(query, opts)
+  const global = new RegExp(matcher.source, matcher.flags.includes('g') ? matcher.flags : `${matcher.flags}g`)
+  const maxFiles = clampInt(opts.maxFiles, 1, 200, 50)
+  const maxReplacements = clampInt(opts.maxReplacements, 1, 20000, 5000)
+  const literal = String(replacement ?? '')
+  const changed: WorkspaceReplacement[] = []
+  let totalReplacements = 0
+  for (const file of files ?? []) {
+    if (!file || typeof file.path !== 'string') continue
+    if (file.blobId && !file.content) continue
+    if (!workspacePathMatches(file.path, opts)) continue
+    const source = String(file.content ?? '')
+    let count = 0
+    let next: string
+    if (opts.regex) {
+      count = source.match(global)?.length ?? 0
+      next = count ? source.replace(global, literal) : source
+    } else {
+      next = source.replace(global, () => { count++; return literal })
+    }
+    if (!count || next === source) continue
+    totalReplacements += count
+    if (totalReplacements > maxReplacements) {
+      throw Error(`That would make ${totalReplacements.toLocaleString()} replacements (limit ${maxReplacements.toLocaleString()}); narrow the search first.`)
+    }
+    if (changed.length >= maxFiles) {
+      throw Error(`That would change more than ${maxFiles} files; narrow the search with a path or glob first.`)
+    }
+    changed.push({ path: file.path, content: next, replacements: count })
+  }
+  return { files: changed, fileCount: changed.length, totalReplacements }
 }
 
 type TreeDir = { folders: Map<string, TreeDir>; files: { name: string; lines: number }[] }
@@ -1376,6 +1437,136 @@ export function sanitizeHtmlPreview(html: string): string {
   s = s.replace(/(href|src|xlink:href)\s*=\s*("|')\s*javascript:[^"']*(")/gi, '$1=$2#$3')
   s = s.replace(/(href|src)\s*=\s*javascript:[^\s>]+/gi, '$1="#"')
   return s
+}
+
+/* ----------------------------------------------------------------------------
+ * Runnable workspace preview.
+ *
+ * The static preview strips every script so an untrusted page cannot run. The
+ * Run mode runs the page's own scripts inside the same opaque-origin sandbox
+ * (allow-scripts, never allow-same-origin) with a document policy that blocks
+ * every network request. Local .js and .css files beside the page are inlined
+ * first, so a generated site works without a server; runtime errors and blocked
+ * requests are forwarded to the app so the reader can send them back to the
+ * model. Nothing here touches the DOM: the document is built as a string and
+ * tested in Node. */
+
+/** Sandbox flags for the runnable preview: scripts run, same-origin stays off. */
+export const RUN_PREVIEW_SANDBOX = 'allow-scripts'
+
+/** The document policy sent with a runnable preview: no network, no frames,
+ *  inline styles and scripts only, data/blob images and media. */
+export const RUN_PREVIEW_CSP = "default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"
+
+export type PreviewFileLike = { path: string; content: string; blobId?: string }
+
+const decodeHtmlAttr = (s: string): string => String(s ?? '')
+  .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&')
+
+const attrOf = (tag: string, name: string): string => {
+  const hit = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)
+  return decodeHtmlAttr(hit ? (hit[1] ?? hit[2] ?? hit[3] ?? '') : '')
+}
+
+/** Resolve a relative URL inside a preview document to a workspace path. Returns
+ *  null for data/blob/anchor URLs, `external` for network URLs, and `escaped`
+ *  when a `..` climbs out of the workspace root. */
+function previewAssetRef(entryPath: string, rawRef: string): { kind: 'local'; path: string } | { kind: 'external' } | null {
+  let ref = decodeHtmlAttr(rawRef).trim()
+  if (!ref || ref.startsWith('#')) return null
+  if (/^(?:data|blob|javascript|mailto|tel):/i.test(ref)) return null
+  if (ref.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(ref)) return { kind: 'external' }
+  ref = ref.split(/[?#]/)[0]
+  try { ref = decodeURIComponent(ref) } catch { /* keep the raw text */ }
+  ref = ref.replace(/\\/g, '/')
+  if (!ref) return null
+  const parts = ref.startsWith('/')
+    ? []
+    : entryPath.split('/').slice(0, -1)
+  const segments = ref.startsWith('/') ? ref.slice(1).split('/') : ref.split('/')
+  for (const segment of segments) {
+    if (!segment || segment === '.') continue
+    if (segment === '..') {
+      if (!parts.length) return null
+      parts.pop()
+      continue
+    }
+    parts.push(segment)
+  }
+  return parts.length ? { kind: 'local', path: parts.join('/') } : null
+}
+
+const escapeClosingTag = (text: string, tag: 'script' | 'style'): string =>
+  String(text ?? '').replace(new RegExp(`</(${tag})`, 'gi'), '<\\/$1')
+
+/** Bootstrapped before the page's own scripts: reports errors, console.error
+ *  calls and blocked requests to the parent frame. */
+export const RUN_PREVIEW_BRIDGE = `<script>(function(){
+var sent=0;
+function post(type,data){if(sent>=40)return;sent++;try{data.source='byok-workspace-run';data.type=type;parent.postMessage(data,'*')}catch(e){}}
+function textOf(v){try{if(typeof v==='string')return v;if(v&&v.stack)return String(v.stack);return JSON.stringify(v)}catch(e){return String(v)}}
+function report(message,source,line,col,stack){post('error',{message:String(message||'Script error').slice(0,600),source:String(source||'').slice(0,300),line:Number(line)||0,col:Number(col)||0,stack:String(stack||'').slice(0,1200)})}
+window.addEventListener('error',function(e){
+  if(e&&e.target&&e.target!==window&&e.target.tagName&&!e.message){
+    var tag=e.target.tagName.toLowerCase();var url=e.target.src||e.target.href||'';
+    if(String(url).indexOf('data:')!==0){report('Failed to load <'+tag+'>: '+String(url).slice(0,200),'',0,0,'');return;}
+  }
+  var err=e&&e.error;report((err&&err.message)||(e&&e.message)||'Script error',e&&e.filename||'',e&&e.lineno||0,e&&e.colno||0,err&&err.stack||'');
+},true);
+window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;report('Unhandled promise rejection: '+(r&&r.message?r.message:textOf(r)),'',0,0,r&&r.stack||'')});
+var ce=console.error;
+console.error=function(){try{post('console',{message:Array.prototype.slice.call(arguments).map(textOf).join(' ').slice(0,600),source:'console',line:0,col:0,stack:''})}catch(e){}return ce.apply(console,arguments)};
+document.addEventListener('securitypolicyviolation',function(e){post('console',{message:'Blocked by the offline preview policy: '+(e&&(e.blockedURI||e.violatedDirective)||'request'),source:'policy',line:0,col:0,stack:''})});
+post('ready',{message:'',source:'',line:0,col:0,stack:''});
+})()</script>`
+
+export type RunnablePreview = { document: string; inlined: string[]; missing: string[] }
+
+/** Build a self-contained runnable document for `entryPath` from the workspace
+ *  files. Local scripts and stylesheets are inlined (closing tags escaped),
+ *  external requests are left to the CSP to block, and the error bridge runs
+ *  before any page script. Pure: returns the HTML plus which files were
+ *  inlined and which referenced files were missing. */
+export function buildRunnablePreview(entryPath: string, files: readonly PreviewFileLike[]): RunnablePreview {
+  const byPath = new Map<string, PreviewFileLike>()
+  for (const file of files ?? []) {
+    if (!file || typeof file.path !== 'string') continue
+    byPath.set(file.path, file)
+  }
+  const entry = byPath.get(entryPath)
+  let html = String(entry?.content ?? '')
+  const inlined: string[] = []
+  const missing: string[] = []
+  const use = (ref: string): string | null => {
+    const resolved = previewAssetRef(entryPath, ref)
+    if (!resolved || resolved.kind !== 'local') return null
+    const file = byPath.get(resolved.path) ?? [...byPath.values()].find((f) => f.path.toLowerCase() === resolved.path.toLowerCase())
+    if (!file) { if (!missing.includes(resolved.path)) missing.push(resolved.path); return null }
+    if (!inlined.includes(file.path)) inlined.push(file.path)
+    return String(file.content ?? '')
+  }
+  html = html.replace(/<script\b([^>]*?)\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))([^>]*)>([\s\S]*?)<\/script\s*>/gi, (_m, before: string, dq: string, sq: string, bare: string, after: string) => {
+    const ref = dq ?? sq ?? bare ?? ''
+    const content = use(ref)
+    if (content == null) return ''
+    const attrs = `${before ?? ''} ${after ?? ''}`.replace(/\s+/g, ' ').trim()
+    return `<script${attrs ? ` ${attrs}` : ''}>${escapeClosingTag(content, 'script')}</script>`
+  })
+  html = html.replace(/<link\b[^>]*>/gi, (tag) => {
+    const rel = attrOf(tag, 'rel').toLowerCase().split(/\s+/)
+    if (!rel.includes('stylesheet')) return ''
+    const content = use(attrOf(tag, 'href'))
+    if (content == null) return ''
+    return `<style>${escapeClosingTag(content, 'style')}</style>`
+  })
+  // Our own policy and charset replace whatever the page carried; a page-level
+  // CSP or refresh would otherwise fight the offline sandbox.
+  html = html.replace(/<base\b[^>]*>/gi, '').replace(/<meta\b[^>]*>/gi, '')
+  const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${RUN_PREVIEW_CSP}"><meta name="referrer" content="no-referrer">${RUN_PREVIEW_BRIDGE}`
+  if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, (m) => `${m}${head}`)
+  else if (/<html\b[^>]*>/i.test(html)) html = html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${head}</head>`)
+  else html = `<!doctype html><html><head>${head}</head><body>${html}</body></html>`
+  return { document: html, inlined, missing }
 }
 
 const PREVIEWABLE_HTML = new Set(['html', 'htm', 'xhtml', 'svg'])

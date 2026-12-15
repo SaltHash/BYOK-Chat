@@ -116,7 +116,8 @@ function scanChatShards(): { chats: StoredChat[]; ids: Set<string> } {
     if (!key.startsWith(CHAT_SHARD_PREFIX)) continue
     const id = key.slice(CHAT_SHARD_PREFIX.length)
     if (!id || ids.has(id)) continue
-    const raw = localStorage.getItem(key)
+    let raw: string | null = null
+    try { raw = localStorage.getItem(key) } catch { continue }
     if (raw == null) continue
     try {
       const chat: unknown = JSON.parse(raw)
@@ -195,7 +196,13 @@ function readLocal(): LocalSnapshot | null {
 export async function hydrateDurable(patch: (p: Record<string, unknown>) => void, initial?: Record<string, unknown>): Promise<{ migrated: boolean; restoredBlobs: number; backend: string }> {
   let migrated = false
   // Snapshot local state and the quota marker before any asynchronous read.
-  const saved = readLocal()
+  // A vanished or momentarily unreadable localStorage must not leave the app
+  // on a blank error page without a second look.
+  let saved: LocalSnapshot | null = null
+  try { saved = readLocal() } catch (first) {
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    try { saved = readLocal() } catch { throw first }
+  }
   const quota = (() => { try { return !!localStorage.getItem(QUOTA_FLAG) } catch { return false } })()
   const local = saved ? (() => {
     const state = { ...saved.state, ...(initial ?? {}) }
@@ -207,9 +214,19 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
     }
     return { ...saved, state }
   })() : saved
+  // Durable storage can be slow or wedged (a killed mobile browser, a blocked
+  // IndexedDB connection). The local snapshot is already valid, so never let a
+  // durable read hold the app on a blank screen: after this deadline boot
+  // proceeds with what localStorage holds and reports storage as limited.
+  const READ_DEADLINE_MS = 6000
+  const readWithin = <T,>(promise: Promise<T>, ms = READ_DEADLINE_MS): Promise<T> => new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('Durable storage read timed out.')), ms)
+    ;(timer as { unref?: () => void }).unref?.()
+    promise.then((value) => { clearTimeout(timer); resolve(value) }, (error) => { clearTimeout(timer); reject(error) })
+  })
   try {
-    const meta = await durableGetMeta()
-    let [dChats, dWs] = await Promise.all([durableGetChats<unknown[]>(), durableGetWorkspaces<Record<string, unknown>>()])
+    const meta = await readWithin(durableGetMeta())
+    let [dChats, dWs] = await Promise.all([readWithin(durableGetChats<unknown[]>()), readWithin(durableGetWorkspaces<Record<string, unknown>>())])
     if (local && !quota && !local.missing.length && (local.state.chats || local.state.workspaces) && !meta?.migratedAt) {
       const { chats, workspaces } = splitPersistedForDurable(local.state)
       // Do not overwrite an existing durable copy just because migration
@@ -249,7 +266,7 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
         const current = c as { msgs?: unknown[] }
         return durable && (durable.msgs?.length ?? 0) > (current.msgs?.length ?? 0) ? durable : c
       })
-      restoredBlobs = await restoreAttachmentBytes(selected as Parameters<typeof restoreAttachmentBytes>[0]).catch(() => 0)
+      restoredBlobs = await readWithin(restoreAttachmentBytes(selected as Parameters<typeof restoreAttachmentBytes>[0]), 5000).catch(() => 0)
       const p: Record<string, unknown> = {}
       // Empty chats are not store entries anymore: strip leftovers from both
       // storage tiers so a durable copy cannot resurrect them.
@@ -260,7 +277,7 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
       if (Object.keys(p).length) patch(p)
     } else if (Array.isArray(local?.state.chats)) {
       const chats = (local.state.chats as Parameters<typeof restoreAttachmentBytes>[0]).map(c => ({ ...c, msgs: c.msgs.map(m => ({ ...m, ...(m.att ? { att: m.att.map(a => ({ ...a })) } : {}) })) }))
-      restoredBlobs = await restoreAttachmentBytes(chats).catch(() => 0)
+      restoredBlobs = await readWithin(restoreAttachmentBytes(chats), 5000).catch(() => 0)
       if (restoredBlobs) {
         local.state = { ...local.state, chats }
         patch({ chats })
@@ -279,7 +296,7 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
       }
     }
     const { durableUsage } = await import('./durable')
-    const u = await durableUsage().catch(() => null)
+    const u = await readWithin(durableUsage(), 2500).catch(() => null)
     return { migrated, restoredBlobs, backend: u?.backend ?? 'memory' }
   } catch {
     // Durable storage can be blocked or unavailable. The validated local rows

@@ -39,6 +39,9 @@ const RELOAD_SETTLE_MS = 1500
  * page is left alone rather than risk reloading on every failed chunk. */
 function reloadForFreshShell(): boolean {
   if (typeof globalThis.location?.reload !== 'function') return false
+  // Offline reloads never fetch the missing chunk; keep the tab and let the
+  // caller show its fallback or retry panel until the connection returns.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
   try {
     const last = Number(sessionStorage.getItem(RELOAD_KEY) ?? 0)
     if (Date.now() - last < RELOAD_WINDOW_MS) return false
@@ -108,12 +111,11 @@ export function retryable<P>(
       let live = true
       start().then((m) => { if (live) setComp(() => m.default) }).catch(() => {
         if (!live) return
-        /* A browser caches a failed module fetch for the life of the page,
-         * so retrying the same chunk in place can never reach the network
-         * again. When the user has already pressed Try again, reload instead:
-         * the fresh document refetches, and the chunk loads if it is back. */
-        if (retry > 0) globalThis.location?.reload()
-        else setFailed(true)
+        /* "Try again" goes through the same loadChunk path, which owns the
+         * capped recovery reload. Reloading here as well bypassed that cap and
+         * could pin a broken build in a reload loop. The failure panel keeps
+         * its explicit Reload page button for a manual fresh start. */
+        setFailed(true)
       })
       return () => { live = false }
     }, [retry])

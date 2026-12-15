@@ -540,7 +540,7 @@ test('a page that fails mid-history resumes without losing or tombstoning rows',
  * the next push does not immediately have to re-send. */
 test('live-only state stays local and permanent errors are told from transient', () => {
   const { settings } = readLocalData()
-  for (const k of ['busy','draft','drafts','notice','flashMsg','researchPanel','undo','revert']) assert.equal(k in settings, false, k)
+  for (const k of ['busy','draft','drafts','notice','flashMsg','researchPanel','explainPanel','undo','revert']) assert.equal(k in settings, false, k)
   const permanent = (s,c,m='x') => isPermanentSyncError(Object.assign(Error(m),{status:s,code:c}))
   assert.equal(permanent(401,'bad_token'), true); assert.equal(permanent(409,'sync_conflict'), false)
   assert.equal(permanent(429,'rate_limited'), false); assert.equal(isPermanentSyncError(TypeError('Failed to fetch')), false)

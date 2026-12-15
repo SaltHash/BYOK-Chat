@@ -84,3 +84,13 @@ test('an approved tool still runs normally', async () => {
   assert.equal(calls[0].denied, undefined)
   assert.equal(calls[0].result, '4')
 })
+
+test('an explicit always-allow survives normalization and a default merge', () => {
+  const normalized = normToolApproval({ workspace_upsert: false, memory: true, junk: 'yes', bad: 1 })
+  assert.deepEqual(normalized, { workspace_upsert: false, memory: true })
+  const merged = { ...DEFAULT_TOOL_APPROVAL, ...normalized }
+  assert.equal(merged.workspace_upsert, false, 'Always allow is not undone by the default')
+  assert.equal(merged.memory, true)
+  assert.equal(needsToolApproval('standard', merged, 'workspace_upsert'), false)
+  assert.equal(needsToolApproval('standard', merged, 'memory'), true)
+})
