@@ -180,20 +180,23 @@ test('discovery caches by ETag and serves the last list (stale) when a refresh f
 })
 
 
-test('discovery cache is scoped to the API key, so a changed key refetches', async () => {
+test('discovery cache is scoped to the API key, so a changed key never sees the previous list', async () => {
   clearProviderDiscoveryCache()
   const provider = resolveProvider('aimlapi')
   let calls = 0
   const fetchFn = async () => {
     calls++
-    return json({ data: [{ id: `model-${calls}` }] })
+    if (calls === 1) return json({ data: [{ id: 'model-1' }] })
+    throw new TypeError('Failed to fetch')
   }
   const first = await discoverProviderModels(provider, { key: 'key-one' }, fetchFn)
-  const second = await discoverProviderModels(provider, { key: 'key-one' }, fetchFn)
-  assert.equal(calls, 1, 'the same key uses the cached list')
-  assert.deepEqual(second.entries.map((x) => x.id), first.entries.map((x) => x.id))
+  assert.deepEqual(first.entries.map((x) => x.id), ['model-1'])
   const rotated = await discoverProviderModels(provider, { key: 'key-two' }, fetchFn)
-  assert.equal(calls, 2, 'a changed key fetches its own list')
-  assert.deepEqual(rotated.entries.map((x) => x.id), ['model-2'])
+  assert.equal(calls, 2)
+  assert.deepEqual(rotated.entries, [], 'the changed key does not inherit the old key\'s cached list')
+  assert.ok(rotated.error)
+  const same = await discoverProviderModels(provider, { key: 'key-one' }, fetchFn)
+  assert.deepEqual(same.entries.map((x) => x.id), ['model-1'], 'the same key still has its own cached list')
+  assert.equal(same.stale, true)
   clearProviderDiscoveryCache()
 })
