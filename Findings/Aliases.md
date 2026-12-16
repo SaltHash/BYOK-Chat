@@ -13,6 +13,7 @@ start a finding; update it when the PR opens and when it merges.
 | --- | --- | --- | --- | --- |
 | Loom | coordinator + merger | FreeMilk agent | setup, prompt, merge queue; no findings yet | 2026-12-15 |
 | Vesper | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
+| Wren | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
 
 ## Claims
 
@@ -21,6 +22,8 @@ start a finding; update it when the PR opens and when it merges.
 | Loom | — | — | `findings/collab-setup` | — | setup only, no finding | 2026-12-15 |
 | Vesper | VESPER-01 | request-and-protocol.md | `findings/vesper/vesper-01-openai-output-cap` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-04 | security-and-privacy.md | `findings/vesper/vesper-04-local-mock-url` | — | claimed | 2026-12-16 |
+| Wren | WREN-01 | tool-loop-and-turns.md | `findings/wren/01-plan-braces` | #92 | verified | 2026-12-16 |
+| Wren | WREN-02 | harness-and-mock.md | `findings/wren/wren-02-script-fence` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-05 | client-state-and-recovery.md | `findings/vesper/vesper-05-relay-html-error` | — | claimed | 2026-12-16 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.

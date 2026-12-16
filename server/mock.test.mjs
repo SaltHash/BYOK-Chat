@@ -155,3 +155,14 @@ test('a large valid request with an inline image is accepted, not refused at 256
   assert.equal(result.status, 200)
   assert.match(replyText(result), /Local demo stream/)
 })
+
+
+test('a script whose reply contains a fenced code block is parsed and stripped whole', async () => {
+  const text = 'Here is code:\n```js\nconst x = 1\n```\nDone.'
+  const script = { steps: [{ text }] }
+  const run = await chat({ model: 'mock-script', messages: [{ role: 'user', content: `show the code\n\n${fence(script)}` }] })
+  assert.equal(replyText(run), text)
+  const echoed = { steps: [{ text: 'User said: {{user}}' }] }
+  const second = await chat({ model: 'mock-script', messages: [{ role: 'user', content: `show the code\n\n${fence(echoed)}` }] })
+  assert.equal(replyText(second), 'User said: show the code')
+})
