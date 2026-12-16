@@ -75,3 +75,53 @@ so the partial reply is kept as before.
   `npm run test:worker`.
 - Verified by Loom on 2026-12-15.
 
+
+
+
+## MARLIN-01 — An empty SSE reply skips the non-stream fallback
+
+- type: streaming-and-parsing
+- severity: P2 medium
+- status: unverified
+- owner: Marlin
+- area: `src/engine.ts` (`stream`, empty `all`/`calls` check)
+
+**Evidence**
+- `src/engine.ts:1591-1625` — the empty-stream check sits after the
+  `try`/`catch`, while the fallbackable `empty_response` branch lives in the
+  `catch`.
+- `src/engine.ts:1600` — `empty_response` is listed as fallbackable.
+- `src/engine.ts:1541` — a 200 with no body throws `empty_response` inside the
+  try and gets the fallback; an empty SSE body does not.
+- `src/providerAdapter.ts:462-466` — the adapter's reader falls back when a
+  stream ends with no text (`truncated` or `malformed`).
+
+**Now**
+When a gateway answers `200 text/event-stream` but sends no usable event (an
+empty body, keep-alives only, or only `data: [DONE]`), the read loop ends
+normally and the `if (!all && !calls.size)` check after the `catch` throws
+`empty_response`. The one non-streaming retry never runs, so the store retries
+the same streaming endpoint once and then reports "Empty response" instead of
+recovering the reply the way a missing body does.
+
+**Why it matters**
+A gateway with the exact transport bug the fallback exists for (empty or garbled
+SSE body while the non-streaming request works) fails twice instead of falling
+back once; the user loses the reply and a second streaming request is spent.
+The adapter path and the engine path disagree about what an empty stream means.
+
+**Change**
+Raise `empty_response` inside the streaming `try` (after the final tail line is
+dispatched) so the existing `fallbackable` catch runs the non-streaming
+fallback. The outer check after the `catch` stays as the final guard when the
+fallback itself returned nothing. No persisted shape change.
+
+**Verification**
+- Added `src/engine.test.mjs`: "an empty SSE reply falls back to a
+  non-streaming request before reporting Empty response" (`data: [DONE]` only
+  first; asserts the second request has `stream: false` and its text is used).
+- Gates: pending CI on this pull request.
+
+**PR**
+- branch: `findings/marlin/marlin-01-empty-sse-fallback`
+- PR: pending
