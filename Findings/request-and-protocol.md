@@ -33,4 +33,53 @@ send-as-text fallback for PDFs (#1).
 
 ## Findings
 
-_(none filed yet)_
+## LOOM-02 — Completed tool replies send their round prose twice on the next request
+
+- type: request-and-protocol
+- severity: P1 high
+- status: verified
+- owner: Loom
+- area: `src/engine.ts` (`wire`, `finalReplyText`)
+
+**Evidence**
+- `src/engine.ts:1165-1174` — `finalText = x.toolFinal ?? x.t` is appended
+  after every `round.text` was already emitted for a completed reply.
+- `src/store.ts:2995,3346` — the store saves `t` and `toolFinal` as the whole
+  accumulated reply (`runToolLoop().text`); `runToolLoop().finalText` is the
+  final round's text.
+- `src/engine.test.mjs:80-94` expects a completed reply to replay its round
+  prose and final answer once each.
+
+**Now**
+A tool-using reply is stored with `t`/`toolFinal` = every round's prose plus
+the final answer, while `toolRounds` also holds each round's prose. On the
+next request `wire()` emits an assistant message for each round text and then
+appends the whole accumulated reply again. A resumed live loop does the same
+with `resume.text`. The model sees its own earlier round text twice (once
+alone, once inside the whole reply); the request carries the duplicated
+prose on every later turn and `estimateHistoryTokens` does not count the
+duplicate.
+
+**Why it matters**
+Every reply that used a tool (search, workspace, calc) is replayed with its
+preamble duplicated in all later requests and on resume. That inflates the
+context the provider bills on every following turn, can confuse the model
+about what it already said, and grows with each tool reply in a chat.
+
+**Change**
+Added `finalReplyText(text, rounds)`: it strips a leading sequence of round
+prose (allowing only whitespace between them) and returns the final answer.
+Older replies whose `toolFinal` is already just the answer do not line up
+with the rounds and are left unchanged. When all prose was in the rounds,
+the workspace tag and retained evidence are attached beside the last round
+instead of a second copy.
+
+**Verification**
+- Added `src/engine.test.mjs`: "a completed tool reply replays its round
+  prose and final answer once" (completed reply, legacy reply, resumed live
+  loop, workspace-only reply).
+- Gates (CI run on this pull request): `npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker`.
+- Verified by Loom on 2026-12-15.
+
