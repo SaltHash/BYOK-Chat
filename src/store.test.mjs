@@ -178,3 +178,24 @@ test('saved per-chat model fields are stripped on persist and never written back
   assert.equal(lean.chatToolAllow, undefined)
   assert.equal(lean.msgs.length, 1)
 })
+
+test('stopping a research card dispatches the message queued behind it', async () => {
+  const s = () => useS.getState()
+  useS.setState({
+    chats: [{ id: 'a', title: 'A', msgs: [
+      { id: 'u1', r: 'user', t: 'deep research on fusion' },
+      { id: 'r1', r: 'assistant', t: '', research: { id: 'rs', query: 'fusion', tier: 'standard', status: 'running', steps: [], startedAt: 0 } },
+    ] }],
+    chat: 'a',
+    eps: [],
+    busy: true,
+    busyChats: { a: true },
+    queued: { a: [{ v: 'queued message', att: [] }] },
+    notice: null,
+    runJournal: {},
+  })
+  s().stopResearch('r1')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(s().chats[0].msgs[1].research.status, 'stopped')
+  assert.equal(s().queued.a.length, 0, 'the queued message is dispatched, not stranded')
+})
