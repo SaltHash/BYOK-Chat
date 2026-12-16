@@ -125,8 +125,8 @@ for (const provider of PROVIDERS) {
     // The app's own path: streamRequest.ts builds the URL, auth headers and
     // body from the endpoint and provider preset, and engine.stream() reads the
     // reply (with its own non-streaming fallback). providerAdapter's parallel
-    // streamChatCompletion is only used by unit tests, so it can pass while
-    // the real request path is broken.
+    // chat stream helper is only used by unit tests, so it can pass while the
+    // real request path is broken.
     const ep = {
       id: provider.id,
       name: provider.name,
