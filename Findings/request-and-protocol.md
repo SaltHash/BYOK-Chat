@@ -132,7 +132,7 @@ instead of a second copy.
 
 - type: request-and-protocol
 - severity: P2 medium
-- status: unverified
+- status: PR open
 - owner: Marlin
 - area: `src/imagegen.ts` (`generateImages`)
 
