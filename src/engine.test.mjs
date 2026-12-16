@@ -1611,3 +1611,18 @@ test('stopping the reply aborts a stream body that is still waiting for data', a
     await assert.rejects(reply, (x) => x?.code === 'stopped')
   } finally { globalThis.fetch = originalFetch }
 })
+
+test('an empty SSE reply falls back to a non-streaming request before reporting Empty response', async () => {
+  const originalFetch = globalThis.fetch
+  const bodies = []
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)))
+    if (bodies.length === 1) return new Response('data: [DONE]\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    return jsonResponse({ choices: [{ message: { content: 'recovered from the fallback' }, finish_reason: 'stop' }], usage: { prompt_tokens: 4, completion_tokens: 5 } })
+  }
+  try {
+    const result = await stream(openai, '', [{ role: 'user', content: 'hello' }], () => {}, new AbortController())
+    assert.equal(result.text, 'recovered from the fallback')
+    assert.deepEqual(bodies.map((b) => b.stream), [true, false], 'the empty stream is retried once without streaming')
+  } finally { globalThis.fetch = originalFetch }
+})
