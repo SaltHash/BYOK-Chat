@@ -1123,6 +1123,24 @@ const toolContent = (e: Ep, c: ToolResult): string =>
     ? `ERROR: ${String(c.result ?? '')}\n\nThe tool call failed. Treat this as an error, not as evidence; retry with corrected arguments or choose another approach.`
     : c.result
 
+/* A saved reply's `t`/`toolFinal` is the whole accumulated reply (each round's
+ * prose plus the final answer), and each round's prose is also saved in
+ * `toolRounds`. Replaying both sent the round prose a second time on the next
+ * request and on a resumed run; strip the round prefix when it lines up so
+ * only the final answer follows the rounds. Older replies whose `toolFinal`
+ * is already just the answer keep it unchanged. */
+function finalReplyText(text: string, rounds: Msg['toolRounds']): string {
+  const prose = (rounds ?? []).map((round) => round.text ?? '').filter((t) => t.trim())
+  if (!text || !prose.length) return text
+  let cursor = 0
+  for (const own of prose) {
+    const at = text.indexOf(own, cursor)
+    if (at < 0 || text.slice(cursor, at).trim()) return text
+    cursor = at + own.length
+  }
+  return text.slice(cursor).trim()
+}
+
 export function wire(e: Ep, msgs: Msg[]): Wire[] {
   // Tool calls/results only need to be resent for the tool loop that is still
   // running (the trailing assistant message). Completed replies drop the raw
@@ -1162,12 +1180,23 @@ export function wire(e: Ep, msgs: Msg[]): Wire[] {
           }
         }
       }
-      const finalText = x.toolFinal ?? x.t
+      const finalText = finalReplyText(x.toolFinal ?? x.t, x.toolRounds)
       // Completed replies lose their tool calls (and the workspace ids they
       // carried) in this request; the tag is what keeps the workspace
       // reachable on later turns. The live tool loop already sends those ids
       // in its calls, so it is left untouched there.
       if (finalText) out.push({ role: 'assistant', content: live ? finalText : withWorkspaceTags(finalText, x.workspaceIds) + (retained ? `\n\n${retained}` : '') })
+      // A completed reply whose prose was all in the rounds keeps the
+      // workspace tag and retained evidence beside the last round instead of
+      // in a second copy of the whole reply.
+      if (!live && !finalText && out.length) {
+        const marker = [withWorkspaceTags('', x.workspaceIds), retained].filter(Boolean).join('\n\n')
+        if (marker) {
+          const last = out[out.length - 1]
+          if (last.role === 'assistant' && typeof last.content === 'string') last.content += `\n\n${marker}`
+          else out.push({ role: 'assistant', content: marker })
+        }
+      }
       if (out.length) return out
       // A completed reply that only called tools has no text at all; the tag
       // is the one thing worth keeping from it.
