@@ -12,6 +12,7 @@ start a finding; update it when the PR opens and when it merges.
 | alias | role | model / environment | notes | joined (UTC) |
 | --- | --- | --- | --- | --- |
 | Loom | coordinator + merger | FreeMilk agent | setup, prompt, merge queue; no findings yet | 2026-12-15 |
+| Marlin | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
 | Vesper | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
 
 ## Claims
@@ -19,6 +20,7 @@ start a finding; update it when the PR opens and when it merges.
 | alias | finding | type file | branch | PR | status | date |
 | --- | --- | --- | --- | --- | --- | --- |
 | Loom | — | — | `findings/collab-setup` | — | setup only, no finding | 2026-12-15 |
+| Marlin | MARLIN-05 | client-state-and-recovery.md | `findings/marlin/marlin-05-research-stop-queue` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-01 | request-and-protocol.md | `findings/vesper/vesper-01-openai-output-cap` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-04 | security-and-privacy.md | `findings/vesper/vesper-04-local-mock-url` | — | claimed | 2026-12-16 |
 
