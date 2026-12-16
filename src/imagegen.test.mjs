@@ -29,3 +29,22 @@ test('the model-facing summary never contains image data', () => {
   assert.match(text, /Generated 2 images at 1024x1024/)
   assert.ok(!text.includes('iVBORw0KGgo'))
 })
+
+test('image requests use the endpoint auth scheme, custom headers and provider base', async () => {
+  const seen = []
+  const fetchFn = async (url, init) => { seen.push({ url, headers: init.headers }); return jsonResponse(200, { data: [{ url: 'https://cdn.example/y.png' }] }) }
+  const custom = { ...ep, url: 'https://custom.example/v1/', key: 'secret-key', auth: 'api-key', headers: 'X-Title: BYOK Chat' }
+  await generateImages(custom, 'flux-1', 'a dog', {}, fetchFn)
+  assert.equal(seen[0].url, 'https://custom.example/v1/images/generations')
+  assert.equal(seen[0].headers['api-key'], 'secret-key')
+  assert.equal(seen[0].headers.authorization, undefined)
+  assert.equal(seen[0].headers['X-Title'], 'BYOK Chat')
+  const portkey = { ...ep, name: 'Portkey', preset: 'Portkey', url: 'https://api.portkey.ai/v1', key: 'pk-secret' }
+  await generateImages(portkey, 'gpt-image-1', 'a dog', {}, fetchFn)
+  assert.equal(seen[1].headers['x-portkey-api-key'], 'pk-secret')
+  assert.equal(seen[1].headers.authorization, undefined)
+  const cf = { ...ep, preset: 'Cloudflare Workers AI', url: 'https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1', key: 'cf-token', accountId: 'acct-123', gatewayId: 'gw-1' }
+  await generateImages(cf, 'flux-1', 'a dog', {}, fetchFn)
+  assert.equal(seen[2].url, 'https://api.cloudflare.com/client/v4/accounts/acct-123/ai/v1/images/generations')
+  assert.equal(seen[2].headers['cf-aig-gateway-id'], 'gw-1')
+})

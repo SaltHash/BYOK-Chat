@@ -125,3 +125,60 @@ instead of a second copy.
   `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
   `npm run test:worker`.
 - Verified by Loom on 2026-12-15.
+
+
+
+## MARLIN-03 — Image generation ignores the endpoint's auth scheme, headers and base URL
+
+- type: request-and-protocol
+- severity: P2 medium
+- status: PR open
+- owner: Marlin
+- area: `src/imagegen.ts` (`generateImages`)
+
+**Evidence**
+- `src/imagegen.ts:114-116` — every image request sends
+  `authorization: Bearer <key>` and appends `/images/generations` to the raw
+  `ep.url`.
+- `src/providerRegistry.ts:480-494` — a provider preset (Portkey's
+  `x-portkey-api-key`, Cloudflare's account-scoped URL and gateway header)
+  needs its own auth header and base resolution.
+- `src/endpointAuth.ts:36-82` — a custom endpoint's selected auth scheme
+  (`api-key`, `x-api-key`, `x-goog-api-key`, `basic`, `none`) and custom
+  header block are applied by `buildStreamRequest`, never by imagegen.
+- `src/components/settingsTools.tsx:57` — the image endpoint picker offers
+  every OpenAI-compatible endpoint, including preset and custom-auth ones.
+
+**Now**
+`generateImages` ignores `ep.auth`, `ep.headers`, `ep.preset`, `ep.accountId`
+and `ep.gatewayId`. A Portkey preset (`x-portkey-api-key`) or a custom
+endpoint using `api-key`/`x-goog-api-key`/`basic` sends `Authorization:
+Bearer` and is rejected with 401; a Cloudflare endpoint sends the literal
+`{ACCOUNT_ID}` in the URL and omits `cf-aig-gateway-id`; custom headers
+(such as OpenRouter's `HTTP-Referer`/`X-Title`) never arrive.
+
+**Why it matters**
+The image-generation picker lists every OpenAI-compatible endpoint, so the
+feature fails outright for the auth schemes and headers the chat path already
+supports, and a Cloudflare endpoint sends the placeholder URL. The request
+builder disagrees with `buildStreamRequest` for the same endpoint object.
+
+**Change**
+Resolve the provider preset, base URL (including `{ACCOUNT_ID}`) and headers
+through `providerRegistry`/`endpointAuth` exactly as `buildStreamRequest`
+does, refuse an unresolved placeholder with the same readable error, and send
+the merged headers on both the request and its `response_format` retry. No
+persisted shape change.
+
+**Verification**
+- Added `src/imagegen.test.mjs`: "image requests use the endpoint auth
+  scheme, custom headers and provider base" (custom `api-key` + `X-Title`,
+  Portkey `x-portkey-api-key`, Cloudflare account placeholder + gateway id).
+- Gates (CI run on pull request #105): `npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker` — passed (checks job 153092499532, 1m 25s).
+- Verified by Marlin on 2026-12-16.
+
+**PR**
+- branch: `findings/marlin/marlin-03-imagegen-endpoint-headers`
+- PR: #105 (open)
