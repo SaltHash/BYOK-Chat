@@ -22,8 +22,18 @@ export const isLocalHost = (): boolean => {
   return location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hostname === '[::1]' || location.hostname === '::1'
 }
 
-export const isLocalMockEndpoint = (e: { id?: string; url?: string } | null | undefined): boolean =>
-  e?.id === LOCAL_MOCK_ENDPOINT_ID || /\/api\/mock(?:\/|$)/.test(String(e?.url ?? ''))
+export const isLocalMockEndpoint = (e: { id?: string; url?: string } | null | undefined): boolean => {
+  if (e?.id === LOCAL_MOCK_ENDPOINT_ID) return true
+  const raw = String(e?.url ?? '').trim()
+  if (!raw) return false
+  try {
+    const base = typeof location !== 'undefined' ? location.origin : 'http://localhost'
+    const u = new URL(raw, base)
+    if (u.pathname !== '/api/mock' && !u.pathname.startsWith('/api/mock/')) return false
+    if (u.origin !== new URL(base).origin) return false
+    return typeof location === 'undefined' || isLocalHost()
+  } catch { return false }
+}
 
 export function localMockEndpoint() {
   const origin = typeof location !== 'undefined' ? location.origin : ''

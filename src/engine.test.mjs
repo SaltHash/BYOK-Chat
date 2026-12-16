@@ -1577,6 +1577,24 @@ test('recall pulls an earlier result back by name and truncated arguments', () =
   assert.ok(!toolsFor(enabled, 'openai').some((t) => t.function.name === RECALL_TOOL_NAME))
 })
 
+test('a failed tool-free wrap call surfaces its own failure, not the round limit', async () => {
+  const originalFetch = globalThis.fetch, originalRaf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls++
+    if (calls === 1) return jsonResponse({ choices: [{ message: { tool_calls: [{ id: 's1', type: 'function', function: { name: 'calc', arguments: '{"expression":"2+2"}' } }] } }] })
+    return new Response('down', { status: 503, statusText: 'Service Unavailable' })
+  }
+  try {
+    await assert.rejects(
+      () => runToolLoop(openai, '', (rounds) => wire(openai, [{ id: 'a', r: 'assistant', t: '', toolRounds: rounds }]), { calc: true }, () => {}, new AbortController(), {}, () => {}, 1),
+      (x) => x?.code === 'upstream_unavailable' || /HTTP 503/.test(String(x?.message ?? '')),
+    )
+    assert.equal(calls, 2, 'the round cap is not reached; the wrap request itself failed')
+  } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
+})
+
 test('stopping the reply aborts a stream body that is still waiting for data', async () => {
   const originalFetch = globalThis.fetch
   let opened = false

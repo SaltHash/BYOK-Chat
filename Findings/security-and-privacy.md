@@ -34,4 +34,47 @@ C1 provider error echoing the API key into chat history, F1 loopback peer
 
 ## Findings
 
-_(none filed yet)_
+## VESPER-04 — Any remote endpoint with `/api/mock` in its path is treated as the local mock
+
+- type: security-and-privacy
+- severity: P2 medium
+- status: unverified
+- owner: Vesper
+- area: `src/devMocks.ts` (`isLocalMockEndpoint`)
+
+**Evidence**
+- `src/devMocks.ts:25-26` — `isLocalMockEndpoint` matches any URL whose path
+  contains `/api/mock` (`/\/api\/mock(?:\/|$)/`), with no origin or host check.
+- `src/store.ts:4398-4402` — on every load from a loopback host, the first
+  endpoint matching that test has its `models`, `modelNames`, `modelContext`
+  and `model` overwritten by `withLocalMockModels`.
+- `src/store.ts:832-833` — `searchDataFor` returns `mockSearchData` for any
+  endpoint matching that test instead of calling the search provider.
+
+**Now**
+An endpoint configured at `https://gateway.example/api/mock` (or any path
+containing `/api/mock`) is classified as the local mock: on localhost its
+model list and model ids are overwritten with `mock-demo`/`mock-script` on
+reload, and tool searches return the canned mock corpus instead of using the
+configured search provider. On a public deployment the same-origin path is
+also treated as local even though the mock route is not exposed there.
+
+**Why it matters**
+The local-only mock is meant to be the seeded same-origin endpoint. Path-only
+matching reassigns a real configured endpoint's model list and silently
+answers research/search with fictional sources, and the local-only gate rests
+on the URL path alone rather than the app's origin.
+
+**Change**
+Match the id `local-test-models` or an `/api/mock` path only when it resolves
+to this page's origin (or to localhost when there is no `location`), and only
+while the page is served from a local host.
+
+**Verification**
+- Reproduction / test added: `src/devMocks.test.mjs`, "only this app's own
+  mock path counts as the local mock endpoint".
+- Gates: unverified pending CI.
+
+**PR**
+- branch: `findings/vesper/vesper-04-local-mock-url`
+- PR: pending

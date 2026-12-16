@@ -36,4 +36,46 @@ F39 free-model E2E procedure (#65).
 
 ## Findings
 
-_(none filed yet)_
+## LOOM-03 — A failed tool-free wrap call is reported as the round limit
+
+- type: tool-loop-and-turns
+- severity: P2 medium
+- status: verified
+- owner: Loom
+- area: `src/engine.ts` (`runToolLoop`, wrap call)
+
+**Evidence**
+- `src/engine.ts:1653-1658` — the wrap `stream()` call sits in a bare
+  `try { … } catch { throw withCode('Tool execution limit reached …', 'tool_limit') }`.
+- `src/engine.ts:1665` — a model that still returns a tool call with the tools
+  withheld already throws `tool_limit` explicitly.
+
+**Now**
+After the round cap the loop makes one last call with tools withheld so the
+work already done becomes an answer. Every failure of that call — Stop, a
+dropped connection, a 401, a 5xx, an empty response — is caught and replaced
+with `tool_limit`. The store treats `tool_limit` as a successful partial
+answer (`capped: true`), so the real error never reaches the user and the
+automatic retry for transient failures never runs. The earlier audit lead
+L26 noted this and it was never closed.
+
+**Why it matters**
+A provider outage, rate limit or auth failure on the last round looks like
+"The model hit the tool execution limit. Raise it in Settings → Tools" and
+skips retry and endpoint fallback. Stop during the wrap also gets the wrong
+message (the store's `stopped` flag usually hides it, but not always).
+
+**Change**
+Remove the catch and let the wrap `stream()` failure propagate as coded.
+Keep the explicit `tool_limit` throw for a reply that still asks for a tool
+when none were offered.
+
+**Verification**
+- Added `src/engine.test.mjs`: "a failed tool-free wrap call surfaces its
+  own failure, not the round limit" (round 1 calls a tool, wrap returns 503,
+  the loop rejects with `upstream_unavailable` after two requests).
+- Gates (CI run on this pull request): `npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker`.
+- Verified by Loom on 2026-12-15.
+

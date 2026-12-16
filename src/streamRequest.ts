@@ -85,7 +85,10 @@ export function buildStreamRequest(
       body.model = tieredModelId(e.model, e.modelTiers?.[e.model])
     }
     if (availableTools.length) { body.tools = availableTools; body.tool_choice = 'auto' }
-    if (o.max != null) body.max_tokens = o.max
+    // Helpers and connection tests pass their ceiling as `cap`; it must apply
+    // to OpenAI-compatible requests too, not only Anthropic's max_tokens.
+    const maxTokens = o.max ?? o.cap
+    if (maxTokens != null) body.max_tokens = maxTokens
     if (o.temp != null && tempOk) body.temperature = o.temp
     if (o.topp != null && topPOk) body.top_p = o.topp
     const reportedOpen = e.modelEffortSource?.[e.model] ? e.modelEfforts?.[e.model] ?? [] : undefined
