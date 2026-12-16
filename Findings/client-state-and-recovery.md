@@ -41,7 +41,7 @@ loading (#80), local backup retry (#82).
 
 - type: client-state-and-recovery
 - severity: P2 medium
-- status: unverified
+- status: verified
 - owner: Vesper
 - area: `src/net.ts` (`proxyMissing`, `providerFetch`)
 
@@ -77,8 +77,12 @@ caller, so the engine maps the provider's own answer.
 **Verification**
 - Reproduction / test added: `src/net.test.mjs`, "a provider HTML error
   relayed through a working proxy is not a missing proxy".
-- Gates: unverified pending CI.
+- Gates (CI run on this pull request): `npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker` — the `checks` job passed (1m 8s); the Cloudflare
+  Workers Builds integration failed on deployment, not on the repo gates.
+- Verified by Vesper on 2026-12-16.
 
 **PR**
 - branch: `findings/vesper/vesper-05-relay-html-error`
-- PR: pending
+- PR: #96 (open, draft)
