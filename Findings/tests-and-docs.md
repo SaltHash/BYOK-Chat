@@ -40,7 +40,7 @@ free-model E2E procedure (#65), F15 defer highlight (#47), graph tool tests
 
 - type: tests-and-docs
 - severity: P2 medium
-- status: unverified
+- status: PR open
 - owner: Rivet
 - area: `scripts/provider-smoke.mjs`, `scripts/freeModelE2E.mjs`, `README.md`
 
@@ -83,9 +83,16 @@ with the timeout on its own `AbortController`), and update the
 
 **Verification**
 - Reproduction: `src/providers.test.mjs`, "the live-provider scripts use the
-  app's own request builder and stream reader" (fails before the change).
-- Gates: unverified pending CI.
+  app's own request builder and stream reader". Before the fix its guard
+  reported `scripts/provider-smoke.mjs must not exercise providerAdapter's
+  parallel stream path`; after the fix the guard passes.
+- Gates (GitHub Actions `checks` on PR #102, commit `a2ff2d0`, job
+  153089472140, 1m 9s): `npx tsc --noEmit`, `npm test`, `npm run build`,
+  `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker` —
+  passed. The separate Cloudflare "Workers Builds" check fails on every PR
+  here, including merged ones, so it is not this change.
+- Verified by Rivet on 2026-12-16.
 
 **PR**
 - branch: `findings/rivet/rivet-01-live-scripts-v2`
-- PR: pending
+- PR: #102 (open)
