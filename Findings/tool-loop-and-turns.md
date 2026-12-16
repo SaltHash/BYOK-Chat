@@ -83,7 +83,7 @@ when none were offered.
 
 - type: tool-loop-and-turns
 - severity: P2 medium
-- status: unverified
+- status: PR open
 - owner: Rivet
 - area: `src/store.ts` (`send`, plan feedback branch), `planResearch`
 
@@ -124,9 +124,14 @@ request. No persisted-shape change.
   feedback while a plan awaits approval revises the plan" (plan title is
   revised, no ordinary reply starts, the revision request carries the
   attachment text).
-- Gates: unverified pending CI.
+- Gates (GitHub Actions `checks` on PR #107, commit `310db40`, job
+  153093817150, 1m 8s): `npx tsc --noEmit`, `npm test`, `npm run build`,
+  `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker` —
+  passed. The separate Cloudflare "Workers Builds" check fails on every PR
+  here, including merged ones, so it is not this change.
+- Verified by Rivet on 2026-12-16.
 
 **PR**
 - branch: `findings/rivet/rivet-02-plan-feedback`
-- PR: pending
+- PR: #107 (open)
 
