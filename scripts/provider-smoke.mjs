@@ -10,7 +10,8 @@
  */
 try { process.loadEnvFile() } catch { /* no .env file */ }
 
-const { PROVIDERS, discoverProviderModels, streamChatCompletion, probeProviderCors } = await import('../src/providerAdapter.ts')
+const { PROVIDERS, discoverProviderModels, probeProviderCors } = await import('../src/providerAdapter.ts')
+const { stream } = await import('../src/engine.ts')
 
 const KEY_ENV = {
   openrouter: ['OPENROUTER_API_KEY'],
@@ -121,14 +122,29 @@ for (const provider of PROVIDERS) {
   }
   let text = ''
   try {
-    const result = await withTimeout((signal) => streamChatCompletion(provider, {
-      endpoint,
+    // The app's own path: streamRequest.ts builds the URL, auth headers and
+    // body from the endpoint and provider preset, and engine.stream() reads the
+    // reply (with its own non-streaming fallback). providerAdapter's parallel
+    // streamChatCompletion is only used by unit tests, so it can pass while
+    // the real request path is broken.
+    const ep = {
+      id: provider.id,
+      name: provider.name,
+      type: 'openai',
+      url: base && provider.id !== 'cloudflare' ? base : '',
+      key,
       model,
-      messages: [{ role: 'user', content: 'Reply with exactly: ok' }],
-      maxTokens: 24,
-      signal,
-    }, (chunk) => { text += chunk }), timeoutMs)
-    console.log(`stream: OK · ${result.text.length} chars${result.fallback ? ' (non-streaming fallback)' : ''}${result.truncated ? ' · truncated cleanly' : ''} · ${JSON.stringify(result.text.slice(0, 80))}`)
+      preset: provider.preset,
+      ...(base && provider.id === 'cloudflare' ? { accountId: base } : {}),
+      on: true,
+    }
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), timeoutMs)
+    try {
+      const result = await stream(ep, '', [{ role: 'user', content: 'Reply with exactly: ok' }], (chunk) => { text += chunk }, ac, { max: 24 })
+      const cut = result.finish === 'length' || result.finish === 'max_tokens' ? ' · truncated cleanly' : ''
+      console.log(`stream: OK · ${result.text.length} chars${cut} · ${JSON.stringify(result.text.slice(0, 80))}`)
+    } finally { clearTimeout(timer) }
   } catch (error) {
     failures++
     console.log(`stream: FAILED · ${error?.message || error}`)
