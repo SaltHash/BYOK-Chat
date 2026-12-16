@@ -6,6 +6,8 @@
  * by id, so a generated image never bloats the chat or the context window. */
 import type { Ep } from './store'
 import { providerFetch } from './net'
+import { hasUnresolvedPlaceholder, providerBaseUrl, providerHeaders, resolveProvider } from './providerRegistry'
+import { endpointAuthHeaders, endpointHeaders } from './endpointAuth'
 
 export type ImageGenPrefs = {
   on: boolean
@@ -98,7 +100,16 @@ export async function generateImages(
   if (ep.type !== 'openai') throw Error('Image generation needs an OpenAI-compatible endpoint: the Anthropic Messages API has no image model.')
   const p = String(prompt ?? '').trim().slice(0, 4000)
   if (!p) throw Error('Provide a prompt for the image.')
-  if (!/^https?:\/\//i.test(ep.url.trim())) throw Error('The image endpoint has no base URL.')
+  const rawBase = String(ep.url ?? '').trim().replace(/\/+$/, '')
+  const provider = resolveProvider({ preset: ep.preset, url: rawBase })
+  const base = provider ? providerBaseUrl(provider, ep) : rawBase
+  if (!/^https?:\/\//i.test(base)) throw Error('The image endpoint has no base URL.')
+  if (provider && hasUnresolvedPlaceholder(base)) throw Error(`${provider.name} needs an Account ID before image generation can run. Add it in Settings → Endpoints.`)
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    ...(provider ? providerHeaders(provider, ep) : endpointAuthHeaders(ep)),
+  }
+  const sendHeaders = endpointHeaders(ep, headers)
   const body: Record<string, unknown> = {
     model: model || ep.model,
     prompt: p,
@@ -111,9 +122,9 @@ export async function generateImages(
     const ac = new AbortController()
     const timer = setTimeout(() => ac.abort(), timeoutMs)
     try {
-      return await fetchFn(buildImagesUrl(ep.url), {
+      return await fetchFn(buildImagesUrl(base), {
         method: 'POST',
-        headers: { 'content-type': 'application/json', ...(ep.key ? { authorization: `Bearer ${ep.key}` } : {}) },
+        headers: sendHeaders,
         body: JSON.stringify(payload),
         signal: ac.signal,
       })
