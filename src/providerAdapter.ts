@@ -572,8 +572,12 @@ export function filterChatModels(provider: ProviderConfig, rows: ProviderModel[]
   })
 }
 
-const cacheKey = (provider: ProviderConfig, endpoint: ProviderEndpoint): string =>
-  `${provider.id}:${providerBaseUrl(provider, endpoint) || provider.baseURL}`
+const cacheKey = (provider: ProviderConfig, endpoint: ProviderEndpoint): string => {
+  // A changed key starts a fresh discovery: the model list is scoped to the
+  // account the key belongs to, and the cache lives for the page session.
+  const key = String(endpoint.key ?? '')
+  return `${provider.id}:${providerBaseUrl(provider, endpoint) || provider.baseURL}:${key.length}:${key.slice(-4)}`
+}
 
 /** Discover the models available to this key. On failure, returns the last
  *  known list for this provider marked `stale`, so one failing provider never

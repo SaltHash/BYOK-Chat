@@ -125,3 +125,54 @@ instead of a second copy.
   `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
   `npm run test:worker`.
 - Verified by Loom on 2026-12-15.
+
+
+## VESPER-06 — Provider discovery serves the previous key's model list
+
+- type: request-and-protocol
+- severity: P2 medium
+- status: unverified
+- owner: Vesper
+- area: `src/providerAdapter.ts` (`cacheKey`, `discoverProviderModels`),
+  `src/components/settingsEndpoints.tsx` ("Retry model-list checks")
+
+**Evidence**
+- `src/providerAdapter.ts:503-510,575-576` — the discovery cache key is
+  `${provider.id}:${base}` only; the key, account and gateway are absent, and
+  the cache has no TTL.
+- `src/providerAdapter.ts:632` — a successful discovery is stored under that
+  key for the page session; `clearProviderDiscoveryCache(id?)` clears by
+  provider id but is never called from the endpoint UI.
+- `src/components/settingsEndpoints.tsx:621` — "Retry model-list checks"
+  clears `clearModelDiscoveryCache` and `clearCatalogCache` only.
+- `src/catalog.ts:666-685` — `fetchModelCatalog` for every known router
+  returns `discoverProviderModels` directly, before the key-scoped catalog
+  cache can protect a changed key.
+
+**Now**
+Changing the API key (or account) for a known provider and reopening the
+model picker calls `discoverProviderModels` with the same provider id and
+base; the cache returns the previous key's list without a request. The
+"Retry model-list checks" button also leaves that entry in place, so the
+model list cannot be refreshed within the page session.
+
+**Why it matters**
+Key rotation, switching accounts, or fixing a key shows models that belong
+to the old credential: the picker offers models the current key may not
+have, and a failed discovery keeps serving a stale list. The key-scoped
+catalog cache in `src/catalog.ts` was explicitly added to prevent this, but
+the adapter cache sits in front of it.
+
+**Change**
+Include a non-reversible key hint (length and last four characters) in
+`cacheKey`, and clear the provider discovery cache from the "Retry
+model-list checks" button. No persisted-shape change.
+
+**Verification**
+- Reproduction / test added: `src/providerAdapter.test.mjs`, "discovery
+  cache is scoped to the API key, so a changed key refetches".
+- Gates: unverified pending CI.
+
+**PR**
+- branch: `findings/vesper/vesper-06-discovery-key`
+- PR: pending
