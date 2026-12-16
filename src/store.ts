@@ -3653,7 +3653,7 @@ export const useS = create<S>()(
           // model re-drafts the plan (and may decide to start it via startNow).
           {
             const pm = activePlanMsg(targetChatId || undefined)
-            if (pm && !att.length) {
+            if (pm) {
               const um: Msg = { id: uid(), r: 'user', t: raw, at: Date.now(), att: namedAtt, full: raw }
               um.historyTokens = 0
               um.explicitTokens = est(raw)
