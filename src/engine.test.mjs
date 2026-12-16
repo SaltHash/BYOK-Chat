@@ -1543,3 +1543,20 @@ test('recall pulls an earlier result back by name and truncated arguments', () =
   assert.ok(toolsFor({ [RECALL_TOOL_NAME]: true }, 'openai').some((t) => t.function.name === RECALL_TOOL_NAME))
   assert.ok(!toolsFor(enabled, 'openai').some((t) => t.function.name === RECALL_TOOL_NAME))
 })
+
+test('stopping the reply aborts a stream body that is still waiting for data', async () => {
+  const originalFetch = globalThis.fetch
+  let opened = false
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    start() { opened = true },
+  }), { headers: { 'content-type': 'text/event-stream' } })
+  const ctl = new AbortController()
+  try {
+    const reply = stream(openai, '', [{ role: 'user', content: 'hi' }], () => {}, ctl)
+    while (!opened) await new Promise((resolve) => setTimeout(resolve, 0))
+    // Let the response resolve and the body read start before Stop is pressed.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    ctl.abort()
+    await assert.rejects(reply, (x) => x?.code === 'stopped')
+  } finally { globalThis.fetch = originalFetch }
+})

@@ -1249,14 +1249,32 @@ const GEN_IDLE_MS = 1000
  * bounds the wait for headers; the user's Stop still aborts immediately. */
 export const STREAM_HEADERS_MS = 60_000
 
-const idleRead = <T>(r: ReadableStreamDefaultReader<T>) => new Promise<ReadableStreamReadResult<T>>((resolve, reject) => {
-  const timer = setTimeout(() => {
+/* A body read must stop when the reply's AbortController fires: the signal
+ * passed to fetch is detached once the headers arrive, so Stop used to wait
+ * for the next chunk (or the 90 s watchdog) instead of cancelling at once. */
+const idleRead = <T>(r: ReadableStreamDefaultReader<T>, signal?: AbortSignal) => new Promise<ReadableStreamReadResult<T>>((resolve, reject) => {
+  let settled = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const finish = (fn: () => void) => {
+    if (settled) return
+    settled = true
+    if (timer !== undefined) clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+    fn()
+  }
+  const onAbort = () => finish(() => {
+    void r.cancel().catch(() => {})
+    reject(withCode('Stopped', 'stopped'))
+  })
+  timer = setTimeout(() => finish(() => {
     void r.cancel().catch(() => {})
     reject(withCode(`No data from the provider for ${Math.round(STREAM_IDLE_MS / 1000)} seconds — the stream stalled.`, 'stalled', { retryable: true }))
-  }, STREAM_IDLE_MS)
+  }), STREAM_IDLE_MS)
+  if (signal?.aborted) { onAbort(); return }
+  signal?.addEventListener('abort', onAbort, { once: true })
   r.read().then(
-    (v) => { clearTimeout(timer); resolve(v) },
-    (x) => { clearTimeout(timer); reject(x) },
+    (v) => finish(() => resolve(v)),
+    (x) => finish(() => reject(x)),
   )
 })
 
@@ -1525,7 +1543,7 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
         }
       }
       for (;;) {
-        const { done, value } = await idleRead(r).catch((x: any) => {
+        const { done, value } = await idleRead(r, ac.signal).catch((x: any) => {
           if (x?.name === 'AbortError') throw withCode('Stopped', 'stopped')
           // Coded failures (e.g. the idle watchdog) pass through unchanged.
           if (x?.code) throw x
