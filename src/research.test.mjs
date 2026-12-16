@@ -488,3 +488,19 @@ test('sanitizeCitations keeps unrelated double spaces and indentation', () => {
   assert.equal(out.text, 'a  b\n  indented')
   assert.deepEqual(out.removed, ['S9'])
 })
+
+
+test('a plan with a brace inside a step item still parses before trailing prose', () => {
+  const plan = {
+    title: 'Braces',
+    intro: 'Goal.',
+    steps: [
+      { kind: 'search', label: 'Find', items: ['Explain the {placeholder syntax'] },
+      { kind: 'analyze', label: 'Compare', items: ['Weigh the evidence'] },
+      { kind: 'report', label: 'Write', items: ['Use "quotes" literally'] },
+    ],
+  }
+  const parsed = r.parseResearchPlan(`Here: ${JSON.stringify(plan)}\nNote: }`)
+  assert.equal(parsed?.title, 'Braces')
+  assert.equal(parsed?.steps[0].items[0], 'Explain the {placeholder syntax')
+})
