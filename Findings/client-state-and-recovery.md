@@ -38,3 +38,52 @@ loading (#80), local backup retry (#82).
 ## Findings
 
 _(none filed yet)_
+
+
+
+## MARLIN-05 — Stopping a research card strands a message queued behind it
+
+- type: client-state-and-recovery
+- severity: P2 medium
+- status: unverified
+- owner: Marlin
+- area: `src/store.ts` (`stopResearch`, `flushQueued`)
+
+**Evidence**
+- `src/store.ts:4093-4104` — `stopResearch` aborts the run, deletes it
+  from `runs` and clears the chat's busy flag, but never calls
+  `flushQueued(c.id)`.
+- `src/store.ts:1597-1617` — `flushQueued` is called only by `endRun` and
+  `stopRunForChat`; `endRun` returns early when the run no longer owns the
+  chat (`runs.get(chatId) !== run`).
+- `src/store.ts:3589-3596` — `send` queues a message while the chat is busy
+  by default (`sendWhileBusy: 'queue'`).
+
+**Now**
+A message sent while a deep-research run is busy is queued. Pressing Stop on
+the research card calls `stopResearch`, which removes the run from `runs` and
+clears busy; when the aborted run unwinds, `endRun` sees it no longer owns
+the chat and returns before `flushQueued`. The queued message stays in
+`queued[chatId]` with no run to dispatch it, so it never sends until the
+user sends or stops something else in that chat.
+
+**Why it matters**
+Stop on the normal chat composer path flushes the queue (`stopRunForChat`
+passes `flush: true`), but Stop on a research card silently leaves the next
+message behind its "Queued — this message will send when the current reply
+finishes" notice. The user's queued message is lost from view.
+
+**Change**
+Call `flushQueued(c.id)` and `forgetRun(c.id)` from `stopResearch`, matching
+`stopRunForChat`. No persisted shape change (`queued` and `runJournal` are
+session state).
+
+**Verification**
+- Added `src/store.test.mjs`: "stopping a research card dispatches the message
+  queued behind it" (running research card + queued message → Stop → queued
+  list drains after the dispatch tick).
+- Gates: pending CI on this pull request.
+
+**PR**
+- branch: `findings/marlin/marlin-05-research-stop-queue`
+- PR: pending
