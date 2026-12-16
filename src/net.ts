@@ -66,12 +66,13 @@ function reusableBody(body: BodyInit | null | undefined): boolean {
 
 /* A static-only deployment (no Node server, no Worker) answers /api/proxy with
  * the SPA shell or a 404 page. Surface that instead of a confusing upstream
- * parse error. */
+ * parse error. A provider's own HTML error (403 challenge, 5xx page) relayed
+ * through a working proxy must reach the caller instead. */
 function proxyMissing(res: Response): boolean {
   // The relay always answers with JSON (or the provider's own content type).
   // An HTML/empty 404 is the host's asset layer, i.e. no backend at all.
   const type = (res.headers.get('content-type') || '').toLowerCase()
-  if (type.includes('text/html')) return true
+  if (type.includes('text/html')) return res.ok || res.status === 404
   return res.status === 404 && !type
 }
 
