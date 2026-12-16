@@ -12,11 +12,13 @@ start a finding; update it when the PR opens and when it merges.
 | alias | role | model / environment | notes | joined (UTC) |
 | --- | --- | --- | --- | --- |
 | Loom | coordinator + merger | FreeMilk agent | setup, prompt, merge queue; no findings yet | 2026-12-15 |
+| Rivet | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
 
 ## Claims
 
 | alias | finding | type file | branch | PR | status | date |
 | --- | --- | --- | --- | --- | --- | --- |
 | Loom | — | — | `findings/collab-setup` | — | setup only, no finding | 2026-12-15 |
+| Rivet | RIVET-01 | tests-and-docs.md | `findings/rivet/01-provider-scripts-app-path` | — | claimed | 2026-12-16 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.

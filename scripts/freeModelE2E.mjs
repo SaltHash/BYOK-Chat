@@ -5,12 +5,14 @@
  *
  * The key is read from the file named by FREE_MODEL_KEY_FILE (a .env holding
  * KEY=...) and is never printed. Only $0 models are used unless --model is given, and
- * meta/muse-ember-1.1:free is always excluded. Every call goes through
- * providerAdapter's buildChatRequest / streamChatCompletion / chatCompletion,
- * which is the same transport the app uses.
+ * meta/muse-ember-1.1:free is always excluded. Every chat call goes through
+ * the app's own request builder and stream reader (buildStreamRequest in
+ * src/streamRequest.ts and stream() in src/engine.ts), the same path a chat
+ * uses in the browser.
  */
 import { readFileSync } from 'node:fs'
-import { PROVIDERS, streamChatCompletion, chatCompletion } from '../src/providerAdapter.ts'
+import { PROVIDERS } from '../src/providerAdapter.ts'
+import { stream } from '../src/engine.ts'
 
 const KEY_FILE = process.env.FREE_MODEL_KEY_FILE || ''
 if (!KEY_FILE) throw new Error('Set FREE_MODEL_KEY_FILE to the .env file holding KEY=... (the key itself is never printed)')
@@ -29,7 +31,6 @@ const maybeb = (s) => scrub(s).replace(/\b(sk|gsk|pk|xai|AIza)[-\w]{12,}/g, '•
 
 const provider = PROVIDERS.find((p) => p.id === 'openrouter')
 if (!provider) throw new Error('OpenRouter preset is missing from the provider registry')
-const endpoint = { key }
 
 const rows = []
 const add = (scenario, status, detail, ms) => rows.push({ scenario, status, detail: maybeb(detail), ms })
@@ -40,6 +41,18 @@ const withTimeout = async (fn, ms = TIMEOUT_MS) => {
   try { return await fn(ctl.signal) } finally { clearTimeout(timer) }
 }
 const ms = (t0) => Date.now() - t0
+/* The app's own stream(): streamRequest.ts builds the request and
+ * engine.stream() reads the reply, with the timeout on the reply's own
+ * AbortController. */
+const epFor = (model) => ({
+  id: provider.id, name: provider.name, type: 'openai', url: 'https://openrouter.ai/api/v1',
+  key, preset: provider.preset, model, on: true,
+})
+const runStream = async (model, messages, opts = {}, onText = () => {}, tools = []) => {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
+  try { return await stream(epFor(model), '', messages, onText, ctl, opts, tools) } finally { clearTimeout(timer) }
+}
 
 /* ---- 0. key and budget ---- */
 let freeModels = []
@@ -87,13 +100,10 @@ try {
   const t0 = Date.now()
   let firstAt = 0
   let streamed = ''
-  const result = await withTimeout((signal) => streamChatCompletion(provider, {
-    endpoint, model, maxTokens: 64,
-    messages: [{ role: 'user', content: 'Reply with exactly the word pong' }],
-    signal,
-  }, (text) => { if (!firstAt) firstAt = ms(t0); streamed += text }))
+  const result = await runStream(model, [{ role: 'user', content: 'Reply with exactly the word pong' }], { max: 64 }, (text) => { if (!firstAt) firstAt = ms(t0); streamed += text })
   if (!/pong/i.test(result.text || streamed)) throw new Error(`no "pong" in reply: ${JSON.stringify((result.text || streamed).slice(0, 120))}`)
-  add('stream', 'PASS', `${model} · first token ${firstAt} ms · total ${ms(t0)} ms · ${result.usage.total} tokens · cost ${result.usage.cost ?? 0} · ${JSON.stringify(result.text.trim().slice(0, 40))}${result.fallback ? ' · non-streaming fallback' : ''}`, ms(t0))
+  const cut = result.finish === 'length' || result.finish === 'max_tokens' ? ' · truncated cleanly' : ''
+  add('stream', 'PASS', `${model} · first token ${firstAt} ms · total ${ms(t0)} ms · ${result.tin + result.tout} tokens · cost ${result.cost ?? 0} · ${JSON.stringify(result.text.trim().slice(0, 40))}${cut}`, ms(t0))
 } catch (error) {
   add('stream', 'FAIL', error?.message || error)
 }
@@ -118,36 +128,26 @@ const toolCandidates = [
   flint,
 ].filter((id, i, all) => id && all.indexOf(id) === i).slice(0, 3)
 let toolRow = null
+const toolAsk = 'Use the calc tool to compute 19*23, then state the result.'
 for (const model of toolCandidates) {
   const t0 = Date.now()
   try {
-    const payload = await withTimeout((signal) => chatCompletion(provider, {
-      endpoint, model, maxTokens: 900, temperature: 0, tools: [CALC_TOOL],
-      messages: [{ role: 'user', content: 'Use the calc tool to compute 19*23, then state the result.' }],
-      signal,
-    }))
-    const message = payload?.choices?.[0]?.message ?? {}
-    const call = Array.isArray(message.tool_calls) ? message.tool_calls[0] : null
+    const result = await runStream(model, [{ role: 'user', content: toolAsk }], { max: 900, temp: 0 }, () => {}, [CALC_TOOL])
+    const call = result.toolCalls[0]
     if (!call) {
-      toolRow = ['SKIP', `${model} did not emit a tool call (finish ${payload?.choices?.[0]?.finish_reason ?? '?'}; reasoning-only or text-only)`]
+      toolRow = ['SKIP', `${model} did not emit a tool call (finish ${result.finish ?? '?'}; reasoning-only or text-only)`]
       continue
     }
-    const name = call?.function?.name
-    const args = call?.function?.arguments
-    const parsed = typeof args === 'string' ? JSON.parse(args) : args
-    if (name !== 'calc' || typeof parsed?.expression !== 'string') throw new Error(`unexpected tool call ${name} ${args}`)
-    // Follow-up turn with the tool result, exactly the shape the app sends.
-    const follow = await withTimeout((signal) => chatCompletion(provider, {
-      endpoint, model, maxTokens: 120, temperature: 0,
-      messages: [
-        { role: 'user', content: 'Use the calc tool to compute 19*23, then state the result.' },
-        { role: 'assistant', content: null, tool_calls: [call] },
-        { role: 'tool', tool_call_id: call.id, content: '437' },
-      ],
-      signal,
-    }))
-    const text = String(follow?.choices?.[0]?.message?.content ?? '')
-    const usage = (payload?.usage?.total_tokens ?? 0) + (follow?.usage?.total_tokens ?? 0)
+    const parsed = JSON.parse(call.arguments || '{}')
+    if (call.name !== 'calc' || typeof parsed?.expression !== 'string') throw new Error(`unexpected tool call ${call.name} ${call.arguments}`)
+    // Follow-up turn with the tool result, exactly the shape wire() sends.
+    const follow = await runStream(model, [
+      { role: 'user', content: toolAsk },
+      { role: 'assistant', content: null, tool_calls: [{ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments }, ...(call.extra_content ? { extra_content: call.extra_content } : {}) }] },
+      { role: 'tool', tool_call_id: call.id, content: '437' },
+    ], { max: 120, temp: 0 })
+    const text = String(follow.text ?? '')
+    const usage = result.tin + result.tout + follow.tin + follow.tout
     add('tools', 'PASS', `${model} called calc(${parsed.expression}), follow-up said ${JSON.stringify(text.trim().slice(0, 60))} · ${usage} tokens · ${ms(t0)} ms`, ms(t0))
     toolRow = null
     break
@@ -163,10 +163,7 @@ try {
   const t0 = Date.now()
   let message = ''
   try {
-    await withTimeout((signal) => streamChatCompletion(provider, {
-      endpoint, model: 'byok-chat/does-not-exist-9000', maxTokens: 8,
-      messages: [{ role: 'user', content: 'hi' }], signal,
-    }))
+    await runStream('byok-chat/does-not-exist-9000', [{ role: 'user', content: 'hi' }], { max: 8 })
   } catch (error) { message = error?.message || String(error) }
   if (!message) throw new Error('invalid model did not throw')
   add('bad model', 'PASS', `readable error: ${JSON.stringify(message.slice(0, 180))}`, ms(t0))
@@ -176,13 +173,10 @@ try {
 
 try {
   const t0 = Date.now()
-  const result = await withTimeout((signal) => streamChatCompletion(provider, {
-    endpoint, model: flint, maxTokens: 8,
-    messages: [{ role: 'user', content: 'Write a long paragraph about the sea.' }], signal,
-  }))
-  const clean = result.truncated || result.finish === 'length' || (result.text?.length ?? 0) < 400
-  if (!clean) throw new Error(`expected a cut-off reply, got finish ${result.finish} and ${result.text?.length} chars`)
-  add('truncation', 'PASS', `${flint} · finish ${result.finish ?? 'none'} · truncated ${result.truncated} · ${result.usage.total} tokens`, ms(t0))
+  const result = await runStream(flint, [{ role: 'user', content: 'Write a long paragraph about the sea.' }], { max: 8 })
+  const clean = result.finish === 'length' || result.finish === 'max_tokens' || (result.text?.length ?? 0) < 400
+  if (!clean) throw new Error(`expected a cut-off reply, got finish ${result.finish} and ${result.text?.length ?? 0} chars`)
+  add('truncation', 'PASS', `${flint} · finish ${result.finish ?? 'none'} · ${result.tin + result.tout} tokens`, ms(t0))
 } catch (error) {
   add('truncation', 'FAIL', error?.message || error)
 }

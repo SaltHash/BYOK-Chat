@@ -36,4 +36,56 @@ free-model E2E procedure (#65), F15 defer highlight (#47), graph tool tests
 
 ## Findings
 
-_(none filed yet)_
+## RIVET-01 — The live-provider scripts exercise providerAdapter's parallel stream path, not the app's
+
+- type: tests-and-docs
+- severity: P2 medium
+- status: unverified
+- owner: Rivet
+- area: `scripts/provider-smoke.mjs`, `scripts/freeModelE2E.mjs`, `README.md`
+
+**Evidence**
+- `scripts/provider-smoke.mjs:13,124` — the stream probe calls
+  `streamChatCompletion` from `providerAdapter`.
+- `scripts/freeModelE2E.mjs:8-13,90,124,166,179` — the script says it is
+  "the same transport the app uses", and every chat/tool/truncation call goes
+  through `providerAdapter`'s `buildChatRequest` / `streamChatCompletion` /
+  `chatCompletion`.
+- `src/engine.ts:1278-1281` (`stream`) and `src/store.ts:2994` — the app's chat
+  path builds the request in `streamRequest.ts` (`buildStreamRequest`) and reads
+  the stream in `engine.stream` itself; `providerAdapter`'s
+  `streamChatCompletion` / `chatCompletion` only have test and script callers
+  (`src/providerAdapter.test.mjs`).
+- `README.md:116-118` — says `engine.stream` opens the SSE stream "through the
+  provider adapter", which is not what the code does.
+
+**Now**
+Both real-provider probes send `stream: true` and read SSE through a second,
+parallel implementation (`providerAdapter.buildChatRequest` /
+`readChatStream` / `streamChatCompletion`), not the request builder and stream
+reader the app uses (`streamRequest.ts`, `engine.stream`). The normal unit
+suite exercises `engine.stream` only against a fake fetch, so a provider-specific
+request/stream bug in the app path never reaches the probes.
+
+**Why it matters**
+`npm run smoke:providers` and the free-model E2E check can pass while a chat in
+the app fails against the same provider (or fail while the app works): the
+request body, auth/redirect handling, reasoning effort, `stream_options`,
+tool-call assembly and fallback differ between the two implementations. It is
+the "tests that cannot catch a real-provider break" gap the docs warn about.
+
+**Change**
+Point `scripts/provider-smoke.mjs` and `scripts/freeModelE2E.mjs` at
+`engine.stream` (an `Ep` built from the provider preset + endpoint key/base,
+with the timeout on its own `AbortController`), and update the
+`freeModelE2E.mjs` header and `README.md` to describe the real path.
+`providerAdapter`'s chat functions keep their unit tests.
+
+**Verification**
+- Reproduction: `src/providers.test.mjs`, "the live-provider scripts use the
+  app's own request builder and stream reader" (fails before the change).
+- Gates: unverified pending CI.
+
+**PR**
+- branch: `findings/rivet/01-provider-scripts-app-path`
+- PR: pending

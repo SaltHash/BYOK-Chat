@@ -55,3 +55,16 @@ test('sampling and thinking fields are gated by what the model accepts', () => {
   const body = buildStreamRequest(effortEp, '', [{ role: 'user', content: 'hi' }], [], { effort: 'high' }).body
   assert.deepEqual(body.thinking, { type: 'adaptive' }); assert.deepEqual(body.output_config, { effort: 'high' })
 })
+
+test('the live-provider scripts use the app\'s own request builder and stream reader', async () => {
+  const { readFile } = await import('node:fs/promises')
+  for (const file of ['scripts/provider-smoke.mjs', 'scripts/freeModelE2E.mjs']) {
+    const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8')
+    // providerAdapter's streamChatCompletion / chatCompletion have no app
+    // caller: a script that uses them can stay green while the real path
+    // (streamRequest.ts + engine.stream) is broken against the provider.
+    assert.match(text, /\{[^}]*\bstream\b[^}]*\}\s*(?:from\s+'\.\.\/src\/engine\.ts'|=\s*await\s+import\('\.\.\/src\/engine\.ts'\))/, `${file} should import the app's stream()`)
+    assert.match(text, /\bstream\(\s*(?:ep\b|epFor\()/, `${file} should call the app's stream()`)
+    assert.doesNotMatch(text, /\b(?:streamChatCompletion|chatCompletion)\b/, `${file} must not exercise providerAdapter's parallel stream path`)
+  }
+})
