@@ -82,3 +82,47 @@ accepts. The loopback gate (`requestIsLocal`) is unchanged.
   `npm run test:worker`.
 - Verified by Loom on 2026-12-15.
 
+
+
+## VESPER-07 — A raw `data:` script chunk swallows the following event
+
+- type: harness-and-mock
+- severity: P2 medium
+- status: unverified
+- owner: Vesper
+- area: `server/mock.mjs` (`scriptChunks`, raw chunks)
+
+**Evidence**
+- `server/mock.mjs:84-89` — a raw string starting with `data:` is pushed
+  with `out.push(raw)` and no terminating blank line, while every other
+  chunk goes through `sse()`.
+- `server/mockScript.mjs:67` / `AGENTS.md:107` — `raw` documents `"data: …"`
+  strings as an escape hatch appended verbatim.
+- `src/engine.ts:1502-1525` — the client parses one `data:` line at a time;
+  a line with two prefixes is not valid JSON, so it is dropped (with the
+  following event glued onto the same line).
+
+**Now**
+A script `raw` entry such as `["data: {\"choices\":[…]}]` has no blank line
+after it, so the next `sse(finish(...))` chunk is concatenated onto the same
+line: `data: {...}data: {...}`. The client drops the whole event, losing
+the raw delta and the finish reason; with a raw text chunk before the
+finish the reply can end as an empty response.
+
+**Why it matters**
+The documented escape hatch for testing malformed/changed chunk shapes
+cannot be used with its own documented string example. `server/mock.test.mjs`
+only exercises raw objects, so the string path is untested.
+
+**Change**
+Terminate a raw `data:` string with `\n\n` when it lacks one (normalising
+trailing newlines), so following chunks start a new SSE event.
+
+**Verification**
+- Reproduction / test added: `server/mockRaw.test.mjs`, "a raw data: entry
+  ends its own SSE event instead of merging into the next chunk".
+- Gates: unverified pending CI.
+
+**PR**
+- branch: `findings/vesper/vesper-07-mock-raw`
+- PR: pending
