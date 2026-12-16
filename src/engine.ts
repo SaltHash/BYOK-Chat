@@ -1650,12 +1650,11 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
         text += t
         on(t)
       }
-      let w: Awaited<ReturnType<typeof stream>>
-      try {
-            w = await stream(e, `${sys}${sys ? '\n\n' : ''}${TOOL_BUDGET_NOTE}`, messages(rounds), onWrap, ac, o, [], onToolDelta)
-      } catch {
-        throw withCode(`Tool execution limit reached (${maxRounds} rounds).`, 'tool_limit')
-      }
+      // A failure on this wrap (Stop, a dropped connection, a provider
+      // rejection) is not the round cap: surface it unchanged so the store can
+      // retry or explain it. Only a model that still calls a tool with the
+      // tools withheld has spent its budget.
+      const w = await stream(e, `${sys}${sys ? '\n\n' : ''}${TOOL_BUDGET_NOTE}`, messages(rounds), onWrap, ac, o, [], onToolDelta)
       tin += w.tin; tout += w.tout
       genMs += w.genMs; outChars += w.outChars
       contextTin = w.tin + (w.cacheRead || 0) + (w.cacheWrite || 0); contextTout = w.tout
