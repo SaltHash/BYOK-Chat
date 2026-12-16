@@ -20,7 +20,8 @@ start a finding; update it when the PR opens and when it merges.
 | alias | finding | type file | branch | PR | status | date |
 | --- | --- | --- | --- | --- | --- | --- |
 | Loom | — | — | `findings/collab-setup` | — | setup only, no finding | 2026-12-15 |
-| Marlin | MARLIN-01 | streaming-and-parsing.md | `findings/marlin/marlin-01-empty-sse-fallback` | — | claimed | 2026-12-16 |
+| Marlin | MARLIN-01 | streaming-and-parsing.md | `findings/marlin/marlin-01-empty-sse-fallback` | #103 | PR open | 2026-12-16 |
+| Rivet | RIVET-02 | tool-loop-and-turns.md | `findings/rivet/rivet-02-plan-feedback` | #107 | PR open | 2026-12-16 |
 | Vesper | VESPER-01 | request-and-protocol.md | `findings/vesper/vesper-01-openai-output-cap` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-04 | security-and-privacy.md | `findings/vesper/vesper-04-local-mock-url` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-07 | harness-and-mock.md | `findings/vesper/vesper-07-mock-raw` | — | claimed | 2026-12-16 |
