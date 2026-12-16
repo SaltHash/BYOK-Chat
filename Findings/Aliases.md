@@ -19,6 +19,7 @@ start a finding; update it when the PR opens and when it merges.
 | alias | finding | type file | branch | PR | status | date |
 | --- | --- | --- | --- | --- | --- | --- |
 | Loom | — | — | `findings/collab-setup` | — | setup only, no finding | 2026-12-15 |
+| Rivet | RIVET-02 | tool-loop-and-turns.md | `findings/rivet/rivet-02-plan-feedback` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-01 | request-and-protocol.md | `findings/vesper/vesper-01-openai-output-cap` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-04 | security-and-privacy.md | `findings/vesper/vesper-04-local-mock-url` | — | claimed | 2026-12-16 |
 

@@ -79,3 +79,54 @@ when none were offered.
   `npm run test:worker`.
 - Verified by Loom on 2026-12-15.
 
+## RIVET-02 — Attached feedback on a research plan starts an ordinary reply
+
+- type: tool-loop-and-turns
+- severity: P2 medium
+- status: unverified
+- owner: Rivet
+- area: `src/store.ts` (`send`, plan feedback branch), `planResearch`
+
+**Evidence**
+- `src/store.ts:3654-3671` — the plan-feedback branch is gated on
+  `if (pm && !att.length)`, so a message with any attachment skips
+  `planResearch`.
+- `src/store.ts:2087,2089-2094` (`planResearch`) and `src/research.ts:108-127`
+  — the planning call already accepts attachments (`docsMsg`, the
+  "Attached files" note in `planUserAsk`, and `wire()`'s appendix) and
+  passes the follow-up review (`Earlier plan feedback`).
+- `src/store.ts:1915-1926` (`activePlanMsg`) — the plan stays `plan` after
+  the skipped message, so the next plain message still revises the plan while
+  the attached one started a separate reply.
+
+**Now**
+While a research plan is awaiting approval, a reply revises the plan (the
+follow-up path). If the message carries an attachment (a file, pasted text or
+image), the branch is skipped: `send()` plans an ordinary chat reply, the
+attachment goes to the answering model, and the plan card is left in
+`plan` status; the next message without an attachment then revises the plan,
+so the conversation and plan revisions are out of order.
+
+**Why it matters**
+A reader who attaches a document with plan feedback ("shorten it to this
+brief") gets an unrelated answer from the chat model and a plan that never
+changed. `planResearch` already sends attached documents as first-class
+evidence to the planner and the plan feedback ask mentions them, so the gate
+is stale.
+
+**Change**
+Drop `!att.length` from the plan-feedback branch; the existing
+`planResearch`/`docsMsg` path sends the attachment text in the revision
+request. No persisted-shape change.
+
+**Verification**
+- Reproduction / test added: `tests/researchFlow.test.mjs`, "attached
+  feedback while a plan awaits approval revises the plan" (plan title is
+  revised, no ordinary reply starts, the revision request carries the
+  attachment text).
+- Gates: unverified pending CI.
+
+**PR**
+- branch: `findings/rivet/rivet-02-plan-feedback`
+- PR: pending
+
