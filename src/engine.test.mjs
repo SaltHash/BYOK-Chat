@@ -93,6 +93,39 @@ test('older assistant messages keep only their text; tool calls/results are drop
   assert.deepEqual(ow[5], { role: 'assistant', content: 'Second answer.' })
 })
 
+test('a completed tool reply replays its round prose and final answer once', () => {
+  const rounds = [
+    { text: 'Checking that now.', calls: [{ id: 'c1', name: 'calc', arguments: '{"expression":"2+2"}', result: '4' }] },
+  ]
+  const full = 'Checking that now.\n\nIt is 4.'
+  const reply = { id: 'a1', r: 'assistant', t: full, toolFinal: full, toolRounds: rounds }
+  const ow = wire(openai, [{ id: 'u0', r: 'user', t: 'What is 2+2?' }, reply, { id: 'u1', r: 'user', t: 'Thanks.' }])
+  assert.deepEqual(ow.filter((m) => m.role === 'assistant').map((m) => m.content), [
+    'Checking that now.',
+    'It is 4.',
+  ])
+  // Older replies already store just the answer: the round and the answer stay.
+  const legacy = { id: 'a2', r: 'assistant', t: 'Answer.', toolFinal: 'Answer.', toolRounds: [
+    { text: 'Working.', calls: [{ id: 'c2', name: 'calc', arguments: '{}', result: '1' }] },
+  ] }
+  assert.deepEqual(wire(openai, [legacy]).filter((m) => m.role === 'assistant').map((m) => m.content), ['Working.', 'Answer.'])
+  // A resumed live loop sends the saved round prose once and the final answer
+  // after its tool results, instead of the whole reply a second time.
+  const live = { id: 'a3', r: 'assistant', t: full, toolRounds: rounds }
+  const liveWire = wire(openai, [{ id: 'u0', r: 'user', t: 'What is 2+2?' }, live])
+  assert.deepEqual(liveWire.filter((m) => m.role === 'assistant').map((m) => m.content), [
+    'Checking that now.',
+    'It is 4.',
+  ])
+  // A reply whose prose was only in a round keeps its workspace tag beside it.
+  const wrote = { id: 'a4', r: 'assistant', t: 'Wrote the file.\n\n', toolFinal: 'Wrote the file.\n\n', workspaceIds: ['ws-1'], toolRounds: [
+    { text: 'Wrote the file.', calls: [{ id: 'w1', name: 'workspace_upsert', arguments: '{}', result: '{}' }] },
+  ] }
+  const wroteWire = wire(openai, [wrote, { id: 'u2', r: 'user', t: 'next' }])
+  assert.equal(wroteWire[0].content, 'Wrote the file.\n\n<Workspace:ws-1>')
+  assert.equal(wroteWire.filter((m) => m.role === 'assistant').length, 1)
+})
+
 test('a new turn does not resend the previous reply tool rounds', () => {
   const old = { id: 'a1', r: 'assistant', t: 'First answer.', toolRounds: [
     { text: '', calls: [{ id: 'c1', name: 'workspace_upsert', arguments: JSON.stringify({ action: 'create', path: 'app.js', content: 'x'.repeat(1000) }), result: 'ready' }] },
@@ -1560,4 +1593,21 @@ test('a failed tool-free wrap call surfaces its own failure, not the round limit
     )
     assert.equal(calls, 2, 'the round cap is not reached; the wrap request itself failed')
   } finally { globalThis.fetch = originalFetch; globalThis.requestAnimationFrame = originalRaf }
+})
+
+test('stopping the reply aborts a stream body that is still waiting for data', async () => {
+  const originalFetch = globalThis.fetch
+  let opened = false
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    start() { opened = true },
+  }), { headers: { 'content-type': 'text/event-stream' } })
+  const ctl = new AbortController()
+  try {
+    const reply = stream(openai, '', [{ role: 'user', content: 'hi' }], () => {}, ctl)
+    while (!opened) await new Promise((resolve) => setTimeout(resolve, 0))
+    // Let the response resolve and the body read start before Stop is pressed.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    ctl.abort()
+    await assert.rejects(reply, (x) => x?.code === 'stopped')
+  } finally { globalThis.fetch = originalFetch }
 })
