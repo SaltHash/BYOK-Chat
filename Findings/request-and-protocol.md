@@ -174,8 +174,11 @@ persisted shape change.
 - Added `src/imagegen.test.mjs`: "image requests use the endpoint auth
   scheme, custom headers and provider base" (custom `api-key` + `X-Title`,
   Portkey `x-portkey-api-key`, Cloudflare account placeholder + gateway id).
-- Gates: pending CI on this pull request.
+- Gates (CI run on pull request #105): `npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker` — passed (checks job 153092499532, 1m 25s).
+- Verified by Marlin on 2026-12-16.
 
 **PR**
 - branch: `findings/marlin/marlin-03-imagegen-endpoint-headers`
-- PR: pending
+- PR: #105 (open)
