@@ -45,7 +45,7 @@ _(none filed yet)_
 
 - type: client-state-and-recovery
 - severity: P2 medium
-- status: unverified
+- status: PR open
 - owner: Marlin
 - area: `src/store.ts` (`stopResearch`, `flushQueued`)
 
@@ -82,8 +82,11 @@ session state).
 - Added `src/store.test.mjs`: "stopping a research card dispatches the message
   queued behind it" (running research card + queued message → Stop → queued
   list drains after the dispatch tick).
-- Gates: pending CI on this pull request.
+- Gates (CI run on pull request #106): `npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker` — passed (checks job 153093536959, 1m 16s).
+- Verified by Marlin on 2026-12-16.
 
 **PR**
 - branch: `findings/marlin/marlin-05-research-stop-queue`
-- PR: pending
+- PR: #106 (open)
