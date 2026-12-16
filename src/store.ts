@@ -4098,6 +4098,11 @@ export const useS = create<S>()(
           const r = runs.get(c.id)
           if (r) { r.stopped = true; r.ctl?.abort(); runs.delete(c.id) }
           setChatBusy(c.id, false)
+          // Stopping a run is the same "reply finished" moment as Stop on a
+          // chat reply: the next queued message must dispatch instead of
+          // waiting for an endRun that will ignore the removed run.
+          flushQueued(c.id)
+          forgetRun(c.id)
           set((st) => ({
             chats: st.chats.map((x) => (x.id === c.id ? { ...x, msgs: x.msgs.map((m) => (m.id === mid && m.research && (m.research.status === 'running' || m.research.status === 'writing' || m.research.status === 'tier-pick' || m.research.status === 'planning' || m.research.status === 'questions' || m.research.status === 'plan') ? { ...m, research: { ...m.research, status: 'stopped', finishedAt: Date.now() } } : m)) } : x)),
           }))
