@@ -17,7 +17,10 @@
 import { jsonResult, readBodyText, requestIsLocal } from './http.mjs'
 import { MOCK_SCRIPT_HELP, assistantTurns, fillDeep, mockFill, mockScriptFromMessages, parseMockScript, stepForTurn, stripMockScript, toolResultIndex } from './mockScript.mjs'
 
-const BODY_LIMIT = 256 * 1024
+/* The app's proxy accepts 32 MB because chat bodies carry inline base64
+ * images and long histories; the local mock is localhost-only, so it takes the
+ * same bodies instead of refusing any image over 256 KB. */
+const BODY_LIMIT = 32 * 1024 * 1024
 
 const isLoopbackHost = (host) => {
   const name = String(host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase()

@@ -42,4 +42,43 @@ real client bug by accepting something no provider sends.
 
 ## Findings
 
-_(none filed yet)_
+## LOOM-04 — The local mock refuses any request over 256 KB, including an inline image
+
+- type: harness-and-mock
+- severity: P2 medium
+- status: verified
+- owner: Loom
+- area: `server/mock.mjs` (`BODY_LIMIT`)
+
+**Evidence**
+- `server/mock.mjs:20,268-269` — a body over 256 KB answers 413.
+- `server/proxy.mjs:37` — the app's own relay accepts 32 MB for the same
+  chat bodies (`src/engine.ts` puts base64 images in `image_url` and PDFs in
+  `image` blocks; images can be up to 20 MB at `src/engine.ts:1026`).
+- `src/devMocks.ts:44` — the local model publishes no modalities (only
+  context), so `modelSupports` assumes image support and `wire()` sends the
+  image data URL.
+
+**Now**
+Any chat against the local test endpoint with a normal image attachment
+(hundreds of KB base64) or a long enough history exceeds 256 KB and gets
+`413 {"error":"Request is too large"}`. The app maps it as a rejected request
+and the local mock can never test image turns or long chats.
+
+**Why it matters**
+The mock is the offline end-to-end harness; attaching an image is one of the
+main flows it should exercise. It fails before any reply, with a provider
+error that looks like the request was malformed.
+
+**Change**
+Raise the localhost-only mock's body cap to the same 32 MB the app's proxy
+accepts. The loopback gate (`requestIsLocal`) is unchanged.
+
+**Verification**
+- Added `server/mock.test.mjs`: "a large valid request with an inline image is
+  accepted, not refused at 256 KB" (a 400 KB base64 image body returns 200).
+- Gates (CI run on this pull request): `npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker`.
+- Verified by Loom on 2026-12-15.
+

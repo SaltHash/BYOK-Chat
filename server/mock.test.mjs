@@ -139,3 +139,19 @@ test('research contract: the mock drafts a parseable plan, searches twice, then 
   assert.match(replyText(report), /## TL;DR/)
   assert.match(replyText(report), /\[S1\]/)
 })
+
+test('a large valid request with an inline image is accepted, not refused at 256 KB', async () => {
+  const image = 'A'.repeat(400_000)
+  const result = await chat({
+    model: 'mock-demo',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'describe this image' },
+        { type: 'image_url', image_url: { url: `data:image/png;base64,${image}` } },
+      ],
+    }],
+  })
+  assert.equal(result.status, 200)
+  assert.match(replyText(result), /Local demo stream/)
+})
