@@ -131,7 +131,7 @@ instead of a second copy.
 
 - type: request-and-protocol
 - severity: P2 medium
-- status: unverified
+- status: verified
 - owner: Vesper
 - area: `src/providerAdapter.ts` (`cacheKey`, `discoverProviderModels`),
   `src/components/settingsEndpoints.tsx` ("Retry model-list checks")
@@ -172,8 +172,12 @@ model-list checks" button. No persisted-shape change.
 - Reproduction / test added: `src/providerAdapter.test.mjs`, "discovery
   cache is scoped to the API key, so a changed key never sees the previous
   list".
-- Gates: unverified pending CI.
+- Gates (CI run on this pull request): `npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker` — the `checks` job passed (1m 19s); the Cloudflare
+  Workers Builds integration failed on deployment, not on the repo gates.
+- Verified by Vesper on 2026-12-16.
 
 **PR**
-- branch: `findings/vesper/vesper-06-key2`
-- PR: pending
+- branch: `findings/vesper/vesper-06-clean`
+- PR: #104 (open, draft)
