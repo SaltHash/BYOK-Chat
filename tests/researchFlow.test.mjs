@@ -694,3 +694,39 @@ test('the title call records a helper attempt with its tokens (F38)', async () =
   assert.equal(attempt.tout, 4)
   assert.ok(useS.getState().stats.tin >= 11, 'the cumulative counters moved too')
 })
+
+test('attached feedback while a plan awaits approval revises the plan', async () => {
+  const REVISED = JSON.stringify({ ...JSON.parse(PLAN), title: 'Fusion Power Revised' })
+  let feedback = ''
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('/chat/completions')) {
+      const body = JSON.parse(init.body)
+      const sys = body.messages[0]?.content ?? ''
+      const lastUser = [...body.messages].reverse().find((m) => m.role === 'user' && typeof m.content === 'string')?.content ?? ''
+      if (sys.includes('You draft a deep-research plan')) {
+        if (lastUser.includes('Earlier plan feedback')) {
+          feedback = JSON.stringify(body.messages)
+          return openai({ content: REVISED })
+        }
+        return openai({ content: PLAN })
+      }
+      return openai({ content: 'Ordinary reply.' })
+    }
+    return baseFetch(url, init)
+  }
+  searchN = 0
+  resetStore()
+  await useS.getState().send('fusion power', [], 'research')
+  const pick = lastResearch()
+  useS.getState().chooseResearchTier(pick.id, 'standard')
+  assert.equal(await wait(() => msgById(pick.id).research.status === 'plan'), true, 'plan should be ready')
+  const doc = { name: 'notes.txt', kind: 'txt', size: '1 KB', text: 'The attached note asks for a shorter plan.' }
+  assert.equal(await useS.getState().send('make it shorter', [doc]), true)
+  const revised = () => msgById(pick.id).research.plan?.title === 'Fusion Power Revised'
+  const replied = () => msgsOf().some((m) => m.r === 'assistant' && !m.research && String(m.t).includes('Ordinary reply.'))
+  await wait(() => revised() || replied(), 5000)
+  assert.equal(revised(), true, 'the attached feedback revises the plan')
+  assert.equal(replied(), false, 'no ordinary reply is started')
+  assert.equal(msgById(pick.id).research.status, 'plan', 'the revised plan still awaits approval')
+  assert.match(feedback, /The attached note asks for a shorter plan/, 'the revision call carries the attachment text')
+})
