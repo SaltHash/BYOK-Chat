@@ -82,3 +82,50 @@ accepts. The loopback gate (`requestIsLocal`) is unchanged.
   `npm run test:worker`.
 - Verified by Loom on 2026-12-15.
 
+
+
+## VESPER-02 — Mock script fences vanish when the newest user message is multimodal
+
+- type: harness-and-mock
+- severity: P2 medium
+- status: unverified
+- owner: Vesper
+- area: `server/mockScript.mjs` (`mockScriptFromMessages`), `server/mock.mjs`
+  (`lastUserText`, `system`, `prompt`)
+
+**Evidence**
+- `src/engine.ts:1176-1227` — a user message with an image or PDF is sent as a
+  content array: `[{ type: 'text', text: t }, { type: 'image_url', … }]`.
+- `server/mockScript.mjs:92-101` — `mockScriptFromMessages` reads only
+  `typeof m.content === 'string'`, so an array message yields `''`.
+- `server/mock.mjs:60-67` — `lastUserText` JSON-stringifies an array message
+  (escaped newlines keep the fence from matching `stripMockScript`), and
+  `system`/`prompt` stringify array content as `[object Object]`.
+
+**Now**
+A ```mock fence in a user message that also carries an attachment is not
+seen, so the local model plays its demo reply instead of the script. If the
+message text is unescaped enough for the fence to be stripped, `{{user}}`
+still includes the script plumbing, and system/user prompt joins see
+`[object Object]`.
+
+**Why it matters**
+Attachments are part of the app's normal user message shape, and the harness
+docs promise "a fenced ```mock block in the newest user message" plays the
+script. Any script testing image/PDF requests is silently ignored.
+
+**Change**
+Add `messageText(content)` in `server/mockScript.mjs` (plain string, or the
+text parts of a content array joined) and use it in `mockScriptFromMessages`
+and in `server/mock.mjs` for `lastUserText`, `system`, `prompt` and
+`evidenceRounds`.
+
+**Verification**
+- Reproduction / test added: `server/mockMultimodal.test.mjs`, "a scripted
+  fence in a multimodal user message still plays, and {{user}} is only its
+  text".
+- Gates: unverified pending CI.
+
+**PR**
+- branch: `findings/vesper/vesper-02-mock-multimodal`
+- PR: pending

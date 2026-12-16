@@ -18,5 +18,6 @@ start a finding; update it when the PR opens and when it merges.
 | alias | finding | type file | branch | PR | status | date |
 | --- | --- | --- | --- | --- | --- | --- |
 | Loom | — | — | `findings/collab-setup` | — | setup only, no finding | 2026-12-15 |
+| Vesper | VESPER-02 | harness-and-mock.md | `findings/vesper/vesper-02-mock-multimodal` | — | claimed | 2026-12-16 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.
