@@ -86,6 +86,7 @@ accepts. The loopback gate (`requestIsLocal`) is unchanged.
 
 ## VESPER-02 — Mock script fences vanish when the newest user message is multimodal
 ## VESPER-03 — The local research mock answers citation repairs with the abstract
+## WREN-02 — A script reply containing a fenced code block is cut off and rejected
 
 - type: harness-and-mock
 - severity: P2 medium
@@ -166,4 +167,42 @@ phase.
 
 **PR**
 - branch: `findings/vesper/vesper-03-mock-research-repair`
+- owner: WREN
+- area: `server/mockScript.mjs` (`scriptBlocks`, `stripMockScript`)
+
+**Evidence**
+- `server/mockScript.mjs:76` — `scriptBlocks` ends a script at the first
+  ` ``` ` or `~~~` anywhere (`/(?:```|~~~)mock[^\n]*\n([\s\S]*?)(?:```|~~~)/gi`).
+- `server/mockScript.mjs:87` — `stripMockScript` uses the same non-greedy
+  closing fence, so it also stops inside the JSON.
+
+**Now**
+A valid `mock-script` step whose reply text includes a Markdown code fence
+(`"text": "Here is code:\n```js\n...\n```"`) contains those backticks inside
+the JSON string (JSON escapes the newlines). The regex stops at that first
+```` ``` ````, so it hands a truncated JSON fragment to `parseMockScript`.
+The route streams `### Mock script error` ("The script is not valid JSON")
+instead of the reply; `stripMockScript` also leaves the rest of the code
+fence in `{{user}}` when the script is parsed another way.
+
+**Why it matters**
+Testing a code answer is one of the main uses of `mock-script`. A step that
+shows a fenced snippet can never run: the harness rejects a valid script
+before the client ever sees its text. The script's own JSON is valid and a
+real parser (or the route's `mockScript` field) accepts it, so this is a
+parser bug the mock tests never covered.
+
+**Change**
+Parse fences line by line: opening ` ```mock ` (or longer/`~~~`) at a line
+start, closing only on a line of the same fence character with at least the
+opening length and nothing else. `mockScriptFence` and `stripMockScript`
+share the same range scanner. No persisted-shape change.
+
+**Verification**
+- Test added: `server/mock.test.mjs` — `a script whose reply contains a fenced code block is parsed and stripped whole`.
+- Gates: not run locally (no shell). Pending CI on the PR.
+- Verified by WREN on 2026-12-15 (pending).
+
+**PR**
+- branch: `findings/wren/wren-02-script-fence`
 - PR: pending

@@ -83,19 +83,56 @@ Set \`"loop": true\` to repeat the steps once the script runs out. Reach the sam
 
 Deep research is answered by the mock itself rather than by a script: its plan call happens before any chat turn, so it returns a plan, searches until it has evidence from two searches, closes with an abstract, and writes a cited report.`
 
-/** Every fenced script in a message, as text. */
-const scriptBlocks = (text) => [...String(text ?? '').matchAll(/(?:```|~~~)mock[^\n]*\n([\s\S]*?)(?:```|~~~)/gi)]
+/** Every fenced script in a message, as line ranges. A closing fence must be
+ *  on its own line with the same character and at least the opening length, so
+ *  code fences inside a script's text do not end the script block early. */
+const OPEN_FENCE = /^ {0,3}(`{3,}|~{3,})mock[^\n]*$/i
+const closeFence = (fence) => new RegExp(`^ {0,3}${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`)
+const scriptRanges = (text) => {
+  const source = String(text ?? '')
+  const ranges = []
+  let open = ''
+  let start = 0
+  let bodyStart = 0
+  let pos = 0
+  while (pos <= source.length) {
+    const nl = source.indexOf('\n', pos)
+    const stop = nl < 0 ? source.length : nl
+    const line = source.slice(pos, stop).replace(/\r$/, '')
+    if (!open) {
+      const m = OPEN_FENCE.exec(line)
+      if (m) { open = m[1]; start = pos; bodyStart = nl < 0 ? source.length : nl + 1 }
+    } else if (closeFence(open).test(line)) {
+      const end = nl < 0 ? source.length : nl + 1
+      ranges.push({ start, end, body: source.slice(bodyStart, pos) })
+      open = ''
+    }
+    if (nl < 0) break
+    pos = nl + 1
+  }
+  return ranges
+}
 
 /** The last fenced script in one message, as text; '' when there is none. */
 export function mockScriptFence(text) {
-  const blocks = scriptBlocks(text)
-  return blocks.length ? blocks[blocks.length - 1][1].trim() : ''
+  const ranges = scriptRanges(text)
+  return ranges.length ? ranges[ranges.length - 1].body.trim() : ''
 }
 
 /** A message with its script fences removed: the script is plumbing, so it must
  *  not show up in `{{user}}` or in a prompt the script echoes back. */
 export function stripMockScript(text) {
-  return String(text ?? '').replace(/(?:```|~~~)mock[^\n]*\n[\s\S]*?(?:```|~~~)\n?/gi, '').trim()
+  const source = String(text ?? '')
+  const ranges = scriptRanges(source)
+  if (!ranges.length) return source.trim()
+  let out = ''
+  let from = 0
+  for (const range of ranges) {
+    out += source.slice(from, range.start)
+    from = range.end
+  }
+  out += source.slice(from)
+  return out.trim()
 }
 
 /** The newest script in a conversation: the most recent user message carrying
