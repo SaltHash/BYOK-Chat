@@ -3,8 +3,8 @@ import { useShallow } from 'zustand/react/shallow'
 import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye, Lightbulb } from 'lucide-react'
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
 import { clampWorkspaceFrac, roundFrac, CHAT_WIDTH } from '../layout'
-import { normChatLayout } from '../style'
-import { ChatLayoutView } from './ChatLayouts'
+import { normChatLayout, pairTurns } from '../style'
+import { EditorialTranscript, StageRail, StageTranscript, ThoughtTreeRail, ThoughtTreeTranscript } from './ChatLayouts'
 import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
 import { focusComposer, startPointerDrag } from '../hooks'
 import { useProcessLogEpoch } from '../uiSignals'
@@ -2154,9 +2154,85 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     items[next]?.focus()
   }
 
+  const treeBusy = useS((st) => st.treeBusyChats?.[st.chat] === true)
+  const chatLayout = normChatLayout(s.prefs.chatLayout)
+  const visibleTurns = useMemo(() => pairTurns((c?.msgs ?? []).slice(windowFrom)), [c?.msgs, windowFrom])
+  const allTurns = useMemo(() => pairTurns(c?.msgs ?? []), [c?.msgs])
+  const [editorialFocus, setEditorialFocus] = useState(true)
+  const [stageSpotlight, setStageSpotlight] = useState(true)
+  const [stageActiveId, setStageActiveId] = useState('')
+  const [treeGroupId, setTreeGroupId] = useState<string | null>(null)
+
+  const latestTurnId = visibleTurns[visibleTurns.length - 1]?.id ?? ''
+  useEffect(() => {
+    if (latestTurnId) setStageActiveId(latestTurnId)
+  }, [latestTurnId, s.chat])
+  useEffect(() => {
+    setTreeGroupId(null)
+  }, [s.chat])
+
+  // Auto-organize an existing chat once when opened in Thought Tree layout.
+  const treeAutoAttempted = useRef('')
+  useEffect(() => {
+    if (chatLayout !== 'tree' || !c || !allTurns.length || busy || treeBusy) return
+    const sig = `${c.id}:${allTurns.length}`
+    if (treeAutoAttempted.current === sig) return
+    const organized = new Set(c.thoughtTree?.organizedTurnIds ?? [])
+    if (allTurns.some((t) => !organized.has(t.id))) {
+      treeAutoAttempted.current = sig
+      void useS.getState().organizeThoughtTree(c.id)
+    }
+  }, [chatLayout, c, allTurns, busy, treeBusy])
+
+  const selectStageTurn = (id: string) => {
+    setStageActiveId(id)
+    if (!stageSpotlight) {
+      requestAnimationFrame(() => {
+        document.getElementById(`stage-turn-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    }
+  }
+  const stageIdx = Math.max(0, visibleTurns.findIndex((t) => t.id === stageActiveId))
+
+  const headerLayoutControls = !project && chatLayout === 'editorial' && !empty ? (
+    <button
+      type="button"
+      onClick={() => setEditorialFocus((v) => !v)}
+      aria-pressed={editorialFocus}
+      title="Dim earlier exchanges until you click or hover them"
+      className={cx(
+        'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors',
+        editorialFocus ? 'border-ac/45 bg-ac/10 text-ac' : 'border-bor bg-bg text-mu hover:text-tx',
+      )}
+    >
+      <Eye size={12} />
+      <span className="hidden sm:inline">{editorialFocus ? 'Focus on' : 'Focus off'}</span>
+    </button>
+  ) : !project && chatLayout === 'split' && visibleTurns.length > 0 ? (
+    <div className="flex items-center gap-1.5">
+      <div className="flex items-center rounded-lg border border-bor/80 bg-bg/80 p-0.5 text-xs">
+        <button type="button" onClick={() => setStageSpotlight(true)} aria-pressed={stageSpotlight} className={cx('rounded-md px-2 py-0.5 transition-colors', stageSpotlight ? 'bg-ac text-acx' : 'text-mu hover:text-tx')}>Spotlight</button>
+        <button type="button" onClick={() => setStageSpotlight(false)} aria-pressed={!stageSpotlight} className={cx('rounded-md px-2 py-0.5 transition-colors', !stageSpotlight ? 'bg-ac text-acx' : 'text-mu hover:text-tx')}>Stream</button>
+      </div>
+      <div className="hidden items-center gap-0.5 font-mono text-[11px] text-mu sm:flex">
+        <button type="button" disabled={stageIdx <= 0} onClick={() => { const p = visibleTurns[stageIdx - 1]; if (p) selectStageTurn(p.id) }} aria-label="Previous exchange" className="grid size-7 place-items-center rounded-md text-tx hover:bg-hov disabled:opacity-35"><ChevronLeft size={14} /></button>
+        <span className="px-1 tabular-nums">{stageIdx + 1}/{visibleTurns.length}</span>
+        <button type="button" disabled={stageIdx >= visibleTurns.length - 1} onClick={() => { const n = visibleTurns[stageIdx + 1]; if (n) selectStageTurn(n.id) }} aria-label="Next exchange" className="grid size-7 place-items-center rounded-md text-tx hover:bg-hov disabled:opacity-35"><ChevronRight size={14} /></button>
+      </div>
+    </div>
+  ) : undefined
+
   return (
     <main id="conversation" aria-label="Conversation" tabIndex={-1} className="chat-surface flex min-h-0 min-w-0 flex-1 flex-col bg-bg outline-none selection:bg-ac/25">
-      <Header side={side} toggle={toggle} cfg={cfg} pal={pal} title={c?.title ?? (project ? project.name : pendingTemp ? 'Temporary chat' : 'New chat')} />
+      <Header
+        side={side}
+        toggle={toggle}
+        cfg={cfg}
+        pal={pal}
+        title={c?.title ?? (project ? project.name : pendingTemp ? 'Temporary chat' : 'New chat')}
+        layoutControls={headerLayoutControls}
+        progress={chatLayout === 'editorial' && !empty ? scrollProgress : undefined}
+      />
       {pinned && !project && (
         <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl bg-surf/60 px-3 py-1.5">
           <Pin size={13} className="shrink-0 text-ac" aria-hidden="true" />
@@ -2167,11 +2243,32 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           <button onClick={() => useS.getState().pinMsg(pinned.id)} title="Unpin this reply" aria-label="Unpin this reply" className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:bg-surf hover:text-tx"><X size={13} /></button>
         </div>
       )}
-      <div ref={rowRef} className="flex min-h-0 flex-1 flex-col sm:flex-row">
+      <div ref={rowRef} className="flex min-h-0 flex-1 flex-col md:flex-row">
         {project ? (
           <ProjectOverview project={project} cfg={cfg} />
         ) : (
         <>
+        {chatLayout === 'split' && (
+          <StageRail
+            turns={visibleTurns}
+            activeId={stageActiveId}
+            onSelect={selectStageTurn}
+            busy={busy}
+            bookmarkedIds={bookmarkedIds}
+          />
+        )}
+        {chatLayout === 'tree' && (
+          <ThoughtTreeRail
+            chatId={c?.id ?? ''}
+            turns={allTurns}
+            tree={c?.thoughtTree}
+            organizing={treeBusy}
+            selectedGroupId={treeGroupId}
+            onSelectGroup={setTreeGroupId}
+            onOrganize={(reorganizeAll) => { if (c) void useS.getState().organizeThoughtTree(c.id, { reorganizeAll }) }}
+            onOpenSettings={() => cfg('look#chat-layout')}
+          />
+        )}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {findOpen && (
             <div className="absolute inset-x-3 top-3 z-30 mx-auto flex w-full max-w-xl items-center gap-3 rounded-2xl border border-bor bg-surf p-3 shadow-2xl">
@@ -2213,7 +2310,6 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               other chat does, so the two canvases never look alike. */}
           <div ref={box} onScroll={(e) => { if (quote) setQuote(null); onScrollBox(e) }} onMouseUp={captureQuote} className="absolute inset-0 overflow-y-auto overflow-x-auto" style={{ paddingBottom: composerH + (empty ? 32 : 56) }}>
             {c && c.msgs.length ? (() => {
-              const chatLayout = normChatLayout(s.prefs.chatLayout)
               const renderRow = (m: Msg, at: number) => {
                 if (revertIdx < 0 || at <= revertIdx) {
                   return <M key={m.id} m={m} cfg={cfg} bookmarked={bookmarkedIds.has(m.id)} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
@@ -2243,17 +2339,40 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
                       <PathSwitch anchor="" className="mx-auto" />
                       {c.msgs.slice(windowFrom).map((m, i) => renderRow(m, windowFrom + i))}
                     </div>
+                  ) : chatLayout === 'editorial' ? (
+                    <>
+                      <div className="flex justify-center pt-2"><PathSwitch anchor="" /></div>
+                      <EditorialTranscript
+                        msgs={c.msgs}
+                        windowFrom={windowFrom}
+                        maxWidth={CHAT_WIDTH[s.prefs.chatWidth]}
+                        focusMode={editorialFocus}
+                        renderMsg={renderRow}
+                      />
+                    </>
+                  ) : chatLayout === 'split' ? (
+                    <>
+                      <div className="flex justify-center pt-2"><PathSwitch anchor="" /></div>
+                      <StageTranscript
+                        msgs={c.msgs}
+                        turns={visibleTurns}
+                        activeId={stageActiveId}
+                        spotlight={stageSpotlight}
+                        maxWidth={CHAT_WIDTH[s.prefs.chatWidth]}
+                        renderMsg={renderRow}
+                      />
+                    </>
                   ) : (
                     <>
                       <div className="flex justify-center pt-2"><PathSwitch anchor="" /></div>
-                      <ChatLayoutView
-                        layout={chatLayout}
+                      <ThoughtTreeTranscript
+                        chatId={c.id}
                         msgs={c.msgs}
-                        windowFrom={windowFrom}
-                        busy={busy}
-                        bookmarkedIds={bookmarkedIds}
+                        turns={allTurns}
+                        tree={c.thoughtTree}
+                        selectedGroupId={treeGroupId}
+                        onClearGroup={() => setTreeGroupId(null)}
                         maxWidth={CHAT_WIDTH[s.prefs.chatWidth]}
-                        scrollProgress={scrollProgress}
                         renderMsg={renderRow}
                       />
                     </>
