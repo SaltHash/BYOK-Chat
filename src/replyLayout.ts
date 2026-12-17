@@ -12,7 +12,25 @@
  * placement rules can be tested without rendering. */
 
 import { parseArtifactArgs, type ArtifactSpec } from './artifacts'
-import { graphItemCount, normalizeGraphSpec, type GraphPlacement } from './graph'
+import type { GraphPlacement } from './graph'
+
+const hasNonEmptyEntry = (v: unknown): boolean => {
+  if (typeof v === 'string') return v.trim().length > 0
+  if (Array.isArray(v)) return v.some(hasNonEmptyEntry)
+  if (v && typeof v === 'object') return Object.values(v as Record<string, unknown>).some(hasNonEmptyEntry)
+  return typeof v === 'number' && Number.isFinite(v)
+}
+
+const hasGraphPayload = (o: Record<string, unknown>): boolean =>
+  ['equations', 'equation', 'expression', 'expressions', 'functions', 'function', 'curves', 'series', 'points', 'marks', 'shapes']
+    .some((k) => hasNonEmptyEntry(o[k]))
+
+const graphPlacementOf = (o: Record<string, unknown>): GraphPlacement => {
+  const side = String(o.placement ?? o.position ?? o.side ?? '').trim().toLowerCase()
+  if (side === 'right') return 'right'
+  if (side === 'below' || side === 'bottom' || side === 'after' || side === 'under') return 'below'
+  return 'left'
+}
 
 export type LayoutCall = { id?: string; name: string; arguments: string; error?: boolean }
 export type LayoutRound = { text?: string; calls: LayoutCall[] }
@@ -48,10 +66,10 @@ export function roundEmbeds(calls?: LayoutCall[]): ReplyEmbed[] {
       continue
     }
     if (call.name === 'graph') {
-      const spec = normalizeGraphSpec(argsOf(call.arguments))
-      if (!graphItemCount(spec)) continue
+      const o = argsOf(call.arguments)
+      if (!hasGraphPayload(o)) continue
       const id = call.id || `graph-${i}`
-      out.push({ kind: 'graph', key: id, call: { id, name: 'graph', arguments: call.arguments, placement: spec.placement } })
+      out.push({ kind: 'graph', key: id, call: { id, name: 'graph', arguments: call.arguments, placement: graphPlacementOf(o) } })
     }
   }
   return out

@@ -88,3 +88,41 @@ test('the server reader key is never sent to a caller-chosen base URL', async ()
   assert.equal((await apiRoute(req2, { READER_API_KEY: 'server-secret', READER_API_URL: 'https://reader.example' }, { fetchFn: fetchFn2 })).status, 200)
   assert.ok(seen2.some((c) => String(c.headers.authorization ?? '').includes('server-secret')))
 })
+
+test('public share GET supports ETag / 304 Not Modified while private shares are no-store', async () => {
+  const created = await apiRoute({
+    method: 'POST',
+    url: '/api/share',
+    headers: { host: 'localhost:8787', origin: 'http://localhost:8787' },
+    text: async () => JSON.stringify({ chat: { title: 'Demo', msgs: [{ r: 'user', t: 'hello' }] } }),
+  }, {})
+  assert.equal(created.status, 200)
+  const shareId = created.body.id
+  const first = await apiRoute({ method: 'GET', url: `/api/share/${shareId}`, headers: { host: 'localhost:8787' } }, {})
+  assert.equal(first.status, 200)
+  assert.ok(first.headers.etag)
+  assert.equal(first.headers['cache-control'], 'public, max-age=300')
+  const second = await apiRoute({
+    method: 'GET',
+    url: `/api/share/${shareId}`,
+    headers: { host: 'localhost:8787', 'if-none-match': first.headers.etag },
+  }, {})
+  assert.equal(second.status, 304)
+  assert.equal(second.body, null)
+
+  const priv = await apiRoute({
+    method: 'POST',
+    url: '/api/share',
+    headers: { host: 'localhost:8787', origin: 'http://localhost:8787' },
+    text: async () => JSON.stringify({ private: true, chat: { title: 'Private', msgs: [{ r: 'user', t: 'secret' }] } }),
+  }, {})
+  assert.equal(priv.status, 200)
+  const gotPriv = await apiRoute({
+    method: 'GET',
+    url: `/api/share/${priv.body.id}`,
+    headers: { host: 'localhost:8787', 'x-share-token': priv.body.token },
+  }, {})
+  assert.equal(gotPriv.status, 200)
+  assert.equal(gotPriv.headers.etag, undefined)
+  assert.equal(gotPriv.headers['cache-control'], 'private, no-store')
+})

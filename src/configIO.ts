@@ -8,7 +8,6 @@ export const RETIRED_FIELDS = {
   docPrefs: ['perFileChars', 'totalChars', 'privateNames'],
   codeRun: ['timeoutMs', 'maxOutput', 'pyodideUrl'],
 } as const
-export const RETIRED_PREFS = RETIRED_FIELDS.prefs
 export const withoutRetiredFields = <T extends Record<string, unknown>>(section: keyof typeof RETIRED_FIELDS, v: T): T => {
   const out = { ...v }
   for (const k of RETIRED_FIELDS[section]) delete out[k]

@@ -2,17 +2,7 @@
  * can use, plus the date context every request carries.
  * Pure + unit-testable (no store imports, no DOM). */
 
-export type PromptVarDef = { id: string; label: string; desc: string }
-
 /** Placeholders offered in Settings → Prompts. */
-export const PROMPT_VARS: PromptVarDef[] = [
-  { id: 'date', label: 'Date', desc: 'Current date in UTC (YYYY-MM-DD)' },
-  { id: 'time', label: 'Time', desc: 'Current time in UTC (HH:MM:SS UTC)' },
-  { id: 'datetime', label: 'Date and time', desc: 'Current date and time in UTC' },
-  { id: 'weekday', label: 'Weekday', desc: 'Current weekday in UTC' },
-  { id: 'iso', label: 'ISO timestamp', desc: 'Current UTC timestamp in ISO 8601' },
-]
-
 const pad = (n: number) => String(n).padStart(2, '0')
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 

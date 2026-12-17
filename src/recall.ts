@@ -22,26 +22,45 @@ function idf(df: number, n: number): number {
 export function rankDocs(query: string, docs: { id: string; text: string }[], topK = 8): { id: string; score: number }[] {
   const terms = [...new Set(tokenize(query))]
   if (!terms.length || !docs.length) return []
-  const tokenized = docs.map((d) => tokenize(d.text))
-  const lens = tokenized.map((t) => t.length)
-  const avg = lens.reduce((a, b) => a + b, 0) / Math.max(1, lens.length) || 1
+  const termIndex = new Map<string, number>()
+  terms.forEach((t, i) => termIndex.set(t, i))
   const n = docs.length
-  const out: { id: string; score: number; at: number }[] = []
-  docs.forEach((d, at) => {
-    const toks = tokenized[at]
-    if (!toks.length) return
-    const freq = new Map<string, number>()
-    for (const t of toks) freq.set(t, (freq.get(t) ?? 0) + 1)
-    let score = 0
-    for (const term of terms) {
-      const f = freq.get(term) ?? 0
-      if (!f) continue
-      let df = 0
-      for (const o of tokenized) if (o.includes(term)) df++
-      score += idf(df, n) * ((f * (K1 + 1)) / (f + K1 * (1 - B + (B * toks.length) / avg)))
+  const qLen = terms.length
+  const df = new Int32Array(qLen)
+  const docLens = new Int32Array(n)
+  const docFreqs: (Int32Array | null)[] = new Array(n).fill(null)
+  let totalLen = 0
+  for (let at = 0; at < n; at++) {
+    const toks = tokenize(docs[at].text)
+    const len = toks.length
+    docLens[at] = len
+    totalLen += len
+    if (!len) continue
+    let counts: Int32Array | null = null
+    for (let i = 0; i < len; i++) {
+      const idx = termIndex.get(toks[i])
+      if (idx === undefined) continue
+      if (!counts) counts = new Int32Array(qLen)
+      if (counts[idx] === 0) df[idx]++
+      counts[idx]++
     }
-    if (score > 0) out.push({ id: d.id, score, at })
-  })
+    docFreqs[at] = counts
+  }
+  const avg = totalLen / Math.max(1, n) || 1
+  const idfs = new Float64Array(qLen)
+  for (let i = 0; i < qLen; i++) idfs[i] = df[i] > 0 ? idf(df[i], n) : 0
+  const out: { id: string; score: number; at: number }[] = []
+  for (let at = 0; at < n; at++) {
+    const counts = docFreqs[at]
+    if (!counts) continue
+    const dlNorm = K1 * (1 - B + (B * docLens[at]) / avg)
+    let score = 0
+    for (let i = 0; i < qLen; i++) {
+      const f = counts[i]
+      if (f > 0) score += idfs[i] * ((f * (K1 + 1)) / (f + dlNorm))
+    }
+    if (score > 0) out.push({ id: docs[at].id, score, at })
+  }
   out.sort((a, b) => b.score - a.score || a.at - b.at)
   return out.slice(0, Math.max(1, topK)).map(({ id, score }) => ({ id, score }))
 }
@@ -66,21 +85,33 @@ export function rankMemories<T extends MemoryLike>(memories: T[], query: string,
 
 /* ---- Near-duplicate memories ---- */
 
+function setSimilarity(A: Set<string>, B: Set<string>): number {
+  if (!A.size || !B.size) return 0
+  const [small, large] = A.size <= B.size ? [A, B] : [B, A]
+  let inter = 0
+  for (const t of small) if (large.has(t)) inter++
+  return inter / (A.size + B.size - inter)
+}
+
 /** Token Jaccard similarity in [0, 1]. */
 export function similarity(a: string, b: string): number {
-  const A = new Set(tokenize(a)), B = new Set(tokenize(b))
-  if (!A.size || !B.size) return 0
-  let inter = 0
-  for (const t of A) if (B.has(t)) inter++
-  return inter / (A.size + B.size - inter)
+  return setSimilarity(new Set(tokenize(a)), new Set(tokenize(b)))
 }
 
 /** All memory pairs at or above threshold, best first. */
 export function findDuplicatePairs(memories: MemoryLike[], threshold = 0.75): { a: string; b: string; score: number }[] {
+  const sets = memories.map((m) => new Set(tokenize(m.text)))
   const out: { a: string; b: string; score: number }[] = []
   for (let i = 0; i < memories.length; i++) {
+    const A = sets[i]
+    if (!A.size) continue
     for (let j = i + 1; j < memories.length; j++) {
-      const score = similarity(memories[i].text, memories[j].text)
+      const B = sets[j]
+      if (!B.size) continue
+      const minS = A.size < B.size ? A.size : B.size
+      const maxS = A.size > B.size ? A.size : B.size
+      if (minS / maxS < threshold) continue
+      const score = setSimilarity(A, B)
       if (score >= threshold) out.push({ a: memories[i].id, b: memories[j].id, score })
     }
   }
@@ -94,9 +125,10 @@ export type MergeResult<T extends MemoryLike = MemoryLike> = { memories: T[]; me
  *  the longer text, refreshes the timestamp/category). Pure. Generic over
  *  the element type so timestamped memories stay timestamped. */
 export function mergeMemory<T extends MemoryLike>(memories: T[], entry: T & { createdAt: number; updatedAt: number }, threshold = 0.75): MergeResult<T> {
+  const entrySet = new Set(tokenize(entry.text))
   let best: MemoryLike | null = null, bestScore = 0
   for (const m of memories) {
-    const s = similarity(m.text, entry.text)
+    const s = setSimilarity(new Set(tokenize(m.text)), entrySet)
     if (s > bestScore) { bestScore = s; best = m }
   }
   if (best && bestScore >= threshold) {

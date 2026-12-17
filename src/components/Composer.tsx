@@ -7,7 +7,7 @@ import { DEFAULT_QUALITY_FAVS, normQualities, normQualityFavs, type PromptQualit
 import { CI } from '../meta'
 import { composerWidth } from '../layout'
 import { can, readAtts, ocrImage, fetchPage, pdfAttAsText } from '../engine'
-import { DOC_PER_FILE_CHARS, DOC_TOTAL_CHARS, fitDoc } from '../docs'
+import { DOC_PER_FILE_CHARS, DOC_TOTAL_CHARS, fitDoc } from '../docsPrefs'
 import { isPill, mentionsOf, tokenizeMentions, type Mention, type Seg as MentionSeg } from '../mentions'
 import { Btn, Input, Item, Menu, Pop, Seg, SearchInput, RangeSlider, ImageLightbox, PdfLightbox, TextLightbox, cx, type Ic } from './ui'
 import { SortableList } from './dnd'

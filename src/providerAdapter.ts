@@ -11,7 +11,6 @@ import {
   providerChatUrl,
   providerHeaders,
   providerModelsUrl,
-  resolveProvider,
   type ProviderConfig,
   type ProviderEndpoint,
 } from './providerRegistry'
@@ -697,12 +696,4 @@ export async function probeProviderCors(
       error: `${provider.name}: preflight failed (${String(x?.message ?? x)}). The provider may not allow browser requests from this origin.`,
     }
   }
-}
-
-/** Resolve a provider from an endpoint-like object and build the chat request,
- *  so callers never have to duplicate the registry lookup. */
-export function chatRequestForEndpoint(endpoint: ProviderEndpoint & { model: string; preset?: string; providerId?: string }, opts: Omit<ChatRequestOptions, 'endpoint' | 'model' | 'messages'> & { messages: ChatMessage[] }): BuiltChatRequest | null {
-  const provider = resolveProvider({ id: endpoint.providerId, preset: endpoint.preset, url: endpoint.url })
-  if (!provider) return null
-  return buildChatRequest(provider, { ...opts, endpoint, model: endpoint.model })
 }

@@ -36,15 +36,6 @@ export const ARTIFACT_CHART_GUIDE = [
   'Meters: <div class="artifact-bar" data-value="72"><span></span></div> renders a filled bar for 0-100; do not set widths yourself.',
 ].join('\n')
 
-export const ARTIFACT_INSTRUCTIONS = [
-  'Write semantic HTML only. Prefer no classes at all; when structure needs help use only these app-owned classes:',
-  ...ARTIFACT_CLASS_GUIDE.split('\n'),
-  ...ARTIFACT_CHART_GUIDE.split('\n'),
-  'Do not write <style>, style="…" attributes, colors, fonts, backgrounds, widths, or any other visual styling. The app supplies all styling and adapts it to the theme.',
-  'Do not load external CSS, fonts, images, or scripts. Inline <script> is allowed only for local interaction and must not make network requests.',
-  'Do not repeat the artifact HTML in your reply; the interface renders it in place.',
-].join('\n')
-
 export type ArtifactSpec = { title: string; html: string; height?: number }
 export type ArtifactTheme = {
   bg: string; surf: string; tx: string; mu: string; bor: string; hov: string; ac: string; acx: string; er: string

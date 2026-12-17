@@ -55,3 +55,17 @@ test('sampling and thinking fields are gated by what the model accepts', () => {
   const body = buildStreamRequest(effortEp, '', [{ role: 'user', content: 'hi' }], [], { effort: 'high' }).body
   assert.deepEqual(body.thinking, { type: 'adaptive' }); assert.deepEqual(body.output_config, { effort: 'high' })
 })
+
+test('Anthropic requests mark system prompt and final tool with ephemeral prompt caching', () => {
+  const an = { id: 'e2', name: 'A', type: 'anthropic', url: 'https://api.anthropic.com/v1', key: 'k', model: 'claude-sonnet-4-5', on: true }
+  const tools = [
+    { name: 'calc', description: 'Math', input_schema: { type: 'object', properties: {} } },
+    { name: 'time', description: 'Time', input_schema: { type: 'object', properties: {} } },
+  ]
+  const body = buildStreamRequest(an, 'You are helpful.', [{ role: 'user', content: 'hi' }], tools).body
+  assert.deepEqual(body.system, [{ type: 'text', text: 'You are helpful.', cache_control: { type: 'ephemeral' } }])
+  assert.equal(body.tools[0].cache_control, undefined)
+  assert.deepEqual(body.tools[1].cache_control, { type: 'ephemeral' })
+  // Caller's tools array must not be mutated
+  assert.equal(tools[1].cache_control, undefined)
+})

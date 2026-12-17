@@ -28,7 +28,7 @@ import { flairLine, thinkingLine, TEMPORARY_NOTE } from '../flair'
 import { activityOf, formatElapsed, type ActivityKind } from '../activity'
 import { useSmoothedStream } from '../useSmoothedStream'
 import { blockEnds, splitBlocks } from '../streamSplit'
-import { WorkspaceCard } from './Workspace'
+const WorkspaceCard = retryable(() => import('./Workspace').then((m) => ({ default: m.WorkspaceCard })), { fallback: null })
 /* A reply's figure and its research cards exist only when that reply has one.
  * They used to be part of the entry chunk, so every fresh chat downloaded and
  * parsed them before the composer could take a keystroke: 94 kB minified
@@ -1692,15 +1692,15 @@ const Tile = ({ icon: I, t, d, on }: { icon: Ic; t: string; d: string; on: () =>
 )
 
 export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void }) {
-  /* Narrow slice: the transcript re-renders for chat changes (a streamed chunk
-     legitimately updates it), but not for composer keystrokes, scratchpad,
-     todos, snippets or other unrelated panel state. */
+  /* Narrow slice: subscribe to the active chat reference instead of the full
+     `chats` array so background streams and sidebar edits never re-render the
+     open transcript. */
   const s = useS(useShallow((st) => ({
-    chats: st.chats, chat: st.chat, cmds: st.cmds, prefs: st.prefs, workspaces: st.workspaces,
+    c: st.chats.find((x) => x.id === st.chat), chatCount: st.chats.length, chat: st.chat, cmds: st.cmds, prefs: st.prefs, workspaces: st.workspaces,
     selectedRevision: st.selectedRevision, eps: st.eps, features: st.features, patch: st.patch, newChatPending: st.newChatPending,
     projects: st.projects, activeProject: st.activeProject, revert: st.revert,
   })))
-  const c = s.chats.find((x) => x.id === s.chat)
+  const c = s.c
   // One bookmark set for every row: each memoised row used to run its own
   // chats.find selector on every store change (every streamed chunk), so the
   // cost grew with the chat count. The set only changes when the bookmarks
@@ -1721,7 +1721,6 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   // Before any message is sent the chat is a blank slate: the composer floats
   // centered, and the welcome content sits just above it.
   const empty = !(c && c.msgs.length)
-  const newChatPending = useS((st) => st.newChatPending)
   // Starting a fresh chat moves focus straight into the composer so typing
   // needs no click. Runs for the pending descriptor and again whenever the
   // pending mode changes (e.g. switching "new" ↔ "new temporary"). The click
@@ -1730,7 +1729,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   useEffect(() => {
     if (s.chat !== '') return
     focusComposer()
-  }, [s.chat, newChatPending])
+  }, [s.chat, s.newChatPending])
 
   // Also focus when switching to an existing chat (clicking a chat in the
   // sidebar or project overview). This runs on every chat change except the
@@ -1931,8 +1930,8 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     const proj = s.projects.find((p) => p.id === c?.project)
     if (!workspacePanel || !c || !proj || proj.shareWorkspaces === false) return undefined
     if (c.msgs.some((m) => m.workspaceIds?.includes(workspaceId))) return undefined
-    return activeWorkspaceForChat(s, s.chat).shared ? proj.name : undefined
-  }, [workspacePanel, c, s.projects, workspaceId, s])
+    return activeWorkspaceForChat(useS.getState(), s.chat).shared ? proj.name : undefined
+  }, [workspacePanel, c, s.projects, workspaceId, s.chat])
   const workspaceFrac = clampWorkspaceFrac(s.prefs.workspaceWidth)
   const explainState = useS((st) => st.explainPanel)
   const researchMid = useS((st) => st.researchPanel?.mid ?? null)
@@ -1952,7 +1951,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   useEffect(() => { setWsCardPick(null) }, [s.chat])
   const cardWsId = (() => {
     if (wsCardPick && chatWorkspaces.some((w) => w.id === wsCardPick)) return wsCardPick
-    const active = activeWorkspaceForChat(s, s.chat).id
+    const active = activeWorkspaceForChat(useS.getState(), s.chat).id
     if (active && s.workspaces[active]) return active
     return chatWorkspaces[chatWorkspaces.length - 1]?.id ?? null
   })()
@@ -2305,7 +2304,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
             {empty && (
               <>
                 <div className={cx('px-4 text-center text-balance font-display text-[1.75rem] font-medium leading-[1.15] tracking-[-0.02em] text-tx sm:text-[2rem]', isTemp ? 'mb-2' : 'mb-6')}>
-                  {flairLine(new Date(), { temporary: isTemp, seasonal: s.prefs.seasonal, seed: s.chats.length })}
+                  {flairLine(new Date(), { temporary: isTemp, seasonal: s.prefs.seasonal, seed: s.chatCount })}
                 </div>
                 {isTemp && <div className="mb-6 px-8 text-center text-xs leading-relaxed text-mu">{TEMPORARY_NOTE}</div>}
               </>

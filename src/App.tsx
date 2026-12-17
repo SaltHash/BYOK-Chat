@@ -9,7 +9,7 @@ import { useFontCss, sanitizeFontName } from './fonts'
 import { nextThemePatch, stepModelSelection } from './selection'
 import { Sidebar } from './components/Sidebar'
 import { Chat } from './components/Chat'
-import { Welcome } from './components/Welcome'
+const Welcome = retryable<{ addEndpoint: () => void; close: () => void }>(() => import('./components/Welcome').then((m) => ({ default: m.Welcome })), { fallback: null })
 import { Notice } from './components/Toast'
 
 /* Settings, the command palette, the widget rail and the share view are all

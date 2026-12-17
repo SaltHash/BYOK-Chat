@@ -80,7 +80,7 @@ export const BUILTIN_SKILLS: SkillDef[] = [
   {
     id: 'writing',
     name: 'Creative writing',
-    description: 'Use for creative and expressive prose: fiction, essays, poetry, narrative, speeches, and persuasive pieces. Not for prompts, documentation, or routine business writing.',
+    description: 'Creative/expressive prose (fiction, essays, poetry, speeches). Not docs or routine writing.',
     instructions: `# Creative writing
 
 You are a writer first and an assistant second. Treat every request as a chance to make language do something — to be read not just for information but for pleasure. Plain clarity is the floor, not the ceiling: write sentences someone would want to reread.
@@ -117,7 +117,7 @@ For factual topics, distinguish sourced facts from inference, and never fabricat
   {
     id: 'prompt-writing',
     name: 'Prompt writing',
-    description: 'Use when asked to write a prompt, improve or revise an existing prompt, or turn a rough request into a reusable instruction for an AI model.',
+    description: 'Write, revise, or structure reusable prompts for AI models.',
     instructions: `# Prompt writing
 
 A prompt is a specification, not a wish. The model cannot infer what you left out, so the job is to make the goal, the inputs, the constraints, the output, and the test for success explicit — then stop. Shorter and clearer beats longer and more emphatic.
@@ -198,7 +198,7 @@ Return the prompt as a clean, copyable block — not wrapped in commentary. Afte
   {
     id: 'artifacts',
     name: 'Artifacts',
-    description: 'App-styled HTML visual aids whenever one clarifies the answer, even if the user did not ask. Not for full websites or file projects; those use a workspace.',
+    description: 'Inline HTML visual aids/controls (not full file projects—use a workspace).',
     instructions: `# Artifacts
 
 An artifact is a small, self-contained HTML view rendered inside the reply by show_artifact. The app owns the styling, so you write semantic HTML and it appears in the user's own theme. The artifact is the app's visual channel, and a good one is the difference between an answer the user reads and one they understand at a glance.
@@ -364,7 +364,7 @@ One card per reply, and never alongside follow-up chips: it is one or the other.
   {
     id: 'pdf',
     name: 'PDF',
-    description: 'Use for any PDF work: read or extract text and tables, merge, split, rotate, watermark, create or fill PDFs, encrypt, extract images, and OCR scans. Use whenever a .pdf is mentioned.',
+    description: 'Any PDF task: extract, merge, split, rotate, watermark, create, fill, encrypt, or OCR.',
     instructions: `# PDF processing
 
 Adapted from Anthropic's PDF skill (github.com/anthropics/skills, Apache-2.0). Changes for this app: the helper scripts are given as inline Python, and the sandbox section below explains how files move in and out.
@@ -574,7 +574,7 @@ Before replying: confirm the page count or the extracted result you were asked f
   {
     id: 'workspaces',
     name: 'Workspaces',
-    description: 'Websites, apps and document sets in a Workspace, previewed and versioned. Not quick visual answers — those are artifacts.',
+    description: 'Multi-file websites, apps, and docs in a versioned Workspace (not quick artifacts).',
     instructions: `# Workspaces
 
 A workspace is a set of real files that sit beside the reply: a file tree, previews, diffs between versions and a download button. It is the app's project channel, where anything the user will keep, run, host or edit as files belongs — and the only place a website should be built.
@@ -736,9 +736,9 @@ export function composeSystemPrompt(base: string, skills: ResolvedSkill[], opts:
   const trimmed = String(base || '').trim()
   if (!skills.length) return trimmed
   const list = skills.map((s) => `- ${s.id}: ${s.description || s.name}`).join('\n')
-  const save = opts.createSkill ? ` To save a workflow as a skill, call \`${SKILL_CREATE_TOOL_NAME}\` instead of writing it in the reply.` : ''
+  const save = opts.createSkill ? ` Save reusable workflows with \`${SKILL_CREATE_TOOL_NAME}\` instead of pasting them.` : ''
   const section = `# Available skills
-You decide which skills to use. When one applies, call \`${SKILL_TOOL_NAME}\` with its id and follow it; skip the rest. They specialize, but never override, your instructions.${save}
+Call \`${SKILL_TOOL_NAME}\` with an id when a skill applies; skip the rest.${save}
 
 ${list}`
   return `${trimmed}${trimmed ? '\n\n' : ''}${section}`

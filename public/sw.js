@@ -15,7 +15,7 @@
  *   - /api/* is never cached (responses are personal, and a cached search or
  *     model call would be wrong)
  * Bump CACHE when the shell itself changes. */
-const CACHE = 'byok-shell-v3'
+const CACHE = 'byok-shell-v4'
 /* Every path here must exist in public/ or the whole install is rejected and
  * the app silently loses its offline shell. Individual misses are tolerated
  * below too, so a renamed icon can never break installation again. */
@@ -59,13 +59,10 @@ self.addEventListener('fetch', (event) => {
     )
     return
   }
-  /* Hashed bundles only: their file names are content-hashed at build time,
-   * so a cached copy can never be the wrong content. Everything else is
-   * served fresh first (see below), so a redeploy is picked up at once
-   * instead of leaving an old shell pointing at chunks that no longer
-   * exist. */
-  const hashed = url.pathname.startsWith('/assets/')
-  if (hashed) {
+  /* Hashed bundles and self-hosted fonts: both are immutable in place, so
+   * serving them cache-first avoids re-downloading fonts on every reload. */
+  const immutable = url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/')
+  if (immutable) {
     event.respondWith(
       caches.match(req).then((hit) => hit ?? fetch(req).then((res) => {
         if (res.ok && res.type === 'basic') {

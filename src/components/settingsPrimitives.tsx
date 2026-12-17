@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { useS, useSConfig, isPlaylistRef, modelsOf, modelNameOf, splitHelperRef, type Kind } from '../store'
-import { settingDomId } from '../settingsCatalog'
+const settingDomId = (anchor: string): string => `setting-${anchor}`
 import { Btn, cx, type Ic } from './ui'
 import { SortableList, type SortHandleProps, type SortItemApi } from './dnd'
 

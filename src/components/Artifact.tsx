@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useS } from '../store'
 import { useResolvedMode } from '../hooks'
 import { ARTIFACT_SANDBOX, artifactDocument, artifactHeight, artifactTheme, type ArtifactSpec } from '../artifacts'
-import { roundEmbeds, replyBlocks, type LayoutCall } from '../replyLayout'
+import { replyBlocks, type LayoutCall } from '../replyLayout'
 
 /** One app-styled, sandboxed interactive artifact. It renders bare, without a
  *  frame or title of its own, at the height its content needs, so it reads as
@@ -40,11 +40,6 @@ export function ArtifactCard({ spec }: { spec: ArtifactSpec }) {
       style={{ height, background: 'transparent' }}
     />
   )
-}
-
-/** The usable artifact specs among a round's tool calls. */
-export function artifactSpecs(calls?: LayoutCall[]): ArtifactSpec[] {
-  return roundEmbeds(calls).flatMap((embed) => (embed.kind === 'artifact' ? [embed.spec] : []))
 }
 
 export function ArtifactList({ specs }: { specs: ArtifactSpec[] }) {

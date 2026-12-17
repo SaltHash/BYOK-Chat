@@ -41,6 +41,7 @@ const declaredBytes = (req) => {
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 const searchCache = new Map()
+const extractCache = new Map()
 
 export { overRateLimit, bumpRateLimit, overByteBudget, bumpByteBudget }
 
@@ -167,17 +168,28 @@ export async function apiExtract(req, env = process.env, opts = {}) {
     const n = Number(raw)
     return Number.isInteger(n) ? n : undefined
   }
+  const maxChars = intParam('maxChars')
+  const extractKey = !opts.fetchFn ? `${target}|${maxChars ?? ''}` : ''
+  if (extractKey) {
+    const hit = extractCache.get(extractKey)
+    if (hit && now - hit.at < 300_000) return jsonResult(200, hit.data, { 'cache-control': 'private, max-age=300' })
+  }
   try {
     // The Node host passes a fetch that pins the resolved address at connect
     // time (DNS-rebinding guard); the Worker uses its default fetch.
     const data = await fetchPageText(target, {
       timeoutMs: intParam('timeoutMs') ?? EXTRACT_TIMEOUT_MS,
-      maxChars: intParam('maxChars'),
+      maxChars,
       maxRetries: intParam('maxRetries'),
       retryBaseMs: intParam('retryBaseMs'),
       fetchFn: opts.fetchFn,
     })
-    return jsonResult(200, { ...data, fetchedAt: new Date().toISOString() }, { 'cache-control': 'private, max-age=300' })
+    const body = { ...data, fetchedAt: new Date().toISOString() }
+    if (extractKey) {
+      extractCache.set(extractKey, { at: now, data: body })
+      if (extractCache.size > 100) extractCache.delete(extractCache.keys().next().value)
+    }
+    return jsonResult(200, body, { 'cache-control': 'private, max-age=300' })
   } catch (e) {
     const code = e.code || 'upstream_unavailable'
     const status = code === 'bad_url' || code === 'bad_type' ? 400
@@ -345,8 +357,17 @@ export async function apiShare(req, env = process.env) {
     if (isUpdate) return jsonResult(200, await handleShareUpdate(id, req, backend))
     const result = await handleShareGet(id, backend, headerValue(req, 'x-share-token') || '')
     // A private snapshot must never be cached by an intermediary; public ones
-    // stay briefly cacheable.
-    return jsonResult(200, result, { 'cache-control': result.private === true ? 'private, no-store' : 'public, max-age=300' })
+    // stay briefly cacheable with a weak ETag so repeat views answer 304 (0 B).
+    if (result.private === true) {
+      return jsonResult(200, result, { 'cache-control': 'private, no-store' })
+    }
+    const serialized = JSON.stringify(result)
+    const etag = `W/"${result.id}-${result.createdAt ?? 0}-${serialized.length}"`
+    const inm = headerValue(req, 'if-none-match') || ''
+    if (inm === etag) {
+      return { status: 304, body: null, headers: { etag, 'cache-control': 'public, max-age=300' } }
+    }
+    return { status: 200, body: serialized, headers: { 'content-type': 'application/json; charset=utf-8', etag, 'cache-control': 'public, max-age=300' } }
   } catch (e) {
     const status = typeof e?.status === 'number' ? e.status : 503
     const code = e?.code || 'share_unavailable'

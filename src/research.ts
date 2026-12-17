@@ -480,73 +480,57 @@ export function researchSystemNote(query: string, tier: ResearchTier, now: Date 
     ``,
   ] : []
   const capLine = tier.id === 'full'
-    ? `Treat ${tier.maxSearches} searches and ${tier.minutes[1]} minutes as runaway guards, not a quota. A complete Full run almost always settles in a fraction of them, so running to either limit is a bug, not thoroughness: stop as soon as the load-bearing claims are supported and close with your abstract.`
-    : `Treat ${tier.maxSearches} searches as a hard cap, not a quota: search until you have a sound understanding of the question, a bit more if it stays murky, and stop early once it is fully settled. Never pad with extra searches to reach the cap.`
+    ? `Treat ${tier.maxSearches} searches and ${tier.minutes[1]} minutes as runaway guards, not a quota: stop as soon as load-bearing claims are supported.`
+    : `Treat ${tier.maxSearches} searches as a hard cap, not a quota: stop early once settled; never pad.`
   return [
     `# Task`,
     `You are doing deep research on: ${query}.`,
     ``,
-    `# Method: holistic first, then specific`,
-    `1. Build a holistic picture first. Name the core concept, its scope, and the 3–6 sub-questions a complete answer needs. Explore the concept being discussed as a whole before chasing details.`,
-    `2. Search in small batches, then think. Aim for two or three queries per round — never fire five or more searches in parallel — and after each batch stop and write a short progress note on what the results actually show, what they contradict, and what is still missing. Let that reasoning set the next batch.`,
-    `3. Then dive into specifics, one angle at a time: write each search query yourself, refine it from what you learn, and pick which result pages are worth reading in full with fetch_page.`,
-    `4. Read one page at a time — never fire several fetch_page calls in parallel. Immediately after each read, write a short note on what that page actually established, what it contradicts, and which claim it now supports, then choose the next single page or search from that. Never fetch another page until you have reasoned about the one you just read; a read you have not reasoned about yet is wasted.`,
-    `   A page read returns a briefing distilled by a helper model by default. Add \`raw: true\` only when the claim rests on the exact wording, a precise figure, a table or a piece of code that a briefing could blur; raw text lands in your context whole, so treat it as a rare exception and never as your default read.`,
-    `5. Work across diverse angles, sources, and domains. Prefer primary sources, and read only pages whose snippets suggest they will settle a claim.`,
-    `6. Distinguish sourced facts from inference in every note and in the final report, and keep a tight search → reflect → refine loop instead of a wide parallel burst. Do not stop after one or two searches.`,
-    `7. Verify before you close: confirm each load-bearing claim against a second, independent source. If a claim stays contested or one-sided, say so in the report rather than asserting it.`,
-    `8. Stop deliberately, not when you run out of budget: close once every load-bearing claim has support from two independent sources, or one primary source when no second exists. Distinguish absence of evidence ("I found no source for this") from evidence of absence ("sources show it is not the case") and never turn the first into the second.`,
-    `9. Judge the source, not just the result: prefer primary sources (official announcements, filings, specifications, papers, first-party documentation) over SEO roundups, content farms, undated aggregators and marketing copy. When reputable sources disagree, report both positions and say which is better evidenced and why; never average them into a false middle.`,
-    `10. Answer the user's actual question. When the prompt asks for a verdict, ranking, recommendation, or comparison, commit to one and make it the first thing the report says — never bury it mid-sentence in the Summary. When the prompt has no single answerable question, lead with the most important takeaway instead.`,
+    `# Method (holistic first, then specific)`,
+    `1. Map the core concept and 3–6 sub-questions before chasing details.`,
+    `2. Search in small batches (two or three queries per round — never fire five or more searches in parallel); write each search query yourself and pick which result pages to read. Follow a search → reflect → refine loop with a short progress note after each batch. Do not stop after one or two searches.`,
+    `3. Read one page at a time — never fire several fetch_page calls in parallel. Never fetch another page until you have reasoned about the one you just read (what it established, contradicted, or supported). Use \`raw: true\` only for exact wording, figures, tables, or code — never as your default read.`,
+    `4. Prefer primary sources over SEO roundups, content farms, and marketing copy. Verify load-bearing claims across a second, independent source (two independent sources, or one primary source when no second exists). Distinguish absence of evidence from evidence of absence. When reputable sources disagree, report both and explain which is stronger; never average them.`,
+    `5. Lead with a direct verdict/answer to the user's question rather than burying it.`,
     ``,
     ...planBlock,
     ...answerBlock,
-    tier.id === 'full' ? `# Limits: runaway guards, not goals` : `# Budgets: hard caps, not goals`,
+    tier.id === 'full' ? `# Limits (runaway guards)` : `# Budgets (hard caps)`,
     researchBudgetNote(tier),
     capLine,
-    `When a cap message says no further searches, reads, or rounds are available, close out immediately with your abstract.`,
+    `When a cap says no further calls remain, close immediately with your abstract.`,
     ``,
-    `# Empty or failed results`,
-    `If a search returns no results, do not give up on the point: rewrite the query with different wording, add or remove qualifiers, or try a more specific domain, then search once more. If a page fails to read, move to another result. Never end the run because a single search or page failed.`,
-    `Failed searches and unreadable pages do not count against your budget, so retrying with a different query or URL costs nothing; only searches and reads that return something are charged.`,
+    `# Failures & freshness`,
+    `Empty/failed searches or unreadable pages do not count against your budget: rewrite the query or pick another URL and continue.`,
+    `Today's date is ${todayStamp(now)}. Treat material published before ${oneYearAgoStamp(now)} as historical context unless the topic is historical. For recent topics, include the current year (${y}), favor sources from the past 6–12 months, check publish/updated timestamps, and note any timeline shift when newer sources supersede older ones.`,
     ``,
-    `# Freshness`,
-    `Today's date is ${todayStamp(now)}. Treat information published before ${oneYearAgoStamp(now)} as historical context unless the question is specifically about the past.`,
-    `For dynamic, recent, or time-sensitive topics, bias every search toward freshness: include the current year (${y}) or an explicit date range in the query, favor primary sources, docs, and news published within the past 6–12 months, and verify the publish/updated timestamps on a page before extracting factual claims from it.`,
-    `When newer and older sources conflict, favor the latest source and explicitly note the timeline shift.`,
+    `# Citations (absolute, run-wide source IDs)`,
+    `Evidence uses run-wide [Source S1], [Source S2]… IDs that never restart. Cite every factual claim inline as [S1] or [S1, S2]; never invent, reuse, or renumber IDs.`,
     ``,
-    `# Citations (absolute source IDs)`,
-    `Every search returns evidence with absolute, run-wide source IDs ([Source S1], [Source S2], … [Source S60+]) that keep counting up across searches — they never restart at S1. Every page read is labelled with its own [Source S<n>] ID the same way.`,
-    `Cite every factual claim taken from evidence inline as [S1], [S2], etc. using the source IDs from the evidence blocks (you may group several as [S1, S2], and you may also link them as [S1](url)). Never invent a source or an id, and never cite an id that is not shown in an evidence block. Never renumber or reuse an ID for a different page.`,
-    ``,
-    `# Report format (concrete)`,
-    `The report itself comes in the next step, when you are asked for it. It must use exactly these sections, in this order:`,
-    ...REPORT_SECTIONS_SPEC.flatMap(([h, b]) => [`## ${h}`, `  ${b}`]),
+    `# Report sections (for the next step)`,
+    ...REPORT_SECTIONS_SPEC.map(([h, b]) => `## ${h} — ${b}`),
     ``,
     `# Handoff`,
-    `When the picture is settled, stop searching and reply with only a short 2–3 sentence abstract of the report you are about to write: what it will cover and its headline findings. Do not write the report in that reply, and do not call search or fetch_page in it — you will be asked for the report next.`,
+    `Once settled, stop calling tools and reply with only a short 2–3 sentence abstract of the report you will write next.`,
   ].join('\n')
 }
 
 /** The instruction that closes the research phase and produces the abstract. */
 export const RESEARCH_ABSTRACT_ASK =
-  'Research for this request is over. Reply with only a short 2–3 sentence abstract of the report you are about to write: what it will cover and its headline findings. No report yet, no headings, no citations, and no tool calls.'
+  'Research is complete. Reply with only a short 2–3 sentence abstract of the upcoming report (no headings, citations, or tool calls).'
 
 /** The instruction that produces the report itself, streamed into the panel. */
 export const RESEARCH_REPORT_ASK = [
-  'Now write the final report from the evidence above, at length and in full.',
-  '',
-  'Use exactly these sections in order:',
+  'Now write the final report from the evidence above using these exact sections in order:',
   ...REPORT_SECTIONS_SPEC.map(([h, b]) => `## ${h} — ${b}`),
   '',
-  'Cover every item of the agreed plan. Where a plan item stayed unresolved, say so in Limitations instead of inventing an answer.',
-  'The reader must get the answer from the first lines: lead with the direct answer the prompt asked for (a table when it ranks or compares options), not with background, a restatement of the question, or a caveat.',
-  'Citations: every factual claim must carry an inline [S1], [S2], etc. citation from the evidence blocks (group as [S1, S2] when several support one claim). A report with unsupported claims is a failure; never invent a source or an id, and never cite an id that is not in the evidence above.',
-  'Comparisons: when comparing 2+ options or tradeoffs across criteria, add a Markdown table (options as rows, criteria as columns, citations in cells, legend for scores/symbols) plus a 1–2 sentence takeaway per table.',
+  'Cover every agreed plan item; note unresolved items in Limitations (say when evidence is simply absent instead of inventing an answer).',
+  'Lead from the first lines with the direct answer (or comparison table), never background or caveats.',
+  'Cite every factual claim inline as [S1] / [S1, S2] from the evidence blocks only. Add a Markdown comparison table (with citations and a takeaway) when comparing 2+ options.',
   '',
   ARTIFACT_REPORT_NOTE,
   '',
-  'Output the report only — no preamble, no meta commentary, no restating this instruction. The optional artifact fence is the only exception.',
+  'Output only the report (plus optional artifact fence) with no preamble or meta commentary.',
 ].join('\n')
 
 /** Evidence blocks for the report pass. `wire()` intentionally drops tool

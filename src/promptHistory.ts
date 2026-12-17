@@ -24,8 +24,3 @@ export function pushPromptHistory(text: string): void {
 export function getPromptHistory(): string[] {
   return [...history]
 }
-
-/** Number of entries currently recorded. */
-export function promptHistoryDepth(): number {
-  return history.length
-}

@@ -4,7 +4,6 @@ import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useS } from './store'
 import { hydrateDurable, mirrorToDurable } from './storage/boot'
-import { startSyncRuntime, DEVICE_SYNC_ENABLED } from './storage/syncRuntime'
 import { startVaultRuntime } from './storage/vaultRuntime'
 import { allowPersistWritesAfterBoot, persistStorage, withoutExpiredTemps } from './persistence'
 import { setProxyMode } from './net'
@@ -73,7 +72,10 @@ void Promise.resolve()
       }
     })
     try { mirrorToDurable(withoutExpiredTemps(useS.getState().chats), useS.getState().workspaces) } catch { /* storage unavailable */ }
-    if (DEVICE_SYNC_ENABLED) { try { startSyncRuntime() } catch { /* sync is best-effort */ } }
+    // Load the sync runtime off the critical first-paint bundle.
+    void import('./storage/syncRuntime').then(({ startSyncRuntime, DEVICE_SYNC_ENABLED }) => {
+      if (DEVICE_SYNC_ENABLED) { try { startSyncRuntime() } catch { /* sync is best-effort */ } }
+    }).catch(() => {})
     // Watch credential edits only when a vault exists: from here on, a change
     // reseals the record instead of writing a plain-text key.
     try { startVaultRuntime() } catch { /* vault is best-effort */ }

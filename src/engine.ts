@@ -1,6 +1,6 @@
 import type { Ep, Att, Msg } from './store'
 import { TOOLS } from './meta'
-import { BLANK_DOCS, DOC_PER_FILE_CHARS, DOC_TOTAL_CHARS, expandArchives, extractOffThread, fitDoc, pairTranscripts, type DocPrefs } from './docs'
+import { BLANK_DOCS, DOC_PER_FILE_CHARS, DOC_TOTAL_CHARS, fitDoc, type DocPrefs } from './docsPrefs'
 import { attachmentAppendix, attachmentManifest, promptNameOf } from './attachments'
 import { WORKSPACE_ACTIONS, compactWorkspaceHistory, isWorkspaceReadAction, sanitizePath, withWorkspaceTags } from './workspace'
 import { withCode, type ErrorCode } from './errors'
@@ -8,7 +8,6 @@ import { buildStreamRequest, splitSseBuffer } from './streamRequest'
 import { errorMessageFromBody, mapNetworkError, providerError, resolveProvider } from './providerAdapter'
 import { providerFetch, ProxyUnavailableError } from './net'
 import { modelSupports } from './models'
-import { normalizeGraphSpec, summarizeGraphSpec } from './graph'
 import { readApproximateLocation } from './location'
 import { SKILL_TOOL_NAME } from './skills'
 import { normalizePoll } from './replyWidgets'
@@ -464,44 +463,44 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
   time: { description: 'Read the device date, time, and time zone.', parameters: { type: 'object', properties: {}, additionalProperties: false }, run: () => new Date().toString() },
   date: { description: 'Read the current local date.', parameters: { type: 'object', properties: {}, additionalProperties: false }, run: () => new Date().toLocaleDateString() },
   clipboard: { description: 'Read the current clipboard text.', parameters: { type: 'object', properties: {}, additionalProperties: false }, run: () => navigator.clipboard.readText() },
-  calc: { description: 'Evaluate arithmetic locally and exactly. Supports + - * / % ^, parentheses or brackets, implicit multiplication (2pi, 3(4+5)), the constants pi, e and tau, and the functions sqrt, cbrt, abs, exp, ln, log (base 10), log2, sin, cos, tan, asin, acos, atan, atan2, floor, ceil, round, trunc, sign, min, max, pow and hypot (trigonometry is in radians). Pass a comma-separated list, optionally in brackets, to evaluate several expressions in one call, like [100+0.7*33, 15*sqrt(1-0.49)]. Spell roots as sqrt(x) rather than √, and write * for multiplication.', parameters: { type: 'object', properties: { expression: textArg('Arithmetic expression, or a comma-separated list of them.') }, required: ['expression'], additionalProperties: false }, run: ({ expression }) => {
+  calc: { description: 'Exact local math: + - * / % ^, ()/[], implicit mult (2pi), pi/e/tau, sqrt/cbrt/abs/exp/ln/log/log2/trig(rad)/floor/ceil/round/trunc/sign/min/max/pow/hypot. Comma-separated list for batch.', parameters: { type: 'object', properties: { expression: textArg('Expression or comma-separated list.') }, required: ['expression'], additionalProperties: false }, run: ({ expression }) => {
     if (typeof expression !== 'string') throw Error('Pass the expression as a string, like "sqrt(2)*3".')
     return evaluateArithmetic(expression)
   } },
-  count: { description: 'Count characters, words, and lines in text.', parameters: { type: 'object', properties: { text: textArg('Text to count.') }, required: ['text'], additionalProperties: false }, run: ({ text }) => {
+  count: { description: 'Count characters, words, and lines in text.', parameters: { type: 'object', properties: { text: textArg('Text.') }, required: ['text'], additionalProperties: false }, run: ({ text }) => {
     if (typeof text !== 'string') throw Error('text must be a string')
     return `Characters: ${text.length}\nWords: ${text.trim() ? text.trim().split(/\s+/).length : 0}\nLines: ${text ? text.split(/\r?\n/).length : 0}`
   } },
-  json: { description: 'Validate and pretty-print a JSON string.', parameters: { type: 'object', properties: { text: textArg('JSON string.') }, required: ['text'], additionalProperties: false }, run: ({ text }) => { if (typeof text !== 'string') throw Error('text must be a string'); return JSON.stringify(JSON.parse(text), null, 2) } },
-  base64: { description: 'Encode text as Base64.', parameters: { type: 'object', properties: { text: textArg('Text to encode.') }, required: ['text'], additionalProperties: false }, run: ({ text }) => { if (typeof text !== 'string') throw Error('text must be a string'); return btoa(Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join('')) } },
-  search: { description: 'Search the web and return source titles, URLs, and snippets. Pass count for fewer results (1-10); omit it to use the user\u2019s setting. Requests above the user\u2019s max are capped.', parameters: { type: 'object', properties: { query: textArg('Web search query.'), count: { type: 'integer', minimum: 1, maximum: 10, description: 'How many results to return (1-10). Defaults to the user\u2019s setting when omitted.' } }, required: ['query'], additionalProperties: false }, run: async ({ query }) => { if (typeof query !== 'string') throw Error('query must be a string'); return formatSearch(await searchWeb(query)) } },
-  fetch_page: { description: 'Read one web page for its text and cite it by source ID. When page summaries are on, put what you need in `info`: the summary uses it and adds important caveats. Set `raw: true` only for exact wording, figures, tables or code, because the whole page enters your context.',
-    parameters: { type: 'object', properties: { url: textArg('Page URL, preferably a search-result URL.'), info: { type: 'string', description: 'What you need from this page: a question or the specific information you want (names, numbers, dates, claims, caveats). Optional; when page summaries are on, the summary model uses this to focus the summary.' }, raw: { type: 'boolean', description: 'Return the page\u2019s own excerpt instead of a model summary. Rare exception for exact wording, figures, tables or code; the full page takes far more context than a summary, so leave it off for normal reads.' } }, required: ['url'], additionalProperties: false },
+  json: { description: 'Validate and pretty-print JSON.', parameters: { type: 'object', properties: { text: textArg('JSON string.') }, required: ['text'], additionalProperties: false }, run: ({ text }) => { if (typeof text !== 'string') throw Error('text must be a string'); return JSON.stringify(JSON.parse(text), null, 2) } },
+  base64: { description: 'Encode text as Base64.', parameters: { type: 'object', properties: { text: textArg('Text.') }, required: ['text'], additionalProperties: false }, run: ({ text }) => { if (typeof text !== 'string') throw Error('text must be a string'); return btoa(Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join('')) } },
+  search: { description: 'Search the web for titles, URLs, and snippets.', parameters: { type: 'object', properties: { query: textArg('Query.'), count: { type: 'integer', minimum: 1, maximum: 10, description: 'Results (1-10).' } }, required: ['query'], additionalProperties: false }, run: async ({ query }) => { if (typeof query !== 'string') throw Error('query must be a string'); return formatSearch(await searchWeb(query)) } },
+  fetch_page: { description: 'Read a web page and cite by source ID. Pass `info` to focus summaries; set `raw: true` only for exact text/figures/tables/code.',
+    parameters: { type: 'object', properties: { url: textArg('Page URL.'), info: { type: 'string', description: 'What to extract/focus on.' }, raw: { type: 'boolean', description: 'Raw excerpt instead of summary (rare).' } }, required: ['url'], additionalProperties: false },
     run: async ({ url }) => { if (typeof url !== 'string') throw Error('url must be a string'); return formatPage(await fetchPage(url)) } },
-  ask: { description: 'Ask the user one question mid-reply and wait for the answer before continuing. Use this when the answer genuinely changes what you do next: a missing detail you cannot infer, a choice between approaches, or permission to proceed. Ask one focused question, phrase it as a complete sentence, and offer 2-6 short options when the likely answers are enumerable. Do not use it for facts a tool can find, and never ask in prose instead of using this tool when the request depends on the answer.', parameters: { type: 'object', properties: { question: textArg('One clear question, phrased as a complete sentence.'), options: { type: 'array', maxItems: 6, description: 'Optional short choices. The user can still type a different answer.', items: textArg('A short answer choice.') }, allowText: { type: 'boolean', description: 'Offer a text field for a custom answer (default true).' } }, required: ['question'], additionalProperties: false }, run: () => { throw Error('Questions need the chat interface.') } },
+  ask: { description: 'Pause and ask the user one focused question when the answer changes what you do next. Offer 2-6 short options when enumerable; never ask in prose instead.', parameters: { type: 'object', properties: { question: textArg('One complete question.'), options: { type: 'array', maxItems: 6, description: 'Short choices.', items: textArg('Choice.') }, allowText: { type: 'boolean', description: 'Allow custom text (default true).' } }, required: ['question'], additionalProperties: false }, run: () => { throw Error('Questions need the chat interface.') } },
   uuid: { description: 'Generate a random UUID.', parameters: { type: 'object', properties: {}, additionalProperties: false }, run: () => crypto.randomUUID() },
-  random: { description: 'Generate a random integer in the inclusive range.', parameters: { type: 'object', properties: { min: { type: 'number' }, max: { type: 'number' } }, additionalProperties: false }, run: ({ min = 1, max = 100 }) => { if (!Number.isInteger(min) || !Number.isInteger(max) || max < min) throw Error('min and max must be ordered integers'); return min + Math.floor(Math.random() * (max - min + 1)) } },
-  hash: { description: 'Calculate a SHA-256 hash of text.', parameters: { type: 'object', properties: { text: textArg('Text to hash.') }, required: ['text'], additionalProperties: false }, run: async ({ text }) => { if (typeof text !== 'string') throw Error('text must be a string'); const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('') } },
-  location: { description: 'Read approximate device coordinates. Uses browser geolocation when available and falls back to a coarse IP-based estimate when the browser location service fails or is unavailable; a denied permission is not bypassed.', parameters: { type: 'object', properties: {}, additionalProperties: false }, run: () => readApproximateLocation() },
-  memory: { description: 'Save and manage the user\u2019s durable local memories. Save proactively when the user states a lasting fact or preference (name, timezone, diet or allergies, tools and stack, ongoing projects, goals, constraints, communication style): call action add during the same turn, without waiting for an explicit "remember" request unless the user selected Intentional mode. One call per memory. Use action search or list (optionally with query) to find exact ids before update or delete, and never guess an id. Give every memory a short standalone sentence and a specific category such as "Dietary restrictions", "Programming interests", or "Travel preferences", not a vague label. Never store secrets, credentials, payment details, or sensitive personal information.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'search', 'add', 'update', 'delete'], description: 'Memory action. search ranks stored memories for a query.' }, id: textArg('Exact memory id, required for update and delete.'), text: textArg('Short standalone memory summary; required for add and update.'), category: textArg('Short descriptive category, like "Dietary restrictions" or "Programming interests"; optional for add and update.'), query: textArg('Optional text to filter list, or the search query for action search.') }, required: ['action'], additionalProperties: false }, run: ({ action }) => `Memory handler unavailable for action: ${action}` },
-  use_skill: { description: 'Load one skill’s full instructions by its id, then follow them. Use only an id listed under Available skills.', parameters: { type: 'object', properties: { id: textArg('Skill id from the Available skills list.') }, required: ['id'], additionalProperties: false }, run: ({ id }) => `Skill handler unavailable for id: ${id}` },
-  [RECALL_TOOL_NAME]: { description: 'Pull back the result of an earlier tool call in this chat instead of running the same call again. Use the exact tool name and the arguments from the Earlier tool results (recallable) list in the system prompt (argument values there are cut at 100 characters). Only given arguments need to match. Prefer recall over repeating a search or page read that an earlier reply already made.', parameters: { type: 'object', properties: { name: textArg('Exact name of the earlier tool call, like "search" or "fetch_page".'), arguments: { type: 'object', additionalProperties: true, description: 'The earlier call arguments as an object. Only the arguments given need to match.' } }, required: ['name'], additionalProperties: false }, run: () => { throw Error('Recalling an earlier result needs the chat interface.') } },
+  random: { description: 'Random integer in [min, max].', parameters: { type: 'object', properties: { min: { type: 'number' }, max: { type: 'number' } }, additionalProperties: false }, run: ({ min = 1, max = 100 }) => { if (!Number.isInteger(min) || !Number.isInteger(max) || max < min) throw Error('min and max must be ordered integers'); return min + Math.floor(Math.random() * (max - min + 1)) } },
+  hash: { description: 'SHA-256 hash of text.', parameters: { type: 'object', properties: { text: textArg('Text.') }, required: ['text'], additionalProperties: false }, run: async ({ text }) => { if (typeof text !== 'string') throw Error('text must be a string'); const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('') } },
+  location: { description: 'Approximate device coordinates (geolocation or IP fallback).', parameters: { type: 'object', properties: {}, additionalProperties: false }, run: () => readApproximateLocation() },
+  memory: { description: 'Manage durable local memories. Proactively `add` lasting user facts/preferences (unless Intentional mode); one call per memory, standalone sentence + specific category. Use `search`/`list` for exact ids before update/delete. Never store secrets.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'search', 'add', 'update', 'delete'] }, id: textArg('Exact id (update/delete).'), text: textArg('Standalone sentence (add/update).'), category: textArg('Specific category (add/update).'), query: textArg('Filter or search query.') }, required: ['action'], additionalProperties: false }, run: ({ action }) => `Memory handler unavailable for action: ${action}` },
+  use_skill: { description: 'Load a skill’s instructions by id from Available skills.', parameters: { type: 'object', properties: { id: textArg('Skill id.') }, required: ['id'], additionalProperties: false }, run: ({ id }) => `Skill handler unavailable for id: ${id}` },
+  [RECALL_TOOL_NAME]: { description: 'Recall an earlier tool result from this chat using its exact name and matching arguments instead of re-running it.', parameters: { type: 'object', properties: { name: textArg('Exact tool name.'), arguments: { type: 'object', additionalProperties: true, description: 'Matching arguments.' } }, required: ['name'], additionalProperties: false }, run: () => { throw Error('Recalling an earlier result needs the chat interface.') } },
   create_skill: {
-    description: 'Save a reusable skill: an instruction pack the model can load later with use_skill. Call this when the user asks to save a workflow, turn this conversation into a skill, or write one for them; confirm in one line and never paste the skill text into the reply. Use lowercase letters, numbers and hyphens for the name. The description is one third-person sentence saying what the skill does and the situations that trigger it. The instructions are the skill body in imperative Markdown, no front matter: steps, output shape, edge cases, and a final check. Skip generic advice.',
+    description: 'Save a reusable skill for `use_skill`; confirm in one line without pasting it. Lowercase hyphenated id, one-sentence third-person description, imperative Markdown body (no front matter).',
     parameters: {
       type: 'object',
       properties: {
-        name: textArg('Skill name, like "Release notes". Lowercase letters, numbers and hyphens; the app stores it as the id.'),
-        description: textArg('One third-person sentence: what the skill does and the situations that should trigger it.'),
-        instructions: textArg('The skill body in Markdown: steps, formats, examples, edge cases, and a check before finishing. No YAML front matter.'),
-        id: textArg('Optional explicit id. Omit it and the name is used.'),
+        name: textArg('Skill name (slugified as id).'),
+        description: textArg('One-sentence description and trigger.'),
+        instructions: textArg('Imperative Markdown body (no front matter).'),
+        id: textArg('Optional explicit id.'),
       },
       required: ['name', 'description', 'instructions'],
       additionalProperties: false,
     },
     run: () => { throw Error('A skill can only be created from the chat.') },
   },
-  navigate: { description: 'Find a destination in this app and return a clickable internal link. Use destination names such as appearance, theme, endpoints, tools, memory, widgets, stats, prompts, playlists, commands, shortcuts, data, chat, or home. Do not invent URLs or destinations.', parameters: { type: 'object', properties: { destination: textArg('Page or setting the user wants to open.') }, required: ['destination'], additionalProperties: false }, run: ({ destination }) => {
+  navigate: { description: 'Return an internal link for an app page (appearance, theme, endpoints, tools, memory, widgets, stats, prompts, playlists, commands, shortcuts, data, chat).', parameters: { type: 'object', properties: { destination: textArg('App page or setting.') }, required: ['destination'], additionalProperties: false }, run: ({ destination }) => {
     if (typeof destination !== 'string' || !destination.trim()) throw Error('Provide a page or setting name.')
     const key = destination.toLowerCase().trim()
     const destinations: Record<string, [string, string]> = {
@@ -516,9 +515,9 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
     if (!match) throw Error(`Unknown app destination: ${destination}. Ask for a page such as Appearance, Endpoints, Tools, Memory, or Chat.`)
     return `[${match[0]}](${match[1]})`
   } },
-  prompt_chip: { description: 'Offer follow-up buttons below your reply when a clear next step would help. Each chip is a short, action-shaped label (e.g. "Show an example") with the request to send when picked. Use chips instead of an inline_poll in the same reply, and omit them for simple acknowledgements or closed questions.', parameters: { type: 'object', properties: { label: textArg('Button label.'), prompt: textArg('Follow-up request to send when selected.') }, required: ['label', 'prompt'], additionalProperties: false }, run: ({ label }) => `Follow-up ready: ${label}` },
+  prompt_chip: { description: 'Offer a short follow-up button below your reply when helpful. Omit for closed questions; never combine with inline_poll.', parameters: { type: 'object', properties: { label: textArg('Button label.'), prompt: textArg('Request to send.') }, required: ['label', 'prompt'], additionalProperties: false }, run: ({ label }) => `Follow-up ready: ${label}` },
   inline_poll: {
-    description: 'Ask a short question card below the reply when a missing detail materially changes the answer. Send questions as an array of question objects, never as a JSON string. Prefer multiple choice or sliders over typed text, and never combine it with follow-up chips in the same reply.',
+    description: 'Show a question card below the reply when missing details matter. Pass `questions` as an array (never JSON string); prefer choice/slider; never combine with prompt_chip.',
     skill: 'polls',
     // Minimal typed skeleton, not the field guide: the polls skill carries
     // the prose (options shapes, slider rules), and the description above
@@ -552,7 +551,7 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
     run: (args) => `Choice card ready: ${normalizePoll(args).length} question(s)`,
   },
   graph: {
-    description: 'Plot a graph, chart, or geometry figure and place it in the flow of the reply, beside the prose it belongs to. Use this for any request to graph, plot, chart, visualize, or show a curve, function, equation, inequality, dataset, or shape; never approximate a plot with ASCII art or list coordinates instead of showing them.', skill: 'charts', schemaInSkill: true,
+    description: 'Plot a graph, chart, or geometry figure inline in the reply; never use ASCII art.', skill: 'charts', schemaInSkill: true,
     parameters: { type: 'object', properties: {
       title: textArg('Short chart title, shown as a caption below the plot.'),
       xLabel: textArg('Optional horizontal axis label.'),
@@ -596,25 +595,28 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
       aspect: { type: 'string', enum: ['equal', 'auto'], description: 'equal keeps circles round (default for implicit equations and shapes); auto fills the panel (default for functions and data charts).' },
       placement: { type: 'string', enum: ['left', 'right', 'below'], description: 'Where the figure sits relative to your reply text. left (default) floats it beside the prose with text wrapping on its right; right floats it on the other side; below puts it after the writing. Choose left or right when you write an explanation next to the figure, and below only when the text should come first.' },
     }, additionalProperties: false },
-    run: (args) => summarizeGraphSpec(normalizeGraphSpec(args)),
+    run: async (args) => {
+      const { normalizeGraphSpec, summarizeGraphSpec } = await import('./graph')
+      return summarizeGraphSpec(normalizeGraphSpec(args))
+    },
   },
   show_artifact: {
-    description: `Show a compact interactive HTML artifact inside the conversation. Use it when an interactive control, calculator, filterable table, or small visual explains something better than prose.`, skill: 'artifacts',
+    description: `Show a compact interactive HTML artifact inline when a visual/control beats prose.`, skill: 'artifacts',
     parameters: {
       type: 'object',
       properties: {
-        title: textArg('Short title shown above the artifact.'),
-        html: textArg('Semantic HTML body. Prefer no classes; use only the documented artifact-* classes. No styling, colors, external assets, or network requests.'),
-        height: { type: 'number', minimum: 160, maximum: 720, description: 'Optional frame height in pixels (160-720). Defaults to 340.' },
+        title: textArg('Short title.'),
+        html: textArg('Semantic HTML body (artifact-* classes only; no inline styles/network).'),
+        height: { type: 'number', minimum: 160, maximum: 720, description: 'Height px (160-720, default 340).' },
       },
       required: ['title', 'html'],
       additionalProperties: false,
     },
     run: ({ title }: { title?: unknown }) => `Artifact ready${typeof title === 'string' && title.trim() ? `: ${title.trim().slice(0, 120)}` : ''}. It is rendered in the conversation; do not repeat its HTML in your reply.`,
   },
-  generate_image: { description: 'Generate one or more images from a text prompt and show them beside the reply. Only use when the user asks for a picture, illustration, logo concept, photo, or other visual; do not use it for diagrams that text or code can describe. Write a specific, visual prompt (subject, style, lighting, composition) in the language the user is using.', parameters: { type: 'object', properties: { prompt: textArg('Detailed visual description of the image to generate.'), size: textArg('Output size such as 1024x1024, 1024x1536, 1536x1024, 1024x1792, 1792x1024, 512x512, or 256x256. Optional; the user setting is used when omitted.'), count: { type: 'integer', minimum: 1, maximum: 4, description: 'How many images to generate (1-4). Optional; the user setting is used when omitted.' } }, required: ['prompt'], additionalProperties: false }, run: () => { throw Error('Image generation is not available in this context.') } },
-  run_code: { description: 'Run a JavaScript or Python snippet and return its stdout and result. Use it for exact arithmetic, transformations, algorithm checks, and attached files (PDFs, spreadsheets, images) with Python libraries the sandbox provides. Each run starts fresh. Use `files` to place attached files in the working directory and `outputs` to name files the snippet creates so they are saved in the workspace beside the reply for preview and download. Never claim network access or an uninstalled package; the system prompt says what this sandbox has. Output and run time are capped.', parameters: { type: 'object', properties: { language: { type: 'string', enum: ['javascript', 'python'], description: 'Runtime for the snippet.' }, code: textArg('Complete snippet. Use console.log or print for output; the last expression is also returned. Top-level await/return work in JavaScript.'), files: { type: 'array', maxItems: 8, description: 'Attachment names to copy into the sandbox working directory. Only files already attached to this conversation.', items: { type: 'string' } }, outputs: { type: 'array', maxItems: 8, description: 'Relative paths of files the snippet creates that the user should receive; each is saved in the reply\'s workspace for preview and download. List every file you made.', items: { type: 'string' } } }, required: ['language', 'code'], additionalProperties: false }, run: () => { throw Error('Code execution is not available in this context.') } },
-  workspace_upsert: { description: 'Read and edit files in a Workspace shown beside the reply; never paste a file body into the reply. One file per call (one call per file); independent calls may share one response.', skill: 'workspaces', schemaInSkill: true, parameters: { type: 'object', properties: { workspaceId: textArg('Existing workspace ID to work in.'), createNew: { type: 'boolean', description: 'Create a new workspace (requires workspaceName). Only for a separate project.' }, workspaceName: textArg('Name for the new workspace (required if createNew).'), revisionName: textArg('Short label for this change, e.g. "Add auth form". Required for actions that change files.'), action: { type: 'string', enum: ['create', 'update', 'delete', 'continue', 'patch', 'read', 'list', 'search', 'diff', 'move'], description: 'What to do. Inspections (read, list, search, diff) never change the workspace.' }, path: textArg('File path, e.g. src/app.py. For list and search, an optional folder prefix. Required for every other action.'), language: textArg('Programming language for syntax highlighting, e.g. python.'), content: textArg('Full body for create/update; a unified diff or -/+ hunks for patch; a proposed body for diff. Omitted for delete, move, read, list and search.'), template: textArg('Starter template id: static-site, python-script, or markdown-notes (use with createNew).'), startLine: { type: 'integer', minimum: 1, description: 'read: first line (1-based). Defaults to the start of the file.' }, endLine: { type: 'integer', minimum: 1, description: 'read: last line, inclusive. A read returns at most 400 lines.' }, query: textArg('search: the text to find. A bare | separates alternatives, so foo|bar finds either; escape it as \\| for a literal pipe.'), regex: { type: 'boolean', description: 'search: treat query as a full regular expression.' }, caseSensitive: { type: 'boolean', description: 'search: match case exactly.' }, glob: textArg('list/search: only paths matching this glob, e.g. src/**/*.ts.'), contextLines: { type: 'integer', minimum: 0, maximum: 3, description: 'search: unchanged lines to include around each match.' }, maxResults: { type: 'integer', minimum: 1, maximum: 200, description: 'search: maximum matches to return (default 50).' }, to: textArg('move: the new path for the file.'), against: textArg('diff: path of the file to compare against (default: the previous revision).'), dryRun: { type: 'boolean', description: 'patch: return the diff without saving anything.' } }, required: ['action'], additionalProperties: false },
+  generate_image: { description: 'Generate image(s) from a detailed visual prompt when the user asks for artwork/photos (not text diagrams).', parameters: { type: 'object', properties: { prompt: textArg('Visual description.'), size: textArg('Optional size (e.g. 1024x1024).'), count: { type: 'integer', minimum: 1, maximum: 4, description: 'Image count (1-4).' } }, required: ['prompt'], additionalProperties: false }, run: () => { throw Error('Image generation is not available in this context.') } },
+  run_code: { description: 'Run a fresh JS or Python snippet and return stdout/result. Pass attached filenames in `files` and created filenames in `outputs` to save them in the workspace. No network or uninstalled packages.', parameters: { type: 'object', properties: { language: { type: 'string', enum: ['javascript', 'python'] }, code: textArg('Complete snippet (console.log/print or last expr).'), files: { type: 'array', maxItems: 8, description: 'Attached files to mount.', items: { type: 'string' } }, outputs: { type: 'array', maxItems: 8, description: 'Created files to save.', items: { type: 'string' } } }, required: ['language', 'code'], additionalProperties: false }, run: () => { throw Error('Code execution is not available in this context.') } },
+  workspace_upsert: { description: 'Read/edit Workspace files (one file per call, one call per file; never paste file bodies in prose).', skill: 'workspaces', schemaInSkill: true, parameters: { type: 'object', properties: { workspaceId: textArg('Existing workspace ID to work in.'), createNew: { type: 'boolean', description: 'Create a new workspace (requires workspaceName). Only for a separate project.' }, workspaceName: textArg('Name for the new workspace (required if createNew).'), revisionName: textArg('Short label for this change, e.g. "Add auth form". Required for actions that change files.'), action: { type: 'string', enum: ['create', 'update', 'delete', 'continue', 'patch', 'read', 'list', 'search', 'diff', 'move'], description: 'What to do. Inspections (read, list, search, diff) never change the workspace.' }, path: textArg('File path, e.g. src/app.py. For list and search, an optional folder prefix. Required for every other action.'), language: textArg('Programming language for syntax highlighting, e.g. python.'), content: textArg('Full body for create/update; a unified diff or -/+ hunks for patch; a proposed body for diff. Omitted for delete, move, read, list and search.'), template: textArg('Starter template id: static-site, python-script, or markdown-notes (use with createNew).'), startLine: { type: 'integer', minimum: 1, description: 'read: first line (1-based). Defaults to the start of the file.' }, endLine: { type: 'integer', minimum: 1, description: 'read: last line, inclusive. A read returns at most 400 lines.' }, query: textArg('search: the text to find. A bare | separates alternatives, so foo|bar finds either; escape it as \\| for a literal pipe.'), regex: { type: 'boolean', description: 'search: treat query as a full regular expression.' }, caseSensitive: { type: 'boolean', description: 'search: match case exactly.' }, glob: textArg('list/search: only paths matching this glob, e.g. src/**/*.ts.'), contextLines: { type: 'integer', minimum: 0, maximum: 3, description: 'search: unchanged lines to include around each match.' }, maxResults: { type: 'integer', minimum: 1, maximum: 200, description: 'search: maximum matches to return (default 50).' }, to: textArg('move: the new path for the file.'), against: textArg('diff: path of the file to compare against (default: the previous revision).'), dryRun: { type: 'boolean', description: 'patch: return the diff without saving anything.' } }, required: ['action'], additionalProperties: false },
     rejected: { files: 'This tool changes one file per call: send path, action and content for a single file. Make one workspace_upsert call per file instead of a files array.' },
     run: ({ action, path, workspaceId, createNew, workspaceName, revisionName, query }: { action?: string; path?: string; workspaceId?: string; createNew?: boolean; workspaceName?: string; revisionName?: string; query?: string }) => {
     if (typeof action !== 'string' || !(WORKSPACE_ACTIONS as readonly string[]).includes(action)) throw Error(`action must be one of: ${WORKSPACE_ACTIONS.join(', ')}`)
@@ -673,9 +675,12 @@ export function toolsFor(enabled: Record<string, boolean>, provider: Ep['type'],
     const spec = TOOL_REGISTRY[name] ?? DYNAMIC_TOOLS[name]
     const guide = withSkillNotes && spec.skill && (!skills || skills.includes(spec.skill)) ? spec.skill : undefined
     const description = guide
-      ? `${spec.description} Always load the "${guide}" skill with ${SKILL_TOOL_NAME} before calling this tool; it documents every field.`
+      ? `${spec.description} Load the "${guide}" skill with ${SKILL_TOOL_NAME} first.`
       : spec.description
-    const parameters = guide && spec.schemaInSkill ? SKILL_BACKED_SCHEMA : spec.parameters
+    const rawParams = guide && spec.schemaInSkill ? SKILL_BACKED_SCHEMA : spec.parameters
+    const parameters = rawParams && rawParams.additionalProperties === false
+      ? (() => { const { additionalProperties: _, ...rest } = rawParams; return rest })()
+      : rawParams
     return provider === 'anthropic'
       ? { name, description, input_schema: parameters }
       : { type: 'function', function: { name, description, parameters } }
@@ -983,6 +988,7 @@ export async function readAtt(f: File, existingTxtChars = 0, docs = BLANK_DOCS):
     try {
       const bytes = new Uint8Array(await f.arrayBuffer())
       const perFile = Math.min(DOC_PER_FILE_CHARS, ATT_TXT_LIMIT)
+      const { extractOffThread } = await import('./docs')
       if (/\.docx$/i.test(lower)) {
         // Extraction runs on the document worker (in-process fallback when
         // workers are unavailable), so large files never block the UI.
@@ -1036,6 +1042,7 @@ export async function readAtt(f: File, existingTxtChars = 0, docs = BLANK_DOCS):
   }
   if (pdf && docs.pdfText) {
     try {
+      const { extractOffThread } = await import('./docs')
       const bytes = new Uint8Array(await f.arrayBuffer())
       const { text, pages } = await extractOffThread('pdf', bytes)
       const perFile = Math.min(DOC_PER_FILE_CHARS, ATT_TXT_LIMIT)
@@ -1058,6 +1065,7 @@ export async function readAtt(f: File, existingTxtChars = 0, docs = BLANK_DOCS):
  * text budget, then merges transcript files into their media. Returns the
  * attachments plus one notice per noteworthy event (unpacks, pairings). */
 export async function readAtts(list: File[] | FileList, existingTxtChars = 0, docs = BLANK_DOCS): Promise<{ atts: Att[]; notices: string[] }> {
+  const { expandArchives, pairTranscripts } = await import('./docs')
   const { files, notices } = await expandArchives([...list], docs)
   const atts: Att[] = []
   let txtChars = existingTxtChars
@@ -1080,6 +1088,7 @@ export async function pdfAttAsText(a: Att, docs: DocPrefs = BLANK_DOCS): Promise
   if (a.kind !== 'pdf' || !a.data) return null
   if (a.text) return a
   try {
+    const { extractOffThread } = await import('./docs')
     const { text, pages } = await extractOffThread('pdf', fromBase64(a.data))
     if (!text.trim()) return null
     const perFile = Math.min(DOC_PER_FILE_CHARS, ATT_TXT_LIMIT)

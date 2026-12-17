@@ -51,8 +51,18 @@ export function buildStreamRequest(
     h['anthropic-dangerous-direct-browser-access'] = 'true'
     const maxTokens = o.max ?? o.cap ?? 4096
     body = { model: e.model, max_tokens: maxTokens, stream: true, messages: ms }
-    if (availableTools.length) body.tools = availableTools
-    if (sys) body.system = sys
+    if (availableTools.length) {
+      // Mark the last tool definition ephemeral so Anthropic caches the full
+      // tool-schema prefix across multi-turn chats and tool-loop rounds.
+      body.tools = availableTools.map((t, i) =>
+        i === availableTools.length - 1 && t && typeof t === 'object'
+          ? { ...(t as Record<string, unknown>), cache_control: { type: 'ephemeral' } }
+          : t,
+      )
+    }
+    if (sys) {
+      body.system = [{ type: 'text', text: sys, cache_control: { type: 'ephemeral' } }]
+    }
     const reported = e.modelEffortSource?.[e.model] ? e.modelEfforts?.[e.model] ?? [] : undefined
     const effortOn = !!(o.effort && o.effort.toLowerCase() !== 'off' && reported?.includes(o.effort) && supportsEffort(e.model, 'anthropic', reported))
     // Reported effort uses adaptive thinking. Without it, direct Anthropic
@@ -109,12 +119,4 @@ export function splitSseBuffer(buf: string): { lines: string[]; rest: string } {
   const parts = buf.split('\n')
   const rest = parts.pop() ?? ''
   return { lines: parts, rest }
-}
-
-/** Parse one `data:` line payload; returns null for keep-alives / [DONE] / invalid JSON. */
-export function parseSseLine(line: string): unknown | null {
-  if (!line.startsWith('data:')) return null
-  const s = line.slice(5).trim()
-  if (!s || s === '[DONE]') return null
-  try { return JSON.parse(s) } catch { return null }
 }

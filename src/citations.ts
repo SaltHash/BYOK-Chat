@@ -33,9 +33,9 @@ export const truncateSnippet = (s: string, n = 220): string => {
  * answer. */
 export function citationRule(opts: { inline?: boolean } = {}): string {
   if (opts.inline === false) {
-    return 'Citations: the app lists the sources separately, so do not put [S1], [S2], etc. markers in your reply — refer to a source by name or link instead.'
+    return 'Citations: sources are listed separately; do not put [S1] markers in your reply—name or link sources instead.'
   }
-  return 'Citations: cite every factual claim from web evidence inline as [S1] (group [S1, S2]); ids keep counting up across calls — never invent an id or renumber. Older sources: name the source in words instead of an id. Applies to the final one you write after your last tool call.'
+  return 'Citations: cite every factual claim from web evidence inline as [S1] or [S1, S2] (including the final reply); IDs increment across calls—never invent an id or renumber. Name older sources in words.'
 }
 
 /* Citation ids for one reply: one S<n> per distinct URL, numbered across

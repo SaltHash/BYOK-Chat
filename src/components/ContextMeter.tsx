@@ -10,7 +10,8 @@ import { normToolMode } from '../toolApprovals'
 import { qualityPrompt } from '../flair'
 import { dateContext } from '../promptVars'
 import { Pop, cx } from './ui'
-import { TokenBreakdownDialog } from './TokenBreakdown'
+import { retryable } from '../chunkLoad'
+const TokenBreakdownDialog = retryable<{ chatId: string; close: () => void }>(() => import('./TokenBreakdown').then((m) => ({ default: m.TokenBreakdownDialog })), { fallback: null })
 
 const fmtTokens = (n: number) => {
   if (!Number.isFinite(n) || n < 0) return '0'

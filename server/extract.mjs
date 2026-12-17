@@ -276,10 +276,6 @@ export function normalizeReaderProvider(value, fallback = 'direct') {
   return fallback
 }
 
-export function readerProviderLabel(provider) {
-  return READER_PROVIDERS[normalizeReaderProvider(provider, '')]?.label || String(provider || '')
-}
-
 function readerFailure(message, { status = 0, code = 'upstream_unavailable', retryable = false } = {}) {
   const error = Error(message)
   error.status = status

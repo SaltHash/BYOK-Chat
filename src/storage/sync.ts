@@ -20,14 +20,6 @@ export function b64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export function b64urlToBytes(s: string): Uint8Array {
-  const norm = s.replace(/-/g, '+').replace(/_/g, '/')
-  const bin = atob(norm + '='.repeat((4 - (norm.length % 4)) % 4))
-  const out = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-  return out
-}
-
 export function generateSyncToken(): string {
   const id = b64url(crypto.getRandomValues(new Uint8Array(12)))
   const secret = b64url(crypto.getRandomValues(new Uint8Array(32)))

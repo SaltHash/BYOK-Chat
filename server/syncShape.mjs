@@ -75,14 +75,6 @@ export function cleanMessage(value) {
   return out
 }
 
-export function cleanChatMeta(value) {
-  if (!isObj(value)) return {}
-  const out = { ...value }
-  delete out.msgs
-  for (const key of ['title', 'name']) if (typeof out[key] === 'string') out[key] = clip(out[key], 400)
-  return out
-}
-
 /* The server must never store readable sync data (audit F9): current clients
  * always seal, so a push that arrives unsealed is a legacy or buggy client and
  * is refused with a clear message. Stored legacy rows stay readable on pull

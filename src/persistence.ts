@@ -301,21 +301,6 @@ export function planPersistShards(raw: string, previous: Map<string, string> = w
 /** Rebuild a persist payload from the main value and its chat shards. Returns
  *  null when `mainRaw` is not a sharded payload, so callers can fall back to
  *  the legacy single-value format. */
-export function missingPersistShards(mainRaw: string, read: (key: string) => string | null): string[] {
-  let parsed: any
-  try { parsed = JSON.parse(mainRaw) } catch { return [] }
-  const state = parsed?.state && typeof parsed.state === 'object' ? parsed.state : parsed
-  if (state?.[SHARD_MARKER] !== true || !Array.isArray(state[SHARD_IDS])) return []
-  return state[SHARD_IDS].filter((id: unknown): id is string => {
-    if (typeof id !== 'string') return false
-    const raw = read(CHAT_SHARD_PREFIX + id)
-    try {
-      const chat = raw ? JSON.parse(raw) : null
-      return !chat || typeof chat !== 'object' || chat.id !== id || !Array.isArray(chat.msgs)
-    } catch { return true }
-  })
-}
-
 export function joinPersistShards(mainRaw: string, read: (key: string) => string | null): string | null {
   let parsed: any
   try { parsed = JSON.parse(mainRaw) } catch { return null }

@@ -31,12 +31,12 @@ const mime = {
   '.mp3': 'audio/mpeg', '.pdf': 'application/pdf', '.xml': 'application/xml', '.webmanifest': 'application/manifest+json',
 }
 
-function sendResult(res, result) {
-  res.writeHead(result.status, result.headers)
+function sendResult(req, res, result) {
   // Local test models stream canned SSE chunks. Writing them over a few
   // frames exercises the same streaming path a provider uses instead of
   // delivering one batched body.
   if (Array.isArray(result.sseChunks)) {
+    res.writeHead(result.status, result.headers)
     let i = 0
     let timer
     const next = () => {
@@ -55,8 +55,21 @@ function sendResult(res, result) {
     next()
     return
   }
-  const body = result.body === null ? undefined : typeof result.body === 'string' ? result.body : JSON.stringify(result.body)
-  res.end(body)
+  const raw = result.body === null ? undefined : typeof result.body === 'string' ? result.body : JSON.stringify(result.body)
+  const headers = { ...result.headers }
+  let body = raw
+  if (raw && raw.length >= 1024 && !headers['content-encoding'] && req?.method !== 'HEAD') {
+    const accept = String(req?.headers?.['accept-encoding'] || '')
+    const encoding = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : ''
+    if (encoding) {
+      const buf = Buffer.from(raw, 'utf8')
+      body = encoding === 'br' ? brotliCompressSync(buf) : gzipSync(buf)
+      headers['content-encoding'] = encoding
+      headers.vary = headers.vary ? `${headers.vary}, accept-encoding` : 'accept-encoding'
+    }
+  }
+  res.writeHead(result.status, headers)
+  res.end(req?.method === 'HEAD' ? undefined : body)
 }
 
 /* Stream a Fetch API Response (used by the /api/proxy relay) onto a Node
@@ -95,7 +108,7 @@ function sendStatic(req, res, reqPath, target, data, info) {
     // artifact document. Script/style sources are intentionally left alone.
     'content-security-policy': "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
     'cache-control': target.endsWith('index.html') ? 'no-cache'
-      : reqPath.startsWith('/assets/') ? 'public, max-age=31536000, immutable'
+      : (reqPath.startsWith('/assets/') || reqPath.startsWith('/fonts/')) ? 'public, max-age=31536000, immutable'
       : 'public, max-age=3600',
   }
   let body = data
@@ -140,19 +153,19 @@ const server = createServer(async (req, res) => {
     // route lives here rather than in the shared apiRoute (a Worker has no
     // child_process). It must also run before apiRoute's /api catch-all.
     const stdio = await mcpStdioRoute(req, process.env)
-    if (stdio) return sendResult(res, stdio)
+    if (stdio) return sendResult(req, res, stdio)
     const result = await apiRoute(req, process.env, { fetchFn: pinnedFetch })
-    if (result) return sendResult(res, result)
+    if (result) return sendResult(req, res, result)
   } catch (error) {
     console.error(`[api] unhandled error: ${error?.stack || error}`)
-    return sendResult(res, jsonResult(500, { error: 'Internal server error' }))
+    return sendResult(req, res, jsonResult(500, { error: 'Internal server error' }))
   }
-  if (req.method !== 'GET' && req.method !== 'HEAD') return sendResult(res, jsonResult(405, { error: 'Method not allowed' }, { allow: 'GET, HEAD' }))
+  if (req.method !== 'GET' && req.method !== 'HEAD') return sendResult(req, res, jsonResult(405, { error: 'Method not allowed' }, { allow: 'GET, HEAD' }))
   let path
-  try { path = decodeURIComponent(url.pathname) } catch { return sendResult(res, jsonResult(400, { error: 'Invalid path' })) }
+  try { path = decodeURIComponent(url.pathname) } catch { return sendResult(req, res, jsonResult(400, { error: 'Invalid path' })) }
   if (path === '/') path = '/index.html'
   const file = resolve(root, '.' + path)
-  if (file !== root && !file.startsWith(root + sep)) return sendResult(res, jsonResult(400, { error: 'Invalid path' }))
+  if (file !== root && !file.startsWith(root + sep)) return sendResult(req, res, jsonResult(400, { error: 'Invalid path' }))
   try {
     const info = await stat(file)
     if (info.isDirectory()) {
@@ -169,10 +182,10 @@ const server = createServer(async (req, res) => {
     // Extension-less paths keep the SPA fallback, matching the Worker entry's
     // own fallback. (The asset layer itself uses `not_found_handling: "none"`,
     // so the shell is served only for paths without an extension.)
-    if (path !== '/index.html' && extname(path)) return sendResult(res, jsonResult(404, { error: 'Not found' }))
+    if (path !== '/index.html' && extname(path)) return sendResult(req, res, jsonResult(404, { error: 'Not found' }))
     try {
       return await sendIndexFallback(req, res)
-    } catch { return sendResult(res, jsonResult(404, { error: 'Application files not found. Run npm run build first.' })) }
+    } catch { return sendResult(req, res, jsonResult(404, { error: 'Application files not found. Run npm run build first.' })) }
   }
 })
 

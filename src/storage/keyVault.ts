@@ -27,7 +27,6 @@
  * profile, not of live script execution (that is SEC-02's CSP).
  */
 
-import { decryptBackup } from './backupCrypto'
 import {
   isVaultEnvelope, normalizeVaultOptions, openVaultEnvelope, sealVaultEnvelope, vaultOptionsOf,
   VAULT_OPTION_DEFAULTS, type VaultOptions,
@@ -276,7 +275,10 @@ export async function openVault(passphrase: string): Promise<{ secrets: VaultSec
     } catch { throw Error('Wrong passphrase, or the vault record is damaged.') }
   } else {
     // A record from an earlier build: PBKDF2-SHA256 at 250,000, AES-256-GCM.
-    try { parsed = JSON.parse(await decryptBackup(record, passphrase)) } catch { throw Error('Wrong passphrase, or the vault record is damaged.') }
+    try {
+      const { decryptBackup } = await import('./backupCrypto')
+      parsed = JSON.parse(await decryptBackup(record, passphrase))
+    } catch { throw Error('Wrong passphrase, or the vault record is damaged.') }
   }
   if (!parsed || typeof parsed !== 'object' || typeof parsed.eps !== 'object' || typeof parsed.search !== 'object') {
     throw Error('That vault record is not in a format this build understands.')

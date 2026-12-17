@@ -19,11 +19,6 @@ export function stepInsertion(mids: number[], pointerY: number, current: number)
   return i
 }
 
-/** Row midpoints from rects (top to bottom). */
-export function rowMidpoints(rects: { top: number; height: number }[]): number[] {
-  return rects.map((r) => r.top + r.height / 2)
-}
-
 /** Translate (in px) a row must start from so it appears exactly where it is
  *  on screen, then animate to its new layout slot.
  *

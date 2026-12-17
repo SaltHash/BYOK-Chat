@@ -139,15 +139,6 @@ function rgb(hex: string): [number, number, number] {
   return [0, 2, 4].map((i) => Number.parseInt(value.slice(i, i + 2), 16)) as [number, number, number]
 }
 
-/** Linear RGB mix; amount 0 returns a, 1 returns b. */
-export function mixHex(a: string, b: string, amount: number): string {
-  const t = clamp(amount, 0, 1)
-  const ca = rgb(a)
-  const cb = rgb(b)
-  const channel = (i: number) => Math.round(ca[i] + (cb[i] - ca[i]) * t).toString(16).padStart(2, '0')
-  return `#${channel(0)}${channel(1)}${channel(2)}`
-}
-
 /** WCAG relative luminance, used to pick black or white text on a fill. */
 export function relativeLuminance(hex: string): number {
   const [r, g, b] = rgb(hex).map((n) => {
@@ -487,36 +478,6 @@ export function customPalette(opts: CustomPaletteOptions): Record<CustomPaletteK
     light ? -1 : 1,
   )
   return { ...out, bor, bors }
-}
-
-/** Build a complete palette from one picked accent colour and a base theme.
- *
- * The base supplies each surface's lightness and the fixed syntax/error hues;
- * the picked colour supplies the hue, and lightly tints neutrals so the theme
- * reads as one family rather than a stock theme with a swapped button. The
- * accent is used exactly as picked, and `acx` (text on the accent) flips to
- * black or white for contrast. */
-export function accentOnlyColors(base: Record<string, string>, accent: string): Record<string, string> {
-  const picked = normalizeHex(accent, base.ac ?? '#888888')
-  const a = hexToHsl(picked)
-  const out: Record<string, string> = {}
-  for (const [key, value] of Object.entries(base)) {
-    if (key === 'ac') { out[key] = picked; continue }
-    if (key === 'acx') { out[key] = inkOn(picked); continue }
-    // Syntax and error colours keep the base theme's identity (and stay
-    // legible); everything else picks up a restrained amount of the accent hue.
-    if ((UNADJUSTED_KEYS as readonly string[]).includes(key)) { out[key] = value; continue }
-    const hsl = hexToHsl(value)
-    const text = (TEXT_COLOR_KEYS as readonly string[]).includes(key)
-    const tint = key === 'bg' || key === 'side' || key === 'surf' || key === 'hov'
-      ? Math.min(0.18, a.s * 0.22)
-      : text ? Math.min(0.16, a.s * 0.18) : Math.min(0.3, a.s * 0.4)
-    out[key] = hslToHex({ h: a.h, s: tint, l: hsl.l })
-  }
-  // The accent itself may be very light or very dark; keep the hover surface
-  // distinct from it so a pressed control still reads as pressed.
-  if (out.hov === out.ac) out.hov = hslToHex({ h: a.h, s: Math.min(1, a.s * 0.9), l: a.l > 0.5 ? Math.max(0, a.l - 0.12) : Math.min(1, a.l + 0.12) })
-  return out
 }
 
 /** Apply a hue rotation, saturation multiplier and brightness multiplier.
