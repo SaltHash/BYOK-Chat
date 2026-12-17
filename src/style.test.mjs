@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normStylePreset, normDensity, normChatLayout, normSpacing, resolveSpacing, spacingVars, pairTurns, extractCodeFences, CHAT_LAYOUT_IDS, CHAT_LAYOUTS } from './style.ts'
+import { normStylePreset, normDensity, normChatLayout, normSpacing, resolveSpacing, spacingVars, pairTurns, CHAT_LAYOUT_IDS, CHAT_LAYOUTS } from './style.ts'
 
 test('unknown style values fall back instead of breaking the shell', () => {
   assert.equal(normStylePreset('neon'), 'modern')
@@ -31,8 +31,11 @@ test('spacingVars emits every shell token in pixels', () => {
   assert.equal(Object.keys(vars).length, 15)
 })
 
-test('chat layout normalizer falls back to classic and covers every layout id', () => {
+test('chat layout normalizer falls back to classic, maps legacy timeline to tree, and covers every layout id', () => {
   assert.equal(normChatLayout('unknown'), 'classic')
+  assert.equal(normChatLayout('ledger'), 'classic')
+  assert.equal(normChatLayout('repl'), 'classic')
+  assert.equal(normChatLayout('timeline'), 'tree')
   assert.equal(normChatLayout(undefined), 'classic')
   for (const id of CHAT_LAYOUT_IDS) {
     assert.equal(normChatLayout(id), id)
@@ -55,14 +58,4 @@ test('pairTurns groups user prompts with their assistant replies', () => {
   assert.deepEqual(turns[0].replies.map((r) => r.id), ['a1'])
   assert.equal(turns[1].index, 2)
   assert.deepEqual(turns[1].replies.map((r) => r.id), ['a2', 'a3'])
-})
-
-test('extractCodeFences reads language and body of fenced blocks', () => {
-  const md = 'Intro\n```ts\nconst x = 1\n```\nMiddle\n```\nplain\n```'
-  const blocks = extractCodeFences(md)
-  assert.equal(blocks.length, 2)
-  assert.equal(blocks[0].lang, 'ts')
-  assert.equal(blocks[0].code, 'const x = 1')
-  assert.equal(blocks[1].lang, 'code')
-  assert.equal(blocks[1].code, 'plain')
 })

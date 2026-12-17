@@ -868,49 +868,22 @@ html[data-layout]:not([data-layout="classic"]) .user-bubble > div {
   padding: 0 !important;
 }
 
-/* Notebook / REPL: monospace input cells & terminal composer accent. */
-html[data-layout="repl"] [data-msg-role="user"] {
-  font-family: var(--font-mono);
-  font-size: 0.92rem;
-}
-html[data-layout="repl"] .composer-shell {
-  border-radius: var(--r-lg);
-  border-color: color-mix(in srgb, var(--ac) 32%, var(--bor));
-  background: color-mix(in srgb, var(--code) 92%, var(--bg));
-}
-html[data-layout="repl"] #composer {
-  font-family: var(--font-mono);
-  padding-left: 1.35rem;
-}
-html[data-layout="repl"] .composer-field::before {
-  content: '❯';
-  position: absolute;
-  left: 0.35rem;
-  top: 0.45rem;
-  color: var(--ac);
-  font-family: var(--font-mono);
-  font-weight: 700;
-  pointer-events: none;
-}
-
-/* Editorial: serene display-font epigraph prompts & understated writing bar. */
-html[data-layout="editorial"] .editorial-epigraph .user-bubble {
+/* Editorial: serene display-font prompts & flat manuscript writing bar. */
+html[data-layout="editorial"] .editorial-prompt .user-bubble {
   font-family: var(--font-display);
-  font-size: 1.15rem;
+  font-size: 1.12rem;
   line-height: 1.55;
   font-style: italic;
 }
 html[data-layout="editorial"] .composer-shell {
-  border-color: color-mix(in srgb, var(--bor) 75%, transparent);
+  border-radius: 0.75rem;
+  border-color: color-mix(in srgb, var(--bor) 70%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, var(--surf));
   box-shadow: none;
+  backdrop-filter: none;
 }
 html[data-layout="editorial"] .composer-shell:focus-within {
   border-color: color-mix(in srgb, var(--ac) 55%, var(--bor));
-}
-
-/* Chronicle spine gradient using only active theme tokens. */
-.chronicle-spine {
-  background: linear-gradient(180deg, var(--ac), color-mix(in srgb, var(--ac) 38%, var(--bor)) 45%, var(--bor));
 }
 
 .md { line-height: 1.8; }

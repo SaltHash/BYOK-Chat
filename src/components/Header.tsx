@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { PanelLeft, PanelRight, Download, Command, Share2, Link2, MoreVertical, Bookmark, Hourglass, Settings2, ListCollapse, Archive, ArchiveRestore, Trash2 } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useS, exportChat, featOn, DEFAULT_ADVANCED } from '../store'
+import { normChatLayout } from '../style'
 import { chatHash } from '../chatRoute'
-import { Btn, Pop, Toggle, RangeSlider, Item } from './ui'
+import { Btn, Pop, Toggle, RangeSlider, Item, cx } from './ui'
 import { ContextMeter } from './ContextMeter'
 import { ShareDialog } from './ShareDialog'
 import { collapseAllProcessLogs } from '../uiSignals'
@@ -57,8 +58,9 @@ function TemporaryFlair({ cfg, expiresAt, tempHours }: { cfg: (t: string) => voi
   )
 }
 
-export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void; title: string }) {
-  const { params: p, patch, widgets, rail, features, advanced } = useS(useShallow((s) => ({ params: s.params, patch: s.patch, widgets: s.widgets, rail: s.rail, features: s.features, advanced: s.advanced })))
+export function Header({ side, toggle, cfg, pal, title, layoutControls, progress }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void; title: string; layoutControls?: ReactNode; progress?: number }) {
+  const { params: p, patch, widgets, rail, features, advanced, chatLayout } = useS(useShallow((s) => ({ params: s.params, patch: s.patch, widgets: s.widgets, rail: s.rail, features: s.features, advanced: s.advanced, chatLayout: s.prefs.chatLayout })))
+  const layout = normChatLayout(chatLayout)
   // Narrow boolean slices: the header re-renders only when these flip, not on
   // every streamed chunk of the open chat.
   const hasChat = useS((s) => s.chats.some((c) => c.id === s.chat))
@@ -97,11 +99,27 @@ export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggl
   const adv = { ...DEFAULT_ADVANCED, ...advanced }
   const paramsOn = featOn({ features }, 'advanced') && adv.showModelParams
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-1" style={{ padding: 'var(--ui-header-pad-y) var(--ui-header-pad)' }}>
+    <header
+      className={cx(
+        'relative flex min-h-14 shrink-0 items-center gap-1.5 transition-opacity duration-200',
+        layout === 'editorial' && 'editorial-header opacity-45 hover:opacity-100 focus-within:opacity-100',
+        (layout === 'split' || layout === 'tree') && 'border-b border-bor/75 bg-side/30',
+      )}
+      style={{ padding: 'var(--ui-header-pad-y) var(--ui-header-pad)' }}
+    >
+      {layout === 'editorial' && progress != null && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-bor/30">
+          <div className="h-full bg-ac/80 transition-[width] duration-150" style={{ width: `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%` }} />
+        </div>
+      )}
       {!side && <Btn icon={PanelLeft} title="Show sidebar" onClick={toggle} />}
-      <h1 className="min-w-0 flex-1 truncate px-1 font-display text-[15px] font-semibold tracking-[-0.01em] sm:px-2">{title}</h1>
+      <h1 className={cx(
+        'min-w-0 flex-1 truncate px-1 font-display text-[15px] font-semibold tracking-[-0.01em] sm:px-2',
+        layout === 'editorial' && 'text-center font-medium text-tx/85',
+      )}>{title}</h1>
+      {layoutControls}
       {curTemporary && <TemporaryFlair cfg={cfg} expiresAt={tempExpiresAt} tempHours={tempHours} />}
-      <ContextMeter cfg={cfg} />
+      {layout !== 'editorial' && <ContextMeter cfg={cfg} />}
       <span>
         <Pop right autoFocus w="w-64" trigger={() => <Btn icon={MoreVertical} title="Chat actions" aria-label="Chat actions"><span className="hidden sm:inline">Actions</span></Btn>}>
           {(close) => (

@@ -11,7 +11,7 @@ import { CHAT_LAYOUTS, CHAT_LAYOUT_IDS, DENSITIES, DENSITY_IDS, SPACING_LIMITS, 
 import { Btn, Input, RangeSlider, SearchSelect, Seg, Toggle, cx } from './ui'
 import { Anchor, Panel, Section, SettingRow } from './settingsPrimitives'
 import { ColorPicker } from './ColorPicker'
-import { LayoutPreview, ThemePreview } from './ThemePreview'
+import { LayoutPreview, ThemePreview, TreeHelperPicker } from './ThemePreview'
 
 function SpacingSlider({ label, value, min, max, set }: { label: string; value: number; min: number; max: number; set: (n: number) => void }) {
   return (
@@ -434,7 +434,7 @@ export function AppearanceSettings() {
               <div className="font-display text-lg font-semibold">Layout</div>
               <p className="text-xs leading-relaxed text-mu">Reimagine how conversations are arranged and navigated. Every layout works with every theme and mode.</p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               {CHAT_LAYOUT_IDS.map((id) => {
                 const active = normChatLayout(s.prefs.chatLayout) === id
                 const meta = CHAT_LAYOUTS[id]
@@ -459,6 +459,7 @@ export function AppearanceSettings() {
                 )
               })}
             </div>
+            {normChatLayout(s.prefs.chatLayout) === 'tree' && <TreeHelperPicker className="mt-4" />}
           </div>
         </Anchor>
       </Section>

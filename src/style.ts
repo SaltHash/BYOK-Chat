@@ -16,46 +16,34 @@ import { clamp as clampNum } from './clamp'
 
 export type StylePreset = 'modern' | 'sharp' | 'bubbly' | 'floating'
 export type Density = 'compact' | 'comfortable' | 'spacious'
-export type ChatLayout = 'classic' | 'ledger' | 'repl' | 'editorial' | 'split' | 'timeline'
+export type ChatLayout = 'classic' | 'editorial' | 'split' | 'tree'
 
-export const CHAT_LAYOUT_IDS: ChatLayout[] = ['classic', 'ledger', 'repl', 'editorial', 'split', 'timeline']
+export const CHAT_LAYOUT_IDS: ChatLayout[] = ['classic', 'editorial', 'split', 'tree']
 
 export const CHAT_LAYOUTS: Record<ChatLayout, { label: string; category: string; tagline: string; description: string }> = {
   classic: {
     label: 'Classic',
-    category: 'Familiar',
-    tagline: 'Bubbles & open canvas',
-    description: 'Right-aligned prompts with assistant replies flowing directly on the canvas.',
-  },
-  ledger: {
-    label: 'Ledger',
-    category: 'Utilitarian',
-    tagline: 'Structured mission log',
-    description: 'Numbered full-width rows with a role rail, live telemetry, filters, and foldable turns.',
-  },
-  repl: {
-    label: 'Notebook',
-    category: 'Coding',
-    tagline: 'Interactive REPL cells',
-    description: 'In [n] / Out [n] execution cells, live code rails, code-block badges, and a prompt bar.',
+    category: 'Default',
+    tagline: 'Balanced conversation',
+    description: 'Standard top bar, centered message stream, and floating composer.',
   },
   editorial: {
     label: 'Editorial',
-    category: 'Minimalist',
-    tagline: 'Calm reading room',
-    description: 'Serene broadsheet flow with epigraph prompts, reading progress, and Focus dimming.',
+    category: 'Reading',
+    tagline: 'Quiet document canvas',
+    description: 'Auto-quieting header, reading progress hairline, click-to-focus exchanges, and a flat writing bar.',
   },
   split: {
     label: 'Stage',
-    category: 'Spatial',
-    tagline: 'Prompt map + spotlight',
-    description: 'Two-column master-detail: a live prompt index beside a focusable reading stage.',
+    category: 'Workbench',
+    tagline: 'Two-pane index & stage',
+    description: 'Full-height searchable exchange index beside a dedicated reading stage and docked composer.',
   },
-  timeline: {
-    label: 'Chronicle',
-    category: 'Humanist',
-    tagline: 'Living vertical spine',
-    description: 'A tactile timeline spine connecting every prompt and reply as luminous milestone cards.',
+  tree: {
+    label: 'Thought Tree',
+    category: 'Branching',
+    tagline: 'AI-organized topic tree',
+    description: 'A helper model files each exchange into branching categories, creates sub-topics, and merges overlapping threads.',
   },
 }
 
@@ -161,12 +149,13 @@ export const normDensity = (v: unknown): Density =>
   typeof v === 'string' && (DENSITY_IDS as string[]).includes(v) ? v as Density : 'comfortable'
 
 export const normChatLayout = (v: unknown): ChatLayout =>
-  typeof v === 'string' && (CHAT_LAYOUT_IDS as string[]).includes(v) ? v as ChatLayout : 'classic'
+  v === 'timeline' ? 'tree'
+    : typeof v === 'string' && (CHAT_LAYOUT_IDS as string[]).includes(v) ? v as ChatLayout : 'classic'
 
 export type ChatTurn<T> = { index: number; id: string; user?: T; replies: T[] }
 
 /** Group flat user/assistant messages into 1-based conversational turns so
- *  structured layouts (Ledger, Notebook, Stage, Chronicle) share one index. */
+ *  multi-pane layouts (Stage, Thought Tree, Editorial) share one index. */
 export function pairTurns<T extends { id: string; r: 'user' | 'assistant' }>(msgs: readonly T[]): ChatTurn<T>[] {
   const turns: ChatTurn<T>[] = []
   for (const m of msgs) {
@@ -179,18 +168,6 @@ export function pairTurns<T extends { id: string; r: 'user' | 'assistant' }>(msg
     }
   }
   return turns
-}
-
-/** Extract fenced code blocks from markdown text for coding-centric cell badges
- *  and utilitarian filters. Pure and linear. */
-export function extractCodeFences(text: string): { lang: string; code: string }[] {
-  const out: { lang: string; code: string }[] = []
-  const re = /```([a-zA-Z0-9_+#.-]*)[ \t]*\n([\s\S]*?)```/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(text))) {
-    out.push({ lang: (m[1] || 'code').toLowerCase(), code: m[2].replace(/\n$/, '') })
-  }
-  return out
 }
 
 /** Keep only known, finite overrides inside their slider ranges. */
