@@ -103,7 +103,7 @@ export default function App() {
   const resize = usePanelResize()
   const resolvedMode = useResolvedMode(themeMode)
   useFontCss(themeFontsOf({ themeMode, themeDark, themeLight, customDarkTheme, customLightTheme, prefs }, resolvedMode))
-  useStyleCss(prefs.stylePreset, prefs.density, prefs.uiSpacing)
+  useStyleCss(prefs.stylePreset, prefs.density, prefs.uiSpacing, prefs.chatLayout)
   useVisualPrefs(prefs.textScale, prefs.codeWrap, prefs.reduceTransparency, prefs.highContrast)
   // Reduced transparency removes the modal blur entirely rather than dimming
   // it, so the overlay switch is the single source of the flat look.

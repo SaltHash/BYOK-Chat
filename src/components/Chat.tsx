@@ -3,6 +3,8 @@ import { useShallow } from 'zustand/react/shallow'
 import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Paperclip, Download, ExternalLink, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye, Lightbulb } from 'lucide-react'
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
 import { clampWorkspaceFrac, roundFrac, CHAT_WIDTH } from '../layout'
+import { normChatLayout } from '../style'
+import { ChatLayoutView } from './ChatLayouts'
 import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
 import { focusComposer, startPointerDrag } from '../hooks'
 import { useProcessLogEpoch } from '../uiSignals'
@@ -1760,6 +1762,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   // Whether the newest text is in view, so the jump-to-latest button can
   // appear while the reader is back through the transcript.
   const [atEnd, setAtEnd] = useState(true)
+  const [scrollProgress, setScrollProgress] = useState(1)
   const onScrollBox = (e: React.UIEvent<HTMLDivElement>) => {
     const b = e.currentTarget
     // The box keeps `paddingBottom` of dead space below the last message so it
@@ -1771,6 +1774,8 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     const bottomPad = composerH + (empty ? 32 : 56)
     const next = b.scrollHeight - b.scrollTop - b.clientHeight <= bottomPad + 8
     setAtEnd((was) => (was === next ? was : next))
+    const maxScroll = Math.max(1, b.scrollHeight - b.clientHeight)
+    setScrollProgress(Math.max(0, Math.min(1, b.scrollTop / maxScroll)))
     if (s.chat) scrollMemo.current.set(s.chat, { top: b.scrollTop, atEnd: next })
   }
   const liveTools = useLive((l) => l.tools)
@@ -2207,41 +2212,62 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           {/* A temporary chat's own floor carries the faint dotted grid; no
               other chat does, so the two canvases never look alike. */}
           <div ref={box} onScroll={(e) => { if (quote) setQuote(null); onScrollBox(e) }} onMouseUp={captureQuote} className="absolute inset-0 overflow-y-auto overflow-x-auto" style={{ paddingBottom: composerH + (empty ? 32 : 56) }}>
-            {c && c.msgs.length ? (
-              <div className="mx-auto flex flex-col" style={{ maxWidth: CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: 'var(--ui-msg-gap)' }}>
-                {windowFrom > 0 && (
-                  <div className="flex justify-center pb-2">
-                    <Pill onClick={showEarlier}>
-                      Show {Math.min(WINDOW_SIZE, windowFrom)} earlier message{Math.min(WINDOW_SIZE, windowFrom) === 1 ? '' : 's'} ({windowFrom} hidden for speed)
-                    </Pill>
-                  </div>
-                )}
-                <PathSwitch anchor="" className="mx-auto" />
-                {c.msgs.slice(windowFrom).map((m, i) => {
-                  const at = windowFrom + i
-                  if (revertIdx < 0 || at <= revertIdx) {
-                    return <M key={m.id} m={m} cfg={cfg} bookmarked={bookmarkedIds.has(m.id)} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
-                  }
-                  // A tint and reduced opacity, not an error colour: these
-                  // messages are still there until the reverted prompt is sent.
-                  return (
-                    <div key={m.id} className="rounded-xl bg-er/5 p-1">
-                      {at === revertIdx + 1 && <p className="px-1 pb-1 text-xs text-mu">Sending the reverted prompt removes this message and everything after it.</p>}
-                      <div className="opacity-50">
-                        <M m={m} cfg={cfg} bookmarked={bookmarkedIds.has(m.id)} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
-                      </div>
+            {c && c.msgs.length ? (() => {
+              const chatLayout = normChatLayout(s.prefs.chatLayout)
+              const renderRow = (m: Msg, at: number) => {
+                if (revertIdx < 0 || at <= revertIdx) {
+                  return <M key={m.id} m={m} cfg={cfg} bookmarked={bookmarkedIds.has(m.id)} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
+                }
+                // A tint and reduced opacity, not an error colour: these
+                // messages are still there until the reverted prompt is sent.
+                return (
+                  <div key={m.id} className="rounded-xl bg-er/5 p-1">
+                    {at === revertIdx + 1 && <p className="px-1 pb-1 text-xs text-mu">Sending the reverted prompt removes this message and everything after it.</p>}
+                    <div className="opacity-50">
+                      <M m={m} cfg={cfg} bookmarked={bookmarkedIds.has(m.id)} last={at === c.msgs.length - 1} onOpenWorkspace={openWorkspace} onOpenResearch={openResearch} searchQuery={findQ} searchOpen={findOpen} />
                     </div>
-                  )
-                })}
-                {c.msgs[c.msgs.length - 1]?.r === 'user' && !busy && (
-                  <div className="flex justify-center pt-2">
-                    <button onClick={() => useS.getState().regen()} className="inline-flex min-h-9 items-center gap-2 rounded-full border border-bor bg-surf px-4 py-1.5 text-sm text-tx transition-colors hover:bg-hov focus-visible:ring-2 focus-visible:ring-ac">
-                      <RefreshCw size={14} className="text-ac" />Get AI reply
-                    </button>
                   </div>
-                )}
-              </div>
-            ) : (
+                )
+              }
+              return (
+                <>
+                  {windowFrom > 0 && (
+                    <div className="flex justify-center pt-4">
+                      <Pill onClick={showEarlier}>
+                        Show {Math.min(WINDOW_SIZE, windowFrom)} earlier message{Math.min(WINDOW_SIZE, windowFrom) === 1 ? '' : 's'} ({windowFrom} hidden for speed)
+                      </Pill>
+                    </div>
+                  )}
+                  {chatLayout === 'classic' ? (
+                    <div className="mx-auto flex flex-col" style={{ maxWidth: CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: 'var(--ui-msg-gap)' }}>
+                      <PathSwitch anchor="" className="mx-auto" />
+                      {c.msgs.slice(windowFrom).map((m, i) => renderRow(m, windowFrom + i))}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-center pt-2"><PathSwitch anchor="" /></div>
+                      <ChatLayoutView
+                        layout={chatLayout}
+                        msgs={c.msgs}
+                        windowFrom={windowFrom}
+                        busy={busy}
+                        bookmarkedIds={bookmarkedIds}
+                        maxWidth={CHAT_WIDTH[s.prefs.chatWidth]}
+                        scrollProgress={scrollProgress}
+                        renderMsg={renderRow}
+                      />
+                    </>
+                  )}
+                  {c.msgs[c.msgs.length - 1]?.r === 'user' && !busy && (
+                    <div className="flex justify-center pb-4 pt-2">
+                      <button onClick={() => useS.getState().regen()} className="inline-flex min-h-9 items-center gap-2 rounded-full border border-bor bg-surf px-4 py-1.5 text-sm text-tx transition-colors hover:bg-hov focus-visible:ring-2 focus-visible:ring-ac">
+                        <RefreshCw size={14} className="text-ac" />Get AI reply
+                      </button>
+                    </div>
+                  )}
+                </>
+              )
+            })() : (
               <div className="absolute inset-x-0 top-0 flex overflow-y-auto" style={{ bottom: `calc(50% + ${composerH / 2 + 24}px)` }}>
                 {!s.eps.some(usable) ? (
                   <div className="m-auto w-full"><Tutorial cfg={cfg} /></div>

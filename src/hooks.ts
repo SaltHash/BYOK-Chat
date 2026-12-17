@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { THEME_COLORS, THEME_COLOR_KEYS, themeKeyOf, themeCustomOf, themeFamilyOf, themeModeOf, resolveThemeMode, systemPrefersDark, type ThemeMode, type ResolvedMode } from './store'
 import { clampSidebarWidth, clampWidgetWidth, roundFrac } from './layout'
-import { normDensity, normStylePreset, spacingVars, type SpacingOverrides } from './style'
+import { normChatLayout, normDensity, normStylePreset, spacingVars, type SpacingOverrides } from './style'
 import { createFrameThrottle } from './throttle'
 import { useS } from './store'
 
@@ -106,16 +106,18 @@ export function useThemeCss(opts: {
  *  the resolved spacing tokens. Radius and shadow values live in index.css so
  *  the preset is correct before React mounts; this only selects one and writes
  *  the spacing pixels, which depend on user overrides. */
-export function useStyleCss(preset: unknown, density: unknown, spacing?: SpacingOverrides): void {
+export function useStyleCss(preset: unknown, density: unknown, spacing?: SpacingOverrides, chatLayout?: unknown): void {
   const style = normStylePreset(preset)
   const mode = normDensity(density)
+  const layout = normChatLayout(chatLayout)
   useEffect(() => {
     if (!canUseDOM()) return
     const root = document.documentElement
     root.dataset.style = style
     root.dataset.density = mode
+    root.dataset.layout = layout
     for (const [name, value] of Object.entries(spacingVars(mode, spacing))) root.style.setProperty(name, value)
-  }, [style, mode, spacing])
+  }, [style, mode, layout, spacing])
 }
 
 /** Applies the visual-detail prefs that are pure document attributes: the

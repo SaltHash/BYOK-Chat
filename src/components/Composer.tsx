@@ -802,7 +802,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             <Btn v="soft" onClick={() => setUrlOpen(false)}>Cancel</Btn>
           </div>
         )}
-        <div className="relative">
+        <div className="composer-field relative">
           <div
             id="composer"
             ref={ta}
