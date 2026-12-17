@@ -10,6 +10,7 @@ import { Anchor, Panel, Section, SettingRow } from './settingsPrimitives'
 import { SortableList } from './dnd'
 import { fetchModelCatalogCached, clearCatalogCache, prefetchModelCatalog, fetchModelProviders, filterCatalogByEndpoint, prioritizeProviderRows, discoverEndpointModels, clearModelDiscoveryCache, type CatalogEntry, type CatalogProvider, type CatalogSource } from '../catalog'
 import { resolveProvider } from '../providerRegistry'
+import { clearProviderDiscoveryCache } from '../providerAdapter'
 import { apiCompanyOf, apiUrlFor } from '../endpointUrl'
 import { parseCurlCommand, type CurlProvider } from '../curlImport'
 import { ENDPOINT_AUTH_OPTIONS, endpointAuthOf, headerBlockOf, type EndpointAuth } from '../endpointAuth'
@@ -618,7 +619,7 @@ function ModelsEditor({ e, update }: { e: any; update: (p: object) => void }) {
     {picker && <Dialog title="Choose a model" sub={`${e.name}${endpointId ? ` · ${endpointId}` : ''}`} close={() => setPicker(false)} width="xl" scroll
       footer={(selectedModels.length > 0 || searchIdea) ? <Btn v="solid" onClick={addSelected}>Add selected models ({selectedModels.length + (searchIdea ? 1 : 0)})</Btn> : undefined}>
       <div className="flex flex-wrap gap-2"><Btn v="soft" onClick={loadCatalog}>{catalog.length ? 'Refresh model catalog' : 'Load available models'}</Btn>
-      <Btn v="soft" onClick={() => { clearModelDiscoveryCache(e.url); clearCatalogCache(e.id); void loadCatalog() }} title="Clear cached working and failed model-list URLs for this endpoint, then probe them again.">Retry model-list checks</Btn></div>
+      <Btn v="soft" onClick={() => { clearModelDiscoveryCache(e.url); clearCatalogCache(e.id); clearProviderDiscoveryCache(); void loadCatalog() }} title="Clear cached working and failed model-list URLs for this endpoint, then probe them again.">Retry model-list checks</Btn></div>
       {catalogState && <p className="text-xs text-mu">{catalogState}</p>}
       <SearchInput value={query} set={setQuery} label="Search available models" placeholder="Search available models" />
       <div className="space-y-1">{[...catalog].sort((a,b) => modelIdCompare(storedId(a.id).replace(/^~+/, ''), storedId(b.id).replace(/^~+/, ''))).filter(x => `${x.name.replace(/^~+/, '')} ${storedId(x.id).replace(/^~+/, '')}`.toLowerCase().includes(query.toLowerCase()) && !models.includes(storedId(x.id))).slice(0,250).map(x => { const id = storedId(x.id), visibleId = id.replace(/^~+/, ''), checked = selectedModels.includes(id); return <Checkbox key={x.id} checked={checked} set={() => setSelectedModels(checked ? selectedModels.filter(m => m !== id) : [...selectedModels, id])} label={visibleId} sub={(x.context || x.inputPrice !== undefined || x.outputPrice !== undefined) ? [x.context ? `${contextLabel(x.context)} context` : '', x.inputPrice !== undefined ? `$${priceText(x.inputPrice)}/M in` : '', x.outputPrice !== undefined ? `$${priceText(x.outputPrice)}/M out` : ''].filter(Boolean).join(' · ') : undefined} className="w-full px-2 py-2 hover:bg-hov" />})}

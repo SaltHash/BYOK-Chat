@@ -113,8 +113,10 @@ the persisted shape changes, and keep pure logic in a sibling module with a
    tools, memory recall, attachments, pinned reply and context budget.
 2. Playlist routing narrows the endpoint candidates; failures fall
    through to the next endpoint, with one retry for transient errors.
-3. `engine.wire` turns the transcript into provider wire messages, and
-   `engine.stream` opens the SSE stream through the provider adapter.
+3. `engine.wire` turns the transcript into provider wire messages,
+   `streamRequest.buildStreamRequest` builds the URL, auth headers and body,
+   and `engine.stream` opens and reads the SSE stream (retrying once without
+   streaming when the transport fails before any text arrives).
 4. Tokens are appended to the message as they arrive; `runToolLoop` executes
    tool calls (parallel where safe) under the current access policy, asking for
    approval when a tool is marked as such.

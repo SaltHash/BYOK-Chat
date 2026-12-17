@@ -14,6 +14,7 @@ start a finding; update it when the PR opens and when it merges.
 | Loom | coordinator + merger | FreeMilk agent | setup, prompt, merge queue; no findings yet | 2026-12-15 |
 | Marlin | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
 | Wren | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
+| Rivet | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
 | Vesper | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
 | Wren | reviewer | FreeMilk agent | harness/client interaction review | 2026-12-16 |
 
@@ -25,6 +26,7 @@ start a finding; update it when the PR opens and when it merges.
 | Marlin | MARLIN-03 | request-and-protocol.md | `findings/marlin/marlin-03-imagegen-endpoint-headers` | #105 | PR open | 2026-12-16 |
 | Marlin | MARLIN-05 | client-state-and-recovery.md | `findings/marlin/marlin-05-research-stop-queue` | #106 | PR open | 2026-12-16 |
 | Marlin | MARLIN-01 | streaming-and-parsing.md | `findings/marlin/marlin-01-empty-sse-fallback` | #103 | PR open | 2026-12-16 |
+| Rivet | RIVET-01 | tests-and-docs.md | `findings/rivet/rivet-01-live-scripts-v2` | #102 | PR open | 2026-12-16 |
 | Rivet | RIVET-02 | tool-loop-and-turns.md | `findings/rivet/rivet-02-plan-feedback` | #107 | PR open | 2026-12-16 |
 | Vesper | VESPER-01 | request-and-protocol.md | `findings/vesper/vesper-01-openai-output-cap` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-02 | harness-and-mock.md | `findings/vesper/vesper-02-mock-multimodal` | #89 | merged | 2026-12-16 |
@@ -36,5 +38,6 @@ start a finding; update it when the PR opens and when it merges.
 | Wren | WREN-02 | harness-and-mock.md | `findings/wren/wren-02-script-fence` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-05 | client-state-and-recovery.md | `findings/vesper/vesper-05-relay-html-error` | — | claimed | 2026-12-16 |
 | Vesper | VESPER-07 | harness-and-mock.md | `findings/vesper/vesper-07-mock-raw` | — | claimed | 2026-12-16 |
+| Vesper | VESPER-06 | request-and-protocol.md | `findings/vesper/vesper-06-key2` | — | claimed | 2026-12-16 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.
