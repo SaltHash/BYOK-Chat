@@ -61,3 +61,28 @@ test('no proxy deployment surfaces a clear error; same-origin and aborted calls 
   await assert.rejects(providerFetch('https://api.example.com/v1/models', { signal: ac.signal }), /aborted/)
   assert.deepEqual(calls.filter((u) => u.startsWith('/api/proxy')), [])
 })
+
+
+test('a provider HTML error relayed through a working proxy is not a missing proxy', async () => {
+  setLocation('http://localhost:5173/')
+  let direct = 0
+  globalThis.fetch = async () => {
+    direct++
+    if (direct === 1) throw new TypeError('Failed to fetch')
+    return new Response('<html>Cloudflare challenge</html>', { status: 403, headers: { 'content-type': 'text/html' } })
+  }
+  const res = await providerFetch('https://api.example.com/v1/chat/completions', { method: 'POST', body: '{}' })
+  assert.equal(res.status, 403)
+  assert.match(await res.text(), /Cloudflare challenge/)
+
+  direct = 0
+  globalThis.fetch = async () => {
+    direct++
+    if (direct === 1) throw new TypeError('Failed to fetch')
+    return new Response('<html>not found</html>', { status: 404, headers: { 'content-type': 'text/html' } })
+  }
+  await assert.rejects(
+    providerFetch('https://api.example.com/v1/chat/completions', { method: 'POST', body: '{}' }),
+    (e) => e instanceof ProxyUnavailableError && /no request proxy/i.test(e.message),
+  )
+})
