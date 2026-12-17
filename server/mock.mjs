@@ -15,7 +15,7 @@
  * without a provider.
  */
 import { jsonResult, readBodyText, requestIsLocal } from './http.mjs'
-import { MOCK_SCRIPT_HELP, assistantTurns, fillDeep, mockFill, mockScriptFromMessages, parseMockScript, stepForTurn, stripMockScript, toolResultIndex } from './mockScript.mjs'
+import { MOCK_SCRIPT_HELP, assistantTurns, fillDeep, messageText, mockFill, mockScriptFromMessages, parseMockScript, stepForTurn, stripMockScript, toolResultIndex } from './mockScript.mjs'
 
 /* The app's proxy accepts 32 MB because chat bodies carry inline base64
  * images and long histories; the local mock is localhost-only, so it takes the
@@ -64,7 +64,7 @@ function lastUserText(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
     if (m?.role !== 'user') continue
-    return typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')
+    return messageText(m.content)
   }
   return ''
 }
@@ -240,7 +240,7 @@ function researchPhase(system, user) {
 /** Search evidence already gathered in this run: one tool result per search. */
 const evidenceRounds = (messages) => (messages ?? []).filter((m) => {
   if (m?.role !== 'tool') return false
-  const text = typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')
+  const text = messageText(m.content)
   return /Source S\d+/i.test(text)
 }).length
 
@@ -275,8 +275,8 @@ export async function apiMock(req, env = process.env) {
   const model = String(body?.model ?? DEFAULT_MODEL)
   const messages = Array.isArray(body?.messages) ? body.messages : []
   const tools = Array.isArray(body?.tools) ? body.tools : []
-  const system = messages.filter((m) => m?.role === 'system').map((m) => String(m.content ?? '')).join('\n\n')
-  const prompt = messages.filter((m) => m?.role === 'user').map((m) => String(m.content ?? '')).join('\n\n')
+  const system = messages.filter((m) => m?.role === 'system').map((m) => messageText(m.content)).join('\n\n')
+  const prompt = messages.filter((m) => m?.role === 'user').map((m) => messageText(m.content)).join('\n\n')
   const tokensIn = Math.max(40, Math.ceil(raw.length / 4))
   const toolNames = tools.map((t) => String(t?.function?.name ?? '')).filter(Boolean)
   const user = lastUserText(messages)

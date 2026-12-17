@@ -31,6 +31,17 @@ const MAX_DELAY_MS = 60_000
 
 const obj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const str = (v) => (typeof v === 'string' ? v : '')
+/** The text a message carries: a plain string, or the text parts of the
+ *  content array the app sends when the message has images or PDFs beside it. */
+export const messageText = (content) => {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.map((part) => {
+    if (typeof part === 'string') return part
+    if (part && typeof part === 'object' && typeof part.text === 'string') return part.text
+    return ''
+  }).filter(Boolean).join('\n')
+}
 const delay = (v, max = MAX_DELAY_MS) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(max, Math.round(v)) : 0)
 
 /** The schema, in the words the model's help reply uses. Kept next to the
@@ -93,7 +104,7 @@ export function mockScriptFromMessages(messages) {
   for (let i = (messages?.length ?? 0) - 1; i >= 0; i--) {
     const m = messages[i]
     if (m?.role !== 'user') continue
-    const text = typeof m.content === 'string' ? m.content : ''
+    const text = messageText(m.content)
     const block = mockScriptFence(text)
     if (block) return block
   }
