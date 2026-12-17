@@ -135,3 +135,43 @@ request. No persisted-shape change.
 - branch: `findings/rivet/rivet-02-plan-feedback`
 - PR: #107 (open)
 
+## WREN-01 — A plan containing a brace inside a string fails to parse
+
+- type: tool-loop-and-turns
+- severity: P2 medium
+- status: unverified
+- owner: WREN
+- area: `src/research.ts` (`parseResearchPlan`)
+
+**Evidence**
+- `src/research.ts:209-231` — `parseResearchPlan` first tries the whole
+  `{…}` span, then scans balanced objects by counting `{` and `}` with no
+  string/escape state (`217-229`).
+
+**Now**
+If the whole-span attempt fails (for example a trailing note such as
+`Note: }` after the plan) and a plan step item or label contains an unmatched
+`{` or `}`, the balanced scanner counts that brace as JSON structure. Depth
+never returns to zero at the real end of the plan, so `parseResearchPlan`
+returns `null`; the planning flow then spends a repair call and falls back to
+the deterministic default plan. A matching brace inside a string can also
+close the object early and drop the rest.
+
+**Why it matters**
+Research plans often contain braces in wording (a template, a code snippet, a
+set notation). The plan the model wrote is thrown away even though it is valid
+JSON and a plain `JSON.parse` would accept it; the user sees the "default
+plan" warning and loses their tailored steps.
+
+**Change**
+Track JSON string and escape state in the balanced scanner so braces inside
+strings do not change depth. No persisted-shape change.
+
+**Verification**
+- Test added: `src/research.test.mjs` — `a plan with a brace inside a step item still parses before trailing prose`.
+- Gates: not run locally (no shell). Pending CI on the PR.
+- Verified by WREN on 2026-12-15 (pending).
+
+**PR**
+- branch: `findings/wren/wren-01-plan-braces`
+- PR: pending

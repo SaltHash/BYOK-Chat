@@ -85,6 +85,7 @@ accepts. The loopback gate (`requestIsLocal`) is unchanged.
 
 
 ## VESPER-02 — Mock script fences vanish when the newest user message is multimodal
+## VESPER-03 — The local research mock answers citation repairs with the abstract
 
 - type: harness-and-mock
 - severity: P2 medium
@@ -128,4 +129,41 @@ and in `server/mock.mjs` for `lastUserText`, `system`, `prompt` and
 
 **PR**
 - branch: `findings/vesper/vesper-02-mock-multimodal`
+- area: `server/mock.mjs` (`researchPhase`)
+
+**Evidence**
+- `server/mock.mjs:228-235` — `researchPhase` only treats "Now write the
+  final report" and "write the report from the evidence" as the report phase.
+- `src/research.ts:612-628` — `citationRepairAsk` and `citationUncitedAsk`
+  begin "The report above …" and say "Rewrite the report in full"; neither
+  matches the report regex.
+- `src/store.ts:2528,2542` — both repair passes call `writeReport` with the
+  research system prompt and one of those asks.
+
+**Now**
+With the local mock a citation repair request is classified as the search
+phase, so the mock answers the short abstract (or a search tool call) instead
+of a report. `writeReport` accepts that non-report text, then
+`citationRepairAccepted` rejects it because it is not a report, and the
+repair silently fails.
+
+**Why it matters**
+The harness's own deep-research flow documents "plan, search rounds, abstract
+and cited report", and the repair passes are how a report with invented or
+missing citations becomes correct. Against the local mock they can never
+succeed, so `tests/researchFlow.test.mjs` only covers repairs with a fake
+fetch and the mock contract hides the broken phase.
+
+**Change**
+In `researchPhase`, also match "Rewrite the report in full" as the report
+phase.
+
+**Verification**
+- Reproduction / test added: `server/mockResearch.test.mjs`, "the mock
+  answers the report and its citation repairs with a report, not the
+  abstract".
+- Gates: unverified pending CI.
+
+**PR**
+- branch: `findings/vesper/vesper-03-mock-research-repair`
 - PR: pending

@@ -233,7 +233,7 @@ This is not real evidence. The source names, URLs and findings are fabricated by
 function researchPhase(system, user) {
   if (/You draft a deep-research plan/.test(system)) return 'plan'
   if (!/You are doing deep research on/.test(system)) return ''
-  if (/Now write the final report|write the report from the evidence/i.test(user)) return 'report'
+  if (/Now write the final report|write the report from the evidence|Rewrite the report in full/i.test(user)) return 'report'
   return 'search'
 }
 

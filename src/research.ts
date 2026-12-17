@@ -216,8 +216,19 @@ export function parseResearchPlan(raw: string): ResearchPlan | null {
   }
   let depth = 0
   let open = -1
+  let inString = false
+  let escaped = false
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]
+    // Braces inside a JSON string are text, not structure: a plan item like
+    // "Use {placeholder" used to keep depth above zero and hide the plan.
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') { inString = true; continue }
     if (ch === '{') { if (depth === 0) open = i; depth++ }
     else if (ch === '}' && depth > 0) {
       depth--

@@ -77,4 +77,5 @@ while the page is served from a local host.
 
 **PR**
 - branch: `findings/vesper/vesper-04-local-mock-url`
+- branch: `findings/vesper/vesper-04-local-mock-origin`
 - PR: pending
