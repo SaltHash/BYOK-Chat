@@ -21,6 +21,10 @@ function cssThemes() {
   return out
 }
 
+test('the font-display class resolves to the active theme display face', () => {
+  assert.match(css, /@utility font-display\s*\{\s*font-family:\s*var\(--font-display,\s*var\(--font-body\)\);/)
+})
+
 test('text, accent, status and syntax colours stay readable on every built-in surface', () => {
   for (const key of KEYS) {
     const c = THEME_COLORS[key]

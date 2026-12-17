@@ -49,6 +49,14 @@
   --shadow-2xl: var(--sh-2xl);
 }
 
+/* Display-face utility for titles and section headers that are not h1–h6.
+   Reads the active theme's display variable at runtime; Tailwind has no
+   `font-display` utility unless a theme font token is declared, and declaring
+   one here would shadow the theme variable. */
+@utility font-display {
+  font-family: var(--font-display, var(--font-body));
+}
+
 /* Style presets. `modern` is the original look; the other three change only
    corner radii and elevation, never colours, fonts or layout. `modern` is
    listed beside :root so the preview card for it keeps the modern radii and
