@@ -79,6 +79,17 @@ test('retired tuning settings are dropped from current saved state', () => {
   assert.equal(p.prefs.enterSends, true)
 })
 
+test('font overrides keep only chosen roles and drop the v37 Ridge fill', () => {
+  const empty = migratePersisted({ prefs: { fontOverrides: {} } }, 37)
+  assert.equal(empty.prefs.fontOverrides, undefined)
+  const filled = migratePersisted({ prefs: { fontOverrides: { display: 'Fraunces', body: 'Figtree', mono: 'IBM Plex Mono' } } }, 37)
+  assert.equal(filled.prefs.fontOverrides, undefined, 'the migration fill is gone; Twilight can use Gabarito again')
+  const partial = migratePersisted({ prefs: { fontOverrides: { display: 'Young Serif', body: 'bogus' } } }, 37)
+  assert.deepEqual(partial.prefs.fontOverrides, { display: 'Young Serif' }, 'an absent role inherits the active theme')
+  const kept = migratePersisted({ prefs: { fontOverrides: { display: 'Young Serif' } } }, 38)
+  assert.deepEqual(kept.prefs.fontOverrides, { display: 'Young Serif' })
+})
+
 test('current-version state survives migration with defaults filled (v31)', () => {
   const p = migratePersisted({
     settingsScope: {}, allow: {}, fetchMode: 'direct',

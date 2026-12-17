@@ -345,6 +345,18 @@ export const normThemeFonts = (v: unknown, fallback: ThemeFonts): ThemeFonts => 
   }
   return { display: pick(o.display, 'display'), body: pick(o.body, 'body'), mono: pick(o.mono, 'mono') }
 }
+/** Saved overrides keep only the roles the user actually chose, so the rest
+ *  keep inheriting the active theme's family. */
+export const cleanFontOverrides = (v: unknown): Partial<ThemeFonts> | undefined => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const o = v as Partial<ThemeFonts>
+  const out: Partial<ThemeFonts> = {}
+  for (const role of ['display', 'body', 'mono'] as const) {
+    const clean = typeof o[role] === 'string' ? o[role]!.trim() : ''
+    if ((FONT_CHOICES[role] as readonly string[]).includes(clean)) out[role] = clean
+  }
+  return Object.keys(out).length ? out : undefined
+}
 /** The fonts the active palette owns. Custom themes read their saved set. */
 export const themeFontsOf = (
   s: { themeMode: ThemeMode; themeDark: DarkTheme; themeLight: LightTheme; customDarkTheme: CustomTheme; customLightTheme: CustomTheme; prefs?: { fontOverrides?: Partial<ThemeFonts> } },
@@ -1348,7 +1360,14 @@ export function migratePersisted(p: any, v: number) {
     if (Array.isArray(p.chats)) p.chats = p.chats.map((c: any) => (c && typeof c === 'object' && typeof c.folder === 'string' && c.project === undefined ? { ...c, project: c.folder } : c))
   }
   delete p.activeProject
-  if (p.prefs && typeof p.prefs === 'object') { const fo = (p.prefs as { fontOverrides?: unknown }).fontOverrides; (p.prefs as { fontOverrides?: Partial<ThemeFonts> }).fontOverrides = fo && typeof fo === 'object' ? normThemeFonts(fo, THEME_FONTS.ridge) : undefined }
+  if (p.prefs && typeof p.prefs === 'object') {
+    const prefs = p.prefs as { fontOverrides?: unknown }
+    let fo = cleanFontOverrides(prefs.fontOverrides)
+    // v37 filled absent roles from Ridge, pinning every saved profile to
+    // Ridge's display font. Drop an exact Ridge set so the theme sets type again.
+    if (v < 38 && fo?.display === 'Fraunces' && fo.body === 'Figtree' && fo.mono === 'IBM Plex Mono') fo = undefined
+    prefs.fontOverrides = fo
+  }
   p.customDarkColors = { ...DEFAULT_CUSTOM_COLORS, ...(p.customDarkColors ?? {}) }
   p.customLightColors = { ...DEFAULT_CUSTOM_LIGHT_COLORS, ...(p.customLightColors ?? {}) }
   p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
