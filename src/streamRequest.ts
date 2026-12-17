@@ -21,6 +21,54 @@ export const tieredModelId = (model: string, tier?: ModelTier): string => {
   return /:(nitro|floor)$/i.test(model) ? model : `${model}:${tier}`
 }
 
+/** Whether an OpenAI-compatible request should send `max_completion_tokens`
+ * instead of `max_tokens`. OpenAI's o-series and GPT-5 models reject
+ * `max_tokens` on api.openai.com; providers that publish supported parameters
+ * can also declare `max_completion_tokens` directly. */
+export function usesMaxCompletionTokens(base: string, model: string, publishedParams?: string[]): boolean {
+  if (publishedParams?.length) {
+    const lower = publishedParams.map((p) => p.toLowerCase())
+    if (lower.includes('max_completion_tokens') && !lower.includes('max_tokens')) return true
+    if (lower.includes('max_tokens')) return false
+  }
+  return /api\.openai\.com/i.test(base) && /(?:^|\/)(?:o[134](?:-|$)|gpt-5(?:-|$))/i.test(model)
+}
+
+const ANTHROPIC_CACHEABLE_BLOCKS = new Set(['text', 'image', 'document', 'tool_use', 'tool_result'])
+
+/** Mark the last cacheable block before the final message with Anthropic's
+ * ephemeral cache_control breakpoint so multi-turn chats and tool loops reuse
+ * the conversation prefix without mutating the caller's messages. */
+function withAnthropicHistoryCache(ms: Wire[]): Wire[] {
+  if (ms.length < 2) return ms
+  for (let i = ms.length - 2; i >= 0; i--) {
+    const msg = ms[i] as Record<string, unknown> | undefined
+    if (!msg) continue
+    const content = msg.content
+    if (typeof content === 'string') {
+      if (!content) continue
+      const out = ms.slice()
+      out[i] = { ...msg, content: [{ type: 'text', text: content, cache_control: { type: 'ephemeral' } }] } as Wire
+      return out
+    }
+    if (Array.isArray(content) && content.length) {
+      for (let j = content.length - 1; j >= 0; j--) {
+        const block = content[j] as Record<string, unknown> | undefined
+        if (!block || typeof block !== 'object') continue
+        const type = typeof block.type === 'string' ? block.type : ''
+        if (!ANTHROPIC_CACHEABLE_BLOCKS.has(type)) continue
+        if (type === 'text' && !block.text) continue
+        const nextContent = content.slice()
+        nextContent[j] = { ...block, cache_control: { type: 'ephemeral' } }
+        const out = ms.slice()
+        out[i] = { ...msg, content: nextContent } as Wire
+        return out
+      }
+    }
+  }
+  return ms
+}
+
 /** Pure request builder for stream(): no fetch, no side effects, unit-testable. */
 export function buildStreamRequest(
   e: Ep,
@@ -49,8 +97,10 @@ export function buildStreamRequest(
     Object.assign(h, endpointAuthHeaders(e, 'x-api-key'))
     h['anthropic-version'] = '2023-06-01'
     h['anthropic-dangerous-direct-browser-access'] = 'true'
-    const maxTokens = o.max ?? o.cap ?? 4096
-    body = { model: e.model, max_tokens: maxTokens, stream: true, messages: ms }
+    const reported = e.modelEffortSource?.[e.model] ? e.modelEfforts?.[e.model] ?? [] : undefined
+    const effortOn = !!(o.effort && o.effort.toLowerCase() !== 'off' && reported?.includes(o.effort) && supportsEffort(e.model, 'anthropic', reported))
+    const maxTokens = o.max ?? o.cap ?? (effortOn ? 16384 : 8192)
+    body = { model: e.model, max_tokens: maxTokens, stream: true, messages: withAnthropicHistoryCache(ms) }
     if (availableTools.length) {
       // Mark the last tool definition ephemeral so Anthropic caches the full
       // tool-schema prefix across multi-turn chats and tool-loop rounds.
@@ -63,8 +113,6 @@ export function buildStreamRequest(
     if (sys) {
       body.system = [{ type: 'text', text: sys, cache_control: { type: 'ephemeral' } }]
     }
-    const reported = e.modelEffortSource?.[e.model] ? e.modelEfforts?.[e.model] ?? [] : undefined
-    const effortOn = !!(o.effort && o.effort.toLowerCase() !== 'off' && reported?.includes(o.effort) && supportsEffort(e.model, 'anthropic', reported))
     // Reported effort uses adaptive thinking. Without it, direct Anthropic
     // keeps its own default thinking behaviour, so no thinking field is sent.
     if (effortOn) {
@@ -98,7 +146,10 @@ export function buildStreamRequest(
     // Helpers and connection tests pass their ceiling as `cap`; it must apply
     // to OpenAI-compatible requests too, not only Anthropic's max_tokens.
     const maxTokens = o.max ?? o.cap
-    if (maxTokens != null) body.max_tokens = maxTokens
+    if (maxTokens != null) {
+      if (usesMaxCompletionTokens(base, e.model, publishedParams)) body.max_completion_tokens = maxTokens
+      else body.max_tokens = maxTokens
+    }
     if (o.temp != null && tempOk) body.temperature = o.temp
     if (o.topp != null && topPOk) body.top_p = o.topp
     const reportedOpen = e.modelEffortSource?.[e.model] ? e.modelEfforts?.[e.model] ?? [] : undefined

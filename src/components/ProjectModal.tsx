@@ -76,7 +76,7 @@ export function ProjectModal({ close, project }: { close: () => void; project?: 
                   <FileText size={14} className="shrink-0 text-mu" />
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
                   <span className="shrink-0 text-mu">{f.size}{f.text ? '' : ' · name only'}</span>
-                  <button title="Remove file" onClick={() => setFiles((prev) => prev.filter((x) => x.id !== f.id))} className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:text-er"><X size={13} /></button>
+                  <button type="button" aria-label={`Remove ${f.name}`} title="Remove file" onClick={() => setFiles((prev) => prev.filter((x) => x.id !== f.id))} className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:text-er"><X size={13} /></button>
                 </li>
               ))}
             </ul>

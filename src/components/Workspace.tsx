@@ -666,7 +666,7 @@ export function WorkspaceCard({ msg, live, workspace, selectedRevisionId, onOpen
           ) : (
             <span className="flex min-w-0 flex-1 items-center gap-1">
               <span className="truncate font-medium">{workspace.name}</span>
-              <button title="Rename workspace" onClick={() => { setNameDraft(workspace.name); setRenaming(true) }} className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:bg-hov hover:text-tx"><Pencil size={12} /></button>
+              <button type="button" aria-label="Rename workspace" title="Rename workspace" onClick={() => { setNameDraft(workspace.name); setRenaming(true) }} className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:bg-hov hover:text-tx"><Pencil size={12} /></button>
             </span>
           )}
           <span className="hidden shrink-0 text-xs text-mu sm:inline">

@@ -479,7 +479,7 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
     run: async ({ url }) => { if (typeof url !== 'string') throw Error('url must be a string'); return formatPage(await fetchPage(url)) } },
   ask: { description: 'Pause and ask the user one focused question when the answer changes what you do next. Offer 2-6 short options when enumerable; never ask in prose instead.', parameters: { type: 'object', properties: { question: textArg('One complete question.'), options: { type: 'array', maxItems: 6, description: 'Short choices.', items: textArg('Choice.') }, allowText: { type: 'boolean', description: 'Allow custom text (default true).' } }, required: ['question'], additionalProperties: false }, run: () => { throw Error('Questions need the chat interface.') } },
   uuid: { description: 'Generate a random UUID.', parameters: { type: 'object', properties: {}, additionalProperties: false }, run: () => crypto.randomUUID() },
-  random: { description: 'Random integer in [min, max].', parameters: { type: 'object', properties: { min: { type: 'number' }, max: { type: 'number' } }, additionalProperties: false }, run: ({ min = 1, max = 100 }) => { if (!Number.isInteger(min) || !Number.isInteger(max) || max < min) throw Error('min and max must be ordered integers'); return min + Math.floor(Math.random() * (max - min + 1)) } },
+  random: { description: 'Random integer in [min, max].', parameters: { type: 'object', properties: { min: { type: 'integer' }, max: { type: 'integer' } }, additionalProperties: false }, run: ({ min = 1, max = 100 }) => { if (!Number.isInteger(min) || !Number.isInteger(max) || max < min) throw Error('min and max must be ordered integers'); return min + Math.floor(Math.random() * (max - min + 1)) } },
   hash: { description: 'SHA-256 hash of text.', parameters: { type: 'object', properties: { text: textArg('Text.') }, required: ['text'], additionalProperties: false }, run: async ({ text }) => { if (typeof text !== 'string') throw Error('text must be a string'); const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('') } },
   location: { description: 'Approximate device coordinates (geolocation or IP fallback).', parameters: { type: 'object', properties: {}, additionalProperties: false }, run: () => readApproximateLocation() },
   memory: { description: 'Manage durable local memories. Proactively `add` lasting user facts/preferences (unless Intentional mode); one call per memory, standalone sentence + specific category. Use `search`/`list` for exact ids before update/delete. Never store secrets.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'search', 'add', 'update', 'delete'] }, id: textArg('Exact id (update/delete).'), text: textArg('Standalone sentence (add/update).'), category: textArg('Specific category (add/update).'), query: textArg('Filter or search query.') }, required: ['action'], additionalProperties: false }, run: ({ action }) => `Memory handler unavailable for action: ${action}` },
@@ -500,19 +500,24 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
     },
     run: () => { throw Error('A skill can only be created from the chat.') },
   },
-  navigate: { description: 'Return an internal link for an app page (appearance, theme, endpoints, tools, memory, widgets, stats, prompts, playlists, commands, shortcuts, data, chat).', parameters: { type: 'object', properties: { destination: textArg('App page or setting.') }, required: ['destination'], additionalProperties: false }, run: ({ destination }) => {
+  navigate: { description: 'Return an internal link for an app page (appearance, theme, endpoints, tools, skills, workspace, mcp, voice, memory, widgets, stats, prompts, playlists, commands, shortcuts, features, chats, library, arena, data, advanced, chat).', parameters: { type: 'object', properties: { destination: textArg('App page or setting.') }, required: ['destination'], additionalProperties: false }, run: ({ destination }) => {
     if (typeof destination !== 'string' || !destination.trim()) throw Error('Provide a page or setting name.')
     const key = destination.toLowerCase().trim()
     const destinations: Record<string, [string, string]> = {
       chat: ['Chat', '#chat'], home: ['Chat', '#chat'], 'new chat': ['Chat', '#chat'],
       settings: ['Settings', '#settings/eps'], endpoints: ['Endpoints', '#settings/eps'], models: ['Endpoints', '#settings/eps'], providers: ['Endpoints', '#settings/eps'],
-      prompts: ['Qualities', '#settings/prompts'], playlists: ['Playlists', '#settings/pls'], routes: ['Playlists', '#settings/pls'], commands: ['Commands', '#settings/cmds'],
-      tools: ['Tools', '#settings/tools'], memory: ['Memory', '#settings/memory'], widgets: ['Widgets', '#settings/widgets'], stats: ['Stats', '#settings/stats'], usage: ['Stats', '#settings/stats'],
+      features: ['Features', '#settings/features'], prompts: ['Qualities', '#settings/prompts'], qualities: ['Qualities', '#settings/prompts'],
+      skills: ['Skills', '#settings/skills'], playlists: ['Playlists', '#settings/pls'], routes: ['Playlists', '#settings/pls'], commands: ['Commands', '#settings/cmds'],
+      workspace: ['Workspace', '#settings/workspace'], tools: ['Tools', '#settings/tools'], mcp: ['MCP', '#settings/mcp'],
+      memory: ['Memory', '#settings/memory'], widgets: ['Widgets', '#settings/widgets'], library: ['Library', '#settings/library'],
+      chats: ['Chats', '#settings/chats'], voice: ['Voice', '#settings/voice'], arena: ['Arena', '#settings/arena'],
+      stats: ['Stats', '#settings/stats'], usage: ['Stats', '#settings/stats'],
       shortcuts: ['Shortcuts', '#settings/keys'], keyboard: ['Shortcuts', '#settings/keys'], appearance: ['Appearance', '#settings/look'], theme: ['Appearance · Theme', '#settings/look'], colors: ['Appearance · Theme', '#settings/look'], fonts: ['Appearance · Fonts', '#settings/look'],
-      data: ['Data controls', '#settings/data'], privacy: ['Data controls', '#settings/data'],
+      data: ['Data controls', '#settings/data'], privacy: ['Data controls', '#settings/data'], sync: ['Data controls', '#settings/data'], backup: ['Data controls', '#settings/data'],
+      advanced: ['Advanced', '#settings/adv'],
     }
     const match = destinations[key]
-    if (!match) throw Error(`Unknown app destination: ${destination}. Ask for a page such as Appearance, Endpoints, Tools, Memory, or Chat.`)
+    if (!match) throw Error(`Unknown app destination: ${destination}. Ask for a page such as Appearance, Endpoints, Tools, Skills, Memory, or Chat.`)
     return `[${match[0]}](${match[1]})`
   } },
   prompt_chip: { description: 'Offer a short follow-up button below your reply when helpful. Omit for closed questions; never combine with inline_poll.', parameters: { type: 'object', properties: { label: textArg('Button label.'), prompt: textArg('Request to send.') }, required: ['label', 'prompt'], additionalProperties: false }, run: ({ label }) => `Follow-up ready: ${label}` },

@@ -199,3 +199,29 @@ test('stopping a research card dispatches the message queued behind it', async (
   assert.equal(s().chats[0].msgs[1].research.status, 'stopped')
   assert.equal(s().queued.a.length, 0, 'the queued message is dispatched, not stranded')
 })
+
+test('chatOp clear wipes messages, compaction, bookmarks, forks, queued turns and revert state', () => {
+  const s = () => useS.getState()
+  useS.setState({
+    chats: [{
+      id: 'a', title: 'A',
+      msgs: [{ id: 'u1', r: 'user', t: 'hi' }, { id: 'a1', r: 'assistant', t: 'hello' }],
+      compact: { through: 'a1', summary: 'handoff', at: 1 },
+      bookmarks: ['a1'],
+      fork: { id: 'f1', at: 'u1', branches: [] },
+    }],
+    chat: 'a',
+    busy: true,
+    busyChats: { a: true },
+    queued: { a: [{ v: 'next', att: [] }] },
+    revert: { chat: 'a', mid: 'u1', att: [] },
+  })
+  s().chatOp('a', 'clear')
+  assert.deepEqual(s().chats[0].msgs, [])
+  assert.equal(s().chats[0].compact, undefined)
+  assert.equal(s().chats[0].bookmarks, undefined)
+  assert.equal(s().chats[0].fork, undefined)
+  assert.equal(s().busy, false)
+  assert.equal(s().queued.a, undefined)
+  assert.equal(s().revert, null)
+})

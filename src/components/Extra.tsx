@@ -22,6 +22,8 @@ import { encryptBackup, decryptBackup, isEncryptedBackup } from '../storage/back
 import { SyncBox } from './SyncBox'
 import { DEVICE_SYNC_ENABLED } from '../storage/syncRuntime'
 import { useVaultLocked, vaultLocked } from '../storage/vaultRuntime'
+import { durableUsage, durableEraseAll } from '../storage/durable'
+import { compactDurable, beginDurableErase } from '../storage/boot'
 import { runPool, withDeadline } from '../concurrency'
 
 /* A connection test is a real (tiny) completion request. Four at a time makes
@@ -209,7 +211,7 @@ function StorageBox() {
   const [note, setNote] = useState('')
   const refresh = useCallback(() => {
     void storageUsage().then(setInfo)
-    void import('../storage/durable').then(({ durableUsage }) => durableUsage().then(setDurable).catch(() => {}))
+    void durableUsage().then(setDurable).catch(() => {})
     try { setQuotaFull(localStorage.getItem(QUOTA_FLAG) != null) } catch { /* ignore */ }
   }, [])
   useEffect(() => {
@@ -218,11 +220,11 @@ function StorageBox() {
     // so a streamed reply must not tear down and rebuild the interval.
     let live = true
     void storageUsage().then((v) => { if (live) setInfo(v) })
-    void import('../storage/durable').then(({ durableUsage }) => durableUsage().then((v) => { if (live) setDurable(v) }).catch(() => {}))
+    void durableUsage().then((v) => { if (live) setDurable(v) }).catch(() => {})
     try { setQuotaFull(localStorage.getItem(QUOTA_FLAG) != null) } catch { /* ignore */ }
     // Background compaction every 5 min: prune the durable mirror.
     const timer = setInterval(() => {
-      void import('../storage/boot').then(({ compactDurable }) => compactDurable(useS.getState().chats as never).catch(() => null))
+      void compactDurable(useS.getState().chats as never).catch(() => null)
     }, 300_000)
     return () => { live = false; clearInterval(timer) }
   }, [])
@@ -233,7 +235,7 @@ function StorageBox() {
       <Btn v="soft" onClick={refresh}>Refresh</Btn>
       <Btn v="soft" onClick={() => { setNote(compactStorage()); refresh() }}>Compact</Btn>
       <Btn v="soft" onClick={() => {
-        void import('../storage/boot').then(({ compactDurable }) => compactDurable(useS.getState().chats as never).then((r) => setNote(`Durable compaction: ${(r.freedChars / 1024).toFixed(1)} KB freed${r.droppedChats ? `, ${r.droppedChats} expired chats removed` : ''}.`)).catch(() => setNote('Durable compaction failed.')))
+        void compactDurable(useS.getState().chats as never).then((r) => setNote(`Durable compaction: ${(r.freedChars / 1024).toFixed(1)} KB freed${r.droppedChats ? `, ${r.droppedChats} expired chats removed` : ''}.`)).catch(() => setNote('Durable compaction failed.'))
       }}>Compact durable</Btn>
       {quotaFull && <span className="basis-full text-xs text-er">The last save was interrupted or did not fit. Export a backup, then free space or check browser storage permissions.</span>}
       {note && <span className="basis-full text-xs text-mu">{note}</span>}
@@ -597,9 +599,7 @@ export function DataTab() {
         // mirror would otherwise recreate what we are about to delete.
         try { await useS.persist.clearStorage() } catch { try { localStorage.removeItem('byok.v1') } catch { /* ignore */ } }
         for (const k of ['byok.sync.token', 'byok.sync.auto', 'byok.sync.last']) { try { localStorage.removeItem(k) } catch { /* ignore */ } }
-        const { beginDurableErase } = await import('../storage/boot')
         await beginDurableErase()
-        const { durableEraseAll } = await import('../storage/durable')
         await durableEraseAll().catch(() => {})
         location.reload()
       })() }} />}

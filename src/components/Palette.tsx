@@ -123,7 +123,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
           {!L.length && <p className="px-3 py-6 text-center text-sm text-mu">No matches. Try a shorter search.</p>}
         </div>
       </DialogPanel>
-      {clearChat && <Confirm title="Clear this chat’s messages?" text="All messages in this chat will be permanently removed. The chat itself will remain." ok="Clear messages" close={() => setClearChat('')} run={() => { const st = useS.getState(); st.patch({ chats: st.chats.map(c => c.id === clearChat ? { ...c, msgs: [] } : c) }); close() }} />}
+      {clearChat && <Confirm title="Clear this chat’s messages?" text="All messages in this chat will be permanently removed. The chat itself will remain." ok="Clear messages" close={() => setClearChat('')} run={() => { useS.getState().chatOp(clearChat, 'clear'); close() }} />}
     </Modal>
   )
 }

@@ -13,3 +13,44 @@ test('the OpenAI-compatible request honors the output cap like Anthropic does', 
   const an = buildStreamRequest({ ...ep, type: 'anthropic' }, '', [{ role: 'user', content: 'hi' }], [], { cap: 24 }).body
   assert.equal(an.max_tokens, 24)
 })
+
+test('OpenAI reasoning/GPT-5 models and published params use max_completion_tokens', () => {
+  const o3 = buildStreamRequest({ ...ep, url: 'https://api.openai.com/v1', model: 'o3-mini' }, '', [{ role: 'user', content: 'hi' }], [], { max: 2048 }).body
+  assert.equal(o3.max_completion_tokens, 2048)
+  assert.equal(o3.max_tokens, undefined)
+
+  const gpt5 = buildStreamRequest({ ...ep, url: 'https://api.openai.com/v1', model: 'gpt-5-mini' }, '', [{ role: 'user', content: 'hi' }], [], { cap: 128 }).body
+  assert.equal(gpt5.max_completion_tokens, 128)
+  assert.equal(gpt5.max_tokens, undefined)
+
+  const published = buildStreamRequest({ ...ep, modelParams: { m: ['max_completion_tokens'] } }, '', [{ role: 'user', content: 'hi' }], [], { max: 512 }).body
+  assert.equal(published.max_completion_tokens, 512)
+  assert.equal(published.max_tokens, undefined)
+})
+
+test('Anthropic defaults max_tokens sensibly and caches multi-turn history without mutating input', () => {
+  const anEp = {
+    ...ep,
+    type: 'anthropic',
+    url: 'https://api.anthropic.com/v1',
+    model: 'claude-sonnet-4-5',
+    modelEfforts: { 'claude-sonnet-4-5': ['low', 'medium', 'high'] },
+    modelEffortSource: { 'claude-sonnet-4-5': 'auto' },
+  }
+  const normal = buildStreamRequest(anEp, 'sys', [{ role: 'user', content: 'hi' }]).body
+  assert.equal(normal.max_tokens, 8192)
+  assert.equal(normal.messages[0].content, 'hi', 'single-turn history does not add a history cache breakpoint')
+
+  const thinking = buildStreamRequest(anEp, 'sys', [{ role: 'user', content: 'hi' }], [], { effort: 'high' }).body
+  assert.equal(thinking.max_tokens, 16384)
+
+  const msgs = [
+    { role: 'user', content: 'First question' },
+    { role: 'assistant', content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'text', text: 'First answer' }] },
+    { role: 'user', content: 'Follow up' },
+  ]
+  const multi = buildStreamRequest(anEp, 'sys', msgs).body
+  assert.deepEqual(multi.messages[1].content[1].cache_control, { type: 'ephemeral' })
+  assert.equal(multi.messages[1].content[0].cache_control, undefined, 'thinking blocks are skipped for cache_control')
+  assert.equal(msgs[1].content[1].cache_control, undefined, 'caller message array is not mutated')
+})

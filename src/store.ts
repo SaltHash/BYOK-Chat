@@ -20,6 +20,7 @@ import { generateImages, normImageGen, BLANK_IMAGE_GEN, imageSummary, type Image
 import { runCodeWithSandbox, codeLanguagesOf, formatCodeResult, normCodeRun, BLANK_CODE_RUN, type CodeRunPrefs, type CodeLang } from './codesandbox'
 import type { EndpointAuth } from './endpointAuth'
 import { blobPut } from './storage/durable'
+import { dropAttachmentBytes, persistAttachmentBytes } from './storage/boot'
 import { normVoice, BLANK_VOICE, type VoicePrefs } from './voice'
 import { DEFAULT_SKILL_STATE, normSkills, getSkillInstructions, validateCustomSkill, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState } from './skills'
 import { withPinnedStandIn } from './pinnedWire'
@@ -966,7 +967,7 @@ type S = {
   del: (k: Kind, id: string) => void
   move: (k: Kind, id: string, d: number) => void
   newChat: (temporary?: boolean) => void
-  chatOp: (id: string, op: 'pin' | 'del' | 'archive') => void
+  chatOp: (id: string, op: 'pin' | 'del' | 'archive' | 'clear') => void
   /** Restore the chat removed by the last permanent delete. */
   undoDelete: () => void
   /** Pin an assistant reply (one per chat) and keep it in the model context. */
@@ -1227,7 +1228,7 @@ export const highestEffortOf = (e: Ep): string => {
 /* The level a helper runs at when nothing is configured. The three decision
  * helpers pin the cheapest level their model reports so background routing
  * stays cheap; titles and handoffs leave the choice to the provider. */
-const HELPER_AUTO_EFFORT: Record<HelperTask, 'lowest' | ''> = { cls: 'lowest', recall: 'lowest', title: '', compact: '', page: 'lowest' }
+const HELPER_AUTO_EFFORT: Record<HelperTask, 'lowest' | ''> = { cls: 'lowest', recall: 'lowest', title: 'lowest', compact: '', page: 'lowest' }
 export const helperAutoEffort = (task: HelperTask, e: Ep): string => (HELPER_AUTO_EFFORT[task] === 'lowest' ? lowestEffortOf(e) : '')
 /** The reasoning level one helper call should pass: the configured level when
  *  the helper's model reports it, otherwise that helper's automatic level. */
@@ -1279,7 +1280,7 @@ const commitPendingDelete = () => {
   pendingDelete = null
   if (!gone) return
   if (gone.chat.msgs.length) {
-    void import('./storage/boot').then(({ dropAttachmentBytes }) => dropAttachmentBytes(gone.chat.msgs).catch(() => {})).catch(() => {})
+    void dropAttachmentBytes(gone.chat.msgs).catch(() => {})
   }
   useS.setState((s) => (s.undo?.chat.id === gone.chat.id ? { undo: null, ...(s.notice?.undo ? { notice: null } : {}) } : {}))
 }
@@ -3474,6 +3475,29 @@ export const useS = create<S>()(
         }),
         chatOp: (id, op) => {
           let undo: S['undo'] = null
+          if (op === 'clear') {
+            const before = get()
+            const target = before.chats.find((c) => c.id === id)
+            if (!target) return
+            const far = runs.get(id)
+            if (far) { far.stopped = true; far.ctl?.abort(); runs.delete(id) }
+            cancelToolApprovals(id)
+            cancelUserQuestions(id)
+            if (target.msgs.length) void dropAttachmentBytes(target.msgs).catch(() => {})
+            set((s) => {
+              const busyChats = { ...s.busyChats }
+              const doneChats = { ...(s.doneChats ?? {}) }
+              const queued = { ...(s.queued ?? {}) }
+              const runJournal = { ...(s.runJournal ?? {}) }
+              delete busyChats[id]; delete doneChats[id]; delete queued[id]; delete runJournal[id]
+              return {
+                chats: s.chats.map((c) => c.id === id ? { ...c, msgs: [], compact: undefined, bookmarks: undefined, fork: undefined } : c),
+                busyChats, busy: Object.keys(busyChats).length > 0, doneChats, queued, runJournal,
+                ...(s.revert?.chat === id ? { revert: null } : {}),
+              }
+            })
+            return
+          }
           if (op === 'del') {
             const before = get()
             const gone = before.chats.find((c) => c.id === id)
@@ -3610,7 +3634,7 @@ export const useS = create<S>()(
             um.explicitTokens = est(um.full)
             // Attachment bytes live in durable blob storage; a research turn
             // is stored like any other message, so keep the files with it.
-            if (namedAtt.some((a) => a.data || a.text)) void import('./storage/boot').then(({ persistAttachmentBytes }) => persistAttachmentBytes(um.id, namedAtt).catch(() => {})).catch(() => {})
+            if (namedAtt.some((a) => a.data || a.text)) void persistAttachmentBytes(um.id, namedAtt).catch(() => {})
             const mid = uid()
             const rq: ResearchState = { id: uid(), query: researchQuery, tier: null, status: 'tier-pick', steps: [], startedAt: Date.now(), ...(namedAtt.length ? { files: namedAtt.map((a) => a.name) } : {}) }
             set((st) => {
@@ -3713,7 +3737,7 @@ export const useS = create<S>()(
           if (pre.err) return warn(pre.err)
           // Attachment bytes are only worth writing once the message is really
           // going to be stored (a failed plan must not leave orphan blobs).
-          void import('./storage/boot').then(({ persistAttachmentBytes }) => persistAttachmentBytes(um.id, files).catch(() => {})).catch(() => {})
+          void persistAttachmentBytes(um.id, files).catch(() => {})
           um.ctx = []
           // Every attachment with extracted text (txt, PDF text layer, Office
           // docs, transcripts, OCR) rides inline in a delimited section that
@@ -3918,7 +3942,7 @@ export const useS = create<S>()(
           const gone = owner && at >= 0 ? owner.msgs[at] : undefined
           const anchor = owner?.compact ? owner.msgs.findIndex((m) => m.id === owner.compact!.through) : -1
           const staleCompact = !!owner?.compact && anchor >= 0 && at <= anchor
-          if (gone?.att?.length) void import('./storage/boot').then(({ dropAttachmentBytes }) => dropAttachmentBytes([gone]).catch(() => {})).catch(() => {})
+          if (gone?.att?.length) void dropAttachmentBytes([gone]).catch(() => {})
           set((s) => ({
             chats: s.chats.map((c) => ({
               ...c,

@@ -9,7 +9,7 @@
  * - The main localStorage value is only an index/settings row. Chat rows are
  *   validated independently and the index is rebuilt when it is damaged, so a
  *   bad record or interrupted write cannot block the whole app. */
-import { durableGetChats, durableGetWorkspaces, durablePutChats, durablePutWorkspaces, durableSetMeta, durableGetMeta, blobDel, blobPut, blobGet, splitPersistedForDurable, compactChatsForDurable } from './durable'
+import { durableGetChats, durableGetWorkspaces, durablePutChats, durablePutWorkspaces, durableSetMeta, durableGetMeta, durableUsage, blobDel, blobPut, blobGet, splitPersistedForDurable, compactChatsForDurable } from './durable'
 import { CHAT_SHARD_PREFIX, pruneChatForPersist, QUOTA_FLAG, reportStorageFailure, reportStorageRecovery, STORE_VERSION, withoutExpiredTemps } from '../persistence'
 
 const CHATS_DEBOUNCE_MS = 1200
@@ -295,7 +295,6 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
         patch({ chats })
       }
     }
-    const { durableUsage } = await import('./durable')
     const u = await readWithin(durableUsage(), 2500).catch(() => null)
     return { migrated, restoredBlobs, backend: u?.backend ?? 'memory' }
   } catch {

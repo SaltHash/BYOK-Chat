@@ -33,6 +33,8 @@ test('registered handlers execute with validated arguments and return structured
       ['search', { query: 'Fedora' }, /https:\/\/fedoraproject\.org/], ['uuid', {}, /^[\da-f-]{36}$/i], ['random', { min: 4, max: 4 }, /^4$/],
       ['hash', { text: 'hello' }, /^2cf24dba/], ['location', {}, /^12\.3457, -23\.4568$/],
       ['navigate', { destination: 'theme' }, /^\[Appearance · Theme\]\(#settings\/look\)$/],
+      ['navigate', { destination: 'skills' }, /^\[Skills\]\(#settings\/skills\)$/],
+      ['navigate', { destination: 'mcp' }, /^\[MCP\]\(#settings\/mcp\)$/],
     ]
     for (const [name, args, expected] of cases) {
       const result = await executeTool({ id: `call-${name}`, name, arguments: JSON.stringify(args) }, enabled)

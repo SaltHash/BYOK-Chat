@@ -124,7 +124,7 @@ export function Card({ icon: I, title, sub, right, open0, open, onOpenChange, ha
           aria-expanded={hasBody ? o : undefined}
           aria-controls={hasBody ? bodyId : undefined}
           onClick={hasBody ? () => setO(!o) : undefined}
-          onKeyDown={hasBody ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setO(!o) } } : undefined}
+          onKeyDown={hasBody ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setO(!o) } } : undefined}
           className={cx('group/card flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ac/40', hasBody && 'cursor-pointer')}
         >
           <I size={16} aria-hidden="true" className={cx('shrink-0 transition-colors', muted ? 'text-mu/50' : 'text-mu', hasBody && 'group-hover/card:text-tx')} />
