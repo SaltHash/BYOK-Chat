@@ -1602,6 +1602,11 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
       // dispatch the final line instead of dropping it.
       const tail = buf + d.decode()
       if (tail) handle(tail)
+      // A 200 stream that ends without a single usable event (empty body,
+      // keep-alives only, or only `[DONE]`) is a transport failure, not a
+      // finished reply: raise it inside this try so the one non-streaming
+      // fallback below gets its chance.
+      if (!all && !calls.size) throw withCode('Empty response', 'empty_response', { retryable: true })
     }
   } catch (error) {
     /* Some gateways reject or garble their SSE transport while accepting the

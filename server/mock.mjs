@@ -87,7 +87,9 @@ function scriptChunks(step, ctx) {
   // A raw entry is the escape hatch: an SSE string is written as-is, an object
   // is a chunk of any shape the app may grow to understand.
   for (const raw of step.raw) {
-    if (typeof raw === 'string' && /^data:/.test(raw)) out.push(raw)
+    // A raw `data:` entry is appended verbatim, so it must end its own SSE
+    // event; otherwise the next chunk joins the same line and both are lost.
+    if (typeof raw === 'string' && /^data:/.test(raw)) out.push(raw.endsWith('\n\n') ? raw : `${raw.replace(/\n*$/, '')}\n\n`)
     else push(typeof raw === 'string' ? sse(raw) : raw)
   }
   out.push(sse(finish(step.finish === 'length' ? 'length' : step.tools.length ? 'tool_calls' : 'stop')))
