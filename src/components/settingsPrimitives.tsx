@@ -15,36 +15,33 @@ export function Anchor({ id, children }: { id: string; children: ReactNode }) {
   return <div id={settingDomId(id)} data-anchor={id} className="scroll-mt-6">{children}</div>
 }
 
-/** A titled group of related settings inside a tab. It sits directly on the
- *  settings surface: no card, no fill. The heading shares a rule that runs to
- *  the right edge, and hairline dividers separate its rows. */
+/** A titled group of related settings inside a tab. Renders a clean heading
+ *  above a calm, softly surfaced container with hairline row dividers so each
+ *  logical group reads at a glance without heavy nested boxes. */
 export function Section({ title, hint, children }: { title?: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <section className="settings-section">
       {(title || hint) && (
-        <header className="mb-1">
+        <header className="mb-3 px-0.5">
           {title && (
-            <div className="flex items-center gap-3">
-              <h4 className="font-display text-[17px] font-semibold leading-6 tracking-[-0.01em] text-tx">{title}</h4>
-              <span aria-hidden="true" className="h-px min-w-4 flex-1 bg-bor" />
-            </div>
+            <h4 className="font-display text-[15px] font-semibold leading-6 tracking-[-0.01em] text-tx">{title}</h4>
           )}
-          {hint && <p className={cx('max-w-[68ch] text-[13px] leading-relaxed text-mu', title && 'mt-1')}>{hint}</p>}
+          {hint && <p className={cx('max-w-[68ch] text-[13px] leading-relaxed text-mu', title && 'mt-0.5')}>{hint}</p>}
         </header>
       )}
-      <div className="settings-section-body divide-y divide-bor/55">{children}</div>
+      <div className="settings-section-body divide-y divide-bor/55 rounded-xl border border-bor/70 bg-surf/45 px-4 sm:px-5">{children}</div>
     </section>
   )
 }
 
 /** Label on the left, control on the right. The shared shape for settings.
- *  Rows sit on the page surface with space instead of nested boxes; the
+ *  Rows sit inside their section surface with clear typographic hierarchy; the
  *  controls move under the label when the pane is narrow. */
 export function SettingRow({ label, hint, children, className = '' }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <div className={cx('grid min-h-12 gap-x-6 gap-y-2.5 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center', className)}>
       <div className="min-w-0">
-        <div className="text-sm leading-5 text-tx">{label}</div>
+        <div className="text-sm font-medium leading-5 text-tx">{label}</div>
         {hint && <p className="mt-1 max-w-[62ch] text-xs leading-relaxed text-mu">{hint}</p>}
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">{children}</div>

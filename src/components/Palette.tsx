@@ -45,7 +45,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     ...s.chats.filter((c) => s.busyChats?.[c.id] !== true).map((c) => action(MessageSquare, c.title, 'Chat', `chat conversation ${c.title}`, () => s.patch({ chat: c.id }))),
     ...s.eps.flatMap((e) => modelsOf(e).map((model) => action(Cpu, modelNameOf(e, model), e.name, `model ${modelNameOf(e, model)} ${model} ${e.name} provider endpoint switch select`, () => s.patch({ sel: { k: 'ep', id: e.id, model } })))),
     ...(featOn(s, 'playlists') ? s.pls.map((p) => action(Cpu, p.name, 'Playlist', `playlist model route ${p.name}`, () => s.patch({ sel: { k: 'pl', id: p.id } }))) : []),
-    action(Settings, 'Open settings', 'Action', 'preferences configure options', () => cfg('eps')),
+    action(Settings, 'Open settings', 'Action', 'preferences configure options overview atlas all settings', () => cfg('overview')),
     action(Settings, 'Close settings', 'Action', 'dismiss settings', () => cfg('')),
     action(PanelRight, 'Toggle widgets panel', 'Action', 'sidebar widgets panel show hide', () => (featOn(s, 'widgets') ? s.patch({ rail: !s.rail }) : cfg('features#feature-widgets'))),
     action(Maximize2, 'Toggle sidebar', 'Action', 'navigation chats sidebar show hide', toggleSide),

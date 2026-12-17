@@ -737,7 +737,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
       </div>
       )}
       <div className="flex items-center gap-1">
-        <Btn icon={Settings} className="flex-1 justify-start" onClick={() => cfg('eps')}>Settings</Btn>
+        <Btn icon={Settings} className="flex-1 justify-start" onClick={() => cfg('overview')}>Settings</Btn>
         <Btn icon={showArchived ? ArchiveRestore : Archive} title={showArchived ? 'Back to chats' : 'Show archived chats'} aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)} />
         <span ref={themeTriggerRef} className="inline-flex"><Btn icon={Palette} title={`Theme: ${THEMES[themeKeyOf(s)]} · Shift-click to cycle`} aria-haspopup="menu" aria-expanded={!!themeMenu} onClick={(e) => {
           // Shift-click keeps the old gesture: cycle to the next theme.

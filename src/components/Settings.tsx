@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { X, Plus, Trash2, ArrowUp, ArrowDown, CornerDownRight, Eye, EyeOff, Play, Download, Upload, Check, CircleX, Cpu, Route, GripVertical, ListMusic, TrendingUp, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, Library, LayoutTemplate, Share2, Plug, Star, Search } from 'lucide-react'
+import { X, Plus, Trash2, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, ChevronRight, CornerDownRight, Eye, EyeOff, Play, Download, Upload, Check, CircleX, Cpu, Route, GripVertical, ListMusic, TrendingUp, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, Library, LayoutTemplate, LayoutGrid, Share2, Plug, Star, Search, Clock } from 'lucide-react'
 
 import { useS, useSConfig, FEATURES, LIBRARY_ITEMS, FEATURE_TABS, FEATURE_WIDGETS, DEFAULT_LIBRARY_SHOW, DEFAULT_ADVANCED, featOn, normDocs, usable, normLogDetail, modelsOf, modelNameOf, helperRef, GENERAL_PROMPT_TEXT, STARTUP_MODES, normStartup, PROMPT_RECALL_MODES, normPromptRecall, uid, REPLY_METRICS, DEFAULT_REPLY_STATS, type ReplyMetric, type ReplyModelLabel, type FeatureId, type DocPrefs } from '../store'
 import { can } from '../engine'
@@ -8,7 +8,7 @@ import { SKILL_SOURCES, installListing, loadSkillCatalog, searchListings, type S
 import { findDuplicatePairs, mergeMemory } from '../recall'
 
 import { CI, WIDGETS, KEYS } from '../meta'
-import { SETTINGS_TABS, SETTINGS_GROUPS, SETTINGS_TAB_HINTS, visibleTabs, searchSettings, splitSettingTarget, settingDomId } from '../settingsCatalog'
+import { SETTINGS_TABS, SETTINGS_GROUPS, SETTINGS_TAB_HINTS, visibleTabs, searchSettings, splitSettingTarget, settingDomId, linksForTab, groupForTab, type SettingsTabId } from '../settingsCatalog'
 import { normQualityFavs, type GlobalPrompt, type PromptQuality, type Quality } from '../flair'
 import { DataTab, KeysTab } from './Extra'
 
@@ -1250,41 +1250,71 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
 
 type SettingsResult = ReturnType<typeof searchSettings>[number]
 
-/** Grouped settings search results, shared by the desktop sidebar and the
- *  mobile dropdown. Section hits and individual setting hits are separated so
- *  a reader can tell a whole page from one control inside another page. */
-function SettingsSearchResults({ query, results, active, onActive, onOpen, onClear, compact = false }: {
+const QUICK_SEARCH_CHIPS = ['theme', 'api key', 'tools', 'backup', 'shortcuts', 'temporary'] as const
+
+const QUICK_TASKS: { target: string; title: string; sub: string; tab: SettingsTabId }[] = [
+  { target: 'eps#credentials', title: 'API keys & endpoints', sub: 'Connect or edit providers', tab: 'eps' },
+  { target: 'look#theme', title: 'Theme & typography', sub: 'Colors, mode and spacing', tab: 'look' },
+  { target: 'prompts#global-prompt', title: 'Global prompt & qualities', sub: 'Default tone and style', tab: 'prompts' },
+  { target: 'tools#tool-access', title: 'Tool access & search', sub: 'Permissions, search and code', tab: 'tools' },
+  { target: 'chats#temporary-chats', title: 'Replies & history', sub: 'Streaming, temp chats, docs', tab: 'chats' },
+  { target: 'data#local-backups', title: 'Backups & device sync', sub: 'Export, import and sync', tab: 'data' },
+]
+
+/** Full-stage live search view: replaces the cramped sidebar list so users see
+ *  section hints and a scannable 2-column grid of direct setting jumps. */
+function SettingsSearchStage({ query, results, active, onActive, onOpen, onClear, onSuggest }: {
   query: string
   results: SettingsResult[]
   active: number
   onActive: (i: number) => void
   onOpen: (target: string) => void
   onClear: () => void
-  compact?: boolean
+  onSuggest: (q: string) => void
 }) {
   if (!results.length) {
     return (
-      <div className={cx('px-3 text-center', compact ? 'py-4' : 'py-6')}>
-        <span aria-hidden="true" className="mx-auto grid size-8 place-items-center rounded-full bg-surf text-mu"><Search size={14} /></span>
-        <p className="mt-2 text-sm text-tx">No matches for “{query.trim()}”</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-mu">Try a shorter word like “theme”, “key” or “backup”.</p>
-        {!compact && <Btn v="soft" sm className="mt-3" onClick={onClear}>Clear search</Btn>}
+      <div className="mx-auto max-w-md py-14 text-center">
+        <span aria-hidden="true" className="mx-auto grid size-11 place-items-center rounded-2xl border border-bor bg-surf text-mu"><Search size={18} /></span>
+        <h3 className="mt-4 font-display text-lg font-semibold text-tx">No settings match “{query.trim()}”</h3>
+        <p className="mt-1 text-sm leading-relaxed text-mu">Try a shorter keyword or pick a common topic below.</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+          {QUICK_SEARCH_CHIPS.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              onClick={() => onSuggest(chip)}
+              className="rounded-full border border-bor bg-surf px-3 py-1 text-xs font-medium text-mu transition-colors hover:border-ac/50 hover:text-tx"
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
+        <Btn v="soft" sm className="mt-5" onClick={onClear}>Clear search</Btn>
       </div>
     )
   }
   const rows = results.map((result, i) => ({ ...result, i }))
-  const groups: [string, typeof rows][] = [
-    ['Sections', rows.filter((r) => r.section === 'Section')],
-    ['Settings', rows.filter((r) => r.section !== 'Section')],
-  ]
+  const sections = rows.filter((r) => r.section === 'Section')
+  const settings = rows.filter((r) => r.section !== 'Section')
   return (
-    <>
-      {groups.map(([label, items]) => items.length > 0 && (
-        <div key={label} className="pb-1">
-          <div className={cx('px-2.5 pb-1 text-[11px] font-semibold leading-4 text-mu', compact ? 'pt-1' : 'pt-2')}>{label}</div>
-          <div className="space-y-0.5">
-            {items.map((r) => {
-              const tabId = splitSettingTarget(r.target).tab
+    <div id="settings-results-stage" className="space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-bor pb-4">
+        <div>
+          <h3 className="font-display text-xl font-semibold tracking-[-0.015em] text-tx">
+            {results.length} {results.length === 1 ? 'result' : 'results'} for “{query.trim()}”
+          </h3>
+          <p className="mt-0.5 text-xs text-mu">Use ↑↓ to select, Enter to jump straight to the setting, or Esc to return.</p>
+        </div>
+        <Btn v="soft" sm onClick={onClear}>Clear search</Btn>
+      </div>
+
+      {sections.length > 0 && (
+        <section>
+          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wider text-mu">Sections</h4>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {sections.map((r) => {
+              const tabId = splitSettingTarget(r.target).tab as SettingsTabId
               const I = SETTINGS_TABS.find(([k]) => k === tabId)?.[2] ?? SlidersHorizontal
               const selected = active === r.i
               return (
@@ -1295,21 +1325,230 @@ function SettingsSearchResults({ query, results, active, onActive, onOpen, onCle
                   aria-current={selected ? 'true' : undefined}
                   onMouseEnter={() => onActive(r.i)}
                   onClick={() => onOpen(r.target)}
-                  className={cx('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50', selected ? 'bg-hov text-tx' : 'text-mu hover:bg-hov/60 hover:text-tx')}
+                  className={cx(
+                    'group flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
+                    selected ? 'border-ac/50 bg-hov/80 text-tx' : 'border-bor/75 bg-surf/55 text-tx hover:border-bor hover:bg-hov/50',
+                  )}
                 >
-                  <I size={15} aria-hidden="true" className={cx('shrink-0 transition-colors', selected ? 'text-ac' : 'text-mu')} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm leading-5"><HighlightMatch text={r.title} query={query} /></span>
-                    <span className="mt-0.5 block truncate text-[11px] leading-4 text-mu">{r.section === 'Section' ? 'Settings section' : r.section}</span>
+                  <span className={cx('grid size-8 shrink-0 place-items-center rounded-lg border transition-colors', selected ? 'border-ac/40 bg-ac/10 text-ac' : 'border-bor/70 bg-bg text-mu group-hover:text-tx')}>
+                    <I size={15} aria-hidden="true" />
                   </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium leading-5 text-tx"><HighlightMatch text={r.title} query={query} /></span>
+                    <span className="mt-0.5 block line-clamp-1 text-xs leading-4 text-mu">{SETTINGS_TAB_HINTS[tabId]}</span>
+                  </span>
+                  <ChevronRight size={14} aria-hidden="true" className={cx('mt-1 shrink-0 transition-transform', selected ? 'translate-x-0.5 text-ac' : 'text-mu/60 group-hover:translate-x-0.5 group-hover:text-tx')} />
                 </button>
               )
             })}
           </div>
+        </section>
+      )}
+
+      {settings.length > 0 && (
+        <section>
+          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wider text-mu">Individual settings</h4>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {settings.map((r) => {
+              const tabId = splitSettingTarget(r.target).tab as SettingsTabId
+              const I = SETTINGS_TABS.find(([k]) => k === tabId)?.[2] ?? SlidersHorizontal
+              const selected = active === r.i
+              return (
+                <button
+                  key={r.target}
+                  type="button"
+                  data-settings-result={r.i}
+                  aria-current={selected ? 'true' : undefined}
+                  onMouseEnter={() => onActive(r.i)}
+                  onClick={() => onOpen(r.target)}
+                  className={cx(
+                    'group flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
+                    selected ? 'border-ac/50 bg-hov/80 text-tx' : 'border-bor/65 bg-surf/45 text-tx hover:border-bor hover:bg-hov/50',
+                  )}
+                >
+                  <I size={15} aria-hidden="true" className={cx('shrink-0 transition-colors', selected ? 'text-ac' : 'text-mu group-hover:text-tx')} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium leading-5 text-tx"><HighlightMatch text={r.title} query={query} /></span>
+                    <span className="mt-0.5 block truncate text-[11px] leading-4 text-mu">{r.section}</span>
+                  </span>
+                  <ArrowRight size={13} aria-hidden="true" className={cx('shrink-0 transition-transform', selected ? 'translate-x-0.5 text-ac' : 'text-mu/50 group-hover:translate-x-0.5 group-hover:text-tx')} />
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+/** Visual Settings Atlas ("All settings"): every section organized as scannable
+ *  category cards with live status pills and direct one-click setting jumps so
+ *  any control can be reached without guessing which tab owns it. */
+function SettingsAtlas({ navGroups, visibleIds, recent, onOpen }: {
+  navGroups: { label: string; tabs: SettingsTabId[] }[]
+  visibleIds: Set<SettingsTabId>
+  recent: SettingsTabId[]
+  onOpen: (target: string) => void
+}) {
+  const epCount = useS((s) => s.eps.length)
+  const plCount = useS((s) => s.pls.length)
+  const cmdCount = useS((s) => s.cmds.length)
+  const memCount = useS((s) => s.memories.length)
+  const mcpCount = useS((s) => s.mcps.length)
+  const themeMode = useS((s) => s.themeMode)
+  const themeDark = useS((s) => s.themeDark)
+  const themeLight = useS((s) => s.themeLight)
+  const tempDefault = useS((s) => s.prefs.temporaryByDefault)
+  const themeFamily = themeMode === 'light' ? themeLight : themeDark
+
+  const badgeFor = (id: SettingsTabId, off: boolean): string | null => {
+    if (off) return 'Off'
+    switch (id) {
+      case 'eps': return epCount ? `${epCount} ${epCount === 1 ? 'endpoint' : 'endpoints'}` : 'Setup needed'
+      case 'look': return `${themeFamily} · ${themeMode}`
+      case 'chats': return tempDefault ? 'Temp default' : null
+      case 'pls': return plCount ? `${plCount} ${plCount === 1 ? 'route' : 'routes'}` : null
+      case 'cmds': return cmdCount ? `${cmdCount} ${cmdCount === 1 ? 'command' : 'commands'}` : null
+      case 'memory': return memCount ? `${memCount} saved` : null
+      case 'mcp': return mcpCount ? `${mcpCount} ${mcpCount === 1 ? 'server' : 'servers'}` : null
+      default: return null
+    }
+  }
+
+  return (
+    <div className="space-y-9">
+      <header className="border-b border-bor pb-6">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <LayoutGrid size={19} aria-hidden="true" className="shrink-0 text-ac" />
+          <h3 className="font-display text-[1.9rem] font-semibold leading-tight tracking-[-0.02em] text-tx">All settings</h3>
         </div>
+        <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-mu">
+          Every section and direct setting jump in one place. Click any pill to jump straight to that control, or press <kbd className="rounded border border-bor bg-surf px-1.5 py-0.5 font-mono text-[11px] text-tx">/</kbd> to search.
+        </p>
+
+        {recent.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 pr-1 text-[11px] font-medium text-mu"><Clock size={12} aria-hidden="true" /> Recent</span>
+            {recent.map((id) => {
+              const meta = SETTINGS_TABS.find(([k]) => k === id)
+              if (!meta) return null
+              const [, label, I] = meta
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onOpen(id)}
+                  onPointerEnter={() => warmTab(id)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-bor/80 bg-surf/70 px-2.5 py-1 text-xs font-medium text-tx transition-colors hover:border-ac/50 hover:bg-hov"
+                >
+                  <I size={12} aria-hidden="true" className="text-mu" />
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </header>
+
+      <section>
+        <h4 className="mb-3 text-xs font-semibold uppercase tracking-wider text-mu">Quick jump</h4>
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {QUICK_TASKS.filter((t) => visibleIds.has(t.tab)).map((t) => {
+            const I = SETTINGS_TABS.find(([k]) => k === t.tab)?.[2] ?? SlidersHorizontal
+            return (
+              <button
+                key={t.target}
+                type="button"
+                onClick={() => onOpen(t.target)}
+                onPointerEnter={() => warmTab(t.tab)}
+                className="group flex items-center gap-3 rounded-xl border border-bor/75 bg-surf/55 px-3.5 py-3 text-left transition-colors hover:border-ac/45 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+              >
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-bor/70 bg-bg text-mu transition-colors group-hover:border-ac/40 group-hover:text-ac">
+                  <I size={15} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium leading-5 text-tx">{t.title}</span>
+                  <span className="block truncate text-xs leading-4 text-mu">{t.sub}</span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      {navGroups.map((group, gi) => (
+        <section key={group.label || `atlas-group-${gi}`}>
+          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wider text-mu">{group.label || 'Switchboard'}</h4>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {group.tabs.map((id) => {
+              const [, label, I] = SETTINGS_TABS.find(([k]) => k === id)!
+              const off = !visibleIds.has(id)
+              const badge = badgeFor(id, off)
+              const links = linksForTab(id)
+              const previewLinks = links.slice(0, 4)
+              const extraCount = Math.max(0, links.length - previewLinks.length)
+              return (
+                <div
+                  key={id}
+                  onPointerEnter={() => warmTab(id)}
+                  className={cx(
+                    'flex flex-col rounded-xl border border-bor/75 bg-surf/45 p-4 transition-colors hover:border-bor',
+                    off && 'opacity-70',
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpen(id)}
+                    className="group flex w-full items-start gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50 rounded-lg"
+                  >
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-bor/70 bg-bg text-mu transition-colors group-hover:border-ac/40 group-hover:text-ac">
+                      <I size={16} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-[15px] font-semibold leading-5 text-tx group-hover:text-ac transition-colors">{label}</span>
+                        {badge && (
+                          <span className="rounded-full border border-bor/80 bg-bg px-2 py-0.5 text-[10px] font-medium capitalize leading-4 text-mu">
+                            {badge}
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-1 block text-xs leading-relaxed text-mu">{SETTINGS_TAB_HINTS[id]}</span>
+                    </span>
+                    <ChevronRight size={15} aria-hidden="true" className="mt-1 shrink-0 text-mu/60 transition-transform group-hover:translate-x-0.5 group-hover:text-tx" />
+                  </button>
+
+                  {!off && previewLinks.length > 0 && (
+                    <div className="mt-3.5 flex flex-wrap gap-1.5 border-t border-bor/55 pt-3">
+                      {previewLinks.map((link) => (
+                        <button
+                          key={link.anchor}
+                          type="button"
+                          onClick={() => onOpen(`${id}#${link.anchor}`)}
+                          className="rounded-md border border-bor/70 bg-bg/80 px-2 py-0.5 text-[11px] leading-4 text-mu transition-colors hover:border-ac/50 hover:bg-hov hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                        >
+                          {link.title.replace(/^Feature:\s*/, '')}
+                        </button>
+                      ))}
+                      {extraCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onOpen(id)}
+                          className="rounded-md px-1.5 py-0.5 text-[11px] font-medium leading-4 text-mu transition-colors hover:text-tx"
+                        >
+                          +{extraCount} more
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
       ))}
-      {!compact && <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-bor/60 px-2.5 pt-2 text-[11px] leading-4 text-mu"><span>↑↓ to move</span><span>Enter to open</span><span>Esc to clear</span></p>}
-    </>
+    </div>
   )
 }
 
@@ -1317,14 +1556,18 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
   const features = useS((s) => s.features)
   const showOff = useS((s) => s.prefs.showDisabledFeatures === true)
   const tabs = visibleTabs(features)
+  const visibleIds = useMemo(() => new Set(tabs.map(([k]) => k)), [tabs])
   // Disabled features disappear from the nav unless the reader asked to keep
   // them listed (then they stay, marked Off).
-  const navGroups = SETTINGS_GROUPS
-    .map((g) => ({ label: g.label, tabs: g.tabs.filter((id) => showOff || tabs.some(([visible]) => visible === id)) }))
-    .filter((g) => g.tabs.length)
-  const mobileTabs = SETTINGS_TABS.filter(([k]) => showOff || tabs.some(([v]) => v === k))
+  const navGroups = useMemo(() => SETTINGS_GROUPS
+    .map((g) => ({ label: g.label, tabs: g.tabs.filter((id) => showOff || visibleIds.has(id)) }))
+    .filter((g) => g.tabs.length), [showOff, visibleIds])
+  const orderedTabs = useMemo(() => navGroups.flatMap((g) => g.tabs), [navGroups])
+  const mobileTabs = useMemo(() => SETTINGS_TABS.filter(([k]) => showOff || visibleIds.has(k)), [showOff, visibleIds])
+
   const [query, setQuery] = useState('')
   const [resultIndex, setResultIndex] = useState(0)
+  const [recent, setRecent] = useState<SettingsTabId[]>([])
   const results = useMemo(() => {
     // Keep the displayed grouping and keyboard order identical: sections first,
     // then individual settings, each in the catalog's score order.
@@ -1333,30 +1576,55 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
   }, [query])
   const safeResultIndex = results.length ? Math.min(resultIndex, results.length - 1) : 0
   const changeQuery = (v: string) => { setQuery(v); setResultIndex(0) }
+
   const { tab: rawTab, anchor } = splitSettingTarget(tab)
-  const active = SETTINGS_TABS.find(([k]) => k === rawTab)?.[0] ?? 'features'
+  const isOverview = rawTab === 'overview'
+  const active: SettingsTabId = SETTINGS_TABS.find(([k]) => k === rawTab)?.[0] ?? 'features'
   const activeMeta = SETTINGS_TABS.find(([k]) => k === active)!
   const ActiveIcon = activeMeta[2]
-  const disabledFeature = Object.entries(FEATURE_TABS).find(([f, ids]) => (ids as string[]).includes(active) && !featOn({ features }, f as FeatureId))?.[0] as FeatureId | undefined
+  const activeGroup = groupForTab(active)
+  const activeLinks = useMemo(() => (isOverview ? [] : linksForTab(active)), [isOverview, active])
+  const activeIdx = orderedTabs.indexOf(active)
+  const prevTab = !isOverview && activeIdx > 0 ? orderedTabs[activeIdx - 1] : null
+  const nextTab = !isOverview && activeIdx >= 0 && activeIdx < orderedTabs.length - 1 ? orderedTabs[activeIdx + 1] : null
+  const disabledFeature = isOverview
+    ? undefined
+    : Object.entries(FEATURE_TABS).find(([f, ids]) => (ids as string[]).includes(active) && !featOn({ features }, f as FeatureId))?.[0] as FeatureId | undefined
   const featureLabel = FEATURES.find(([id]) => id === disabledFeature)?.[1] ?? 'This feature'
-  const openResult = (target: string) => { changeQuery(''); setTab(target) }
+
+  const navigateTo = (target: string) => {
+    changeQuery('')
+    const parsed = splitSettingTarget(target)
+    if (parsed.tab === active && parsed.anchor && !isOverview) {
+      try { window.dispatchEvent(new CustomEvent('byok:anchor', { detail: parsed.anchor })) } catch { /* ignore */ }
+      setTimeout(() => flashAnchor(parsed.anchor), 30)
+      return
+    }
+    setTab(target)
+  }
+
+  useEffect(() => {
+    if (isOverview) return
+    setRecent((prev) => [active, ...prev.filter((x) => x !== active)].slice(0, 5))
+  }, [active, isOverview])
+
   const V = VIEWS[active] ?? FeaturesTab
   const settingsOpacity = useS((s) => s.prefs.settingsOpacity)
-  const settingsWidth = 1024
-  const settingsHeight = 780
+  const settingsWidth = 1120
+  const settingsHeight = 820
   /* The pane keeps its scroll offset across a tab change unless it is reset,
      which opened every tab that follows a long one part-way down. */
   const pane = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => { if (pane.current) pane.current.scrollTop = 0 }, [active])
+  useLayoutEffect(() => { if (pane.current) pane.current.scrollTop = 0 }, [active, isOverview])
   useEffect(() => {
-    if (!anchor) return
+    if (!anchor || isOverview) return
     // Cards listen for this and open themselves when the anchor lives inside
     // one: the element does not exist in the DOM until they do, so dispatching
     // before the scroll is what makes deep links into collapsed cards work.
     try { window.dispatchEvent(new CustomEvent('byok:anchor', { detail: anchor })) } catch { /* scroll still runs */ }
     const t = setTimeout(() => flashAnchor(anchor), 60)
     return () => clearTimeout(t)
-  }, [active, anchor, disabledFeature])
+  }, [active, anchor, disabledFeature, isOverview])
   useEffect(() => {
     const jump = (e: Event) => {
       const t = (e as CustomEvent<string>).detail
@@ -1375,8 +1643,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
       const typing = !!target?.closest('input, textarea, select, [contenteditable="true"]')
       const modK = (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k'
       if (!modK && (e.key !== '/' || e.shiftKey || typing)) return
-      const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('#settings-search-desktop, #settings-search-mobile'))
-      const el = inputs.find((input) => input.getClientRects().length > 0) ?? inputs[0]
+      const el = document.getElementById('settings-search-omni') as HTMLInputElement | null
       if (!el) return
       e.preventDefault()
       el.focus()
@@ -1387,10 +1654,9 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
   }, [])
   useEffect(() => {
     if (!query.trim()) return
-    for (const boxId of ['settings-results-desktop', 'settings-results-mobile']) {
-      document.getElementById(boxId)?.querySelector<HTMLElement>(`[data-settings-result="${safeResultIndex}"]`)?.scrollIntoView({ block: 'nearest' })
-    }
+    document.getElementById('settings-results-stage')?.querySelector<HTMLElement>(`[data-settings-result="${safeResultIndex}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [query, safeResultIndex, results.length])
+
   const onSearchKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (!query.trim()) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1403,121 +1669,253 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
     } else if (e.key === 'Enter') {
       if (!results.length) return
       e.preventDefault()
-      openResult(results[safeResultIndex].target)
+      navigateTo(results[safeResultIndex].target)
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
       changeQuery('')
     }
   }
-  const searchHint = (
-    <kbd aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-bor bg-bg px-1.5 py-0.5 font-mono text-[10px] leading-4 text-mu">/</kbd>
-  )
+
+  const searching = query.trim().length > 0
+
   return (
     <Modal close={() => setTab('')} blur={false} opacity={settingsOpacity} labelledBy="settings-title">
-      {/* The frame's radius comes from the shared dialog panel and its tone is
-       *  set inline: `rounded-xl` and `bg-side` sat beside the panel's own
-       *  `rounded-2xl` and `bg-bg`, so two utilities competed for one property
-       *  and the winner was decided by stylesheet order, not by intent. */}
       <DialogPanel padded={false} gap={false} style={{ width: `min(${settingsWidth}px, 100%)`, height: `min(${settingsHeight}px, 92dvh)` }} className="settings-root overflow-hidden">
-        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-bor bg-bg px-4 sm:h-16 sm:px-6">
-          <SlidersHorizontal size={17} aria-hidden="true" className="shrink-0 text-mu" />
-          <h2 id="settings-title" className="min-w-0 flex-1 truncate font-display text-[19px] font-semibold leading-6 tracking-[-0.015em] text-tx">Settings</h2>
+        {/* Top Command Bar: unified across desktop and mobile so search and the
+            Atlas are always one click or one "/" keystroke away. */}
+        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-bor bg-side px-4 sm:h-16 sm:px-5">
+          <button
+            type="button"
+            onClick={() => navigateTo('overview')}
+            title="View all settings"
+            className="flex shrink-0 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+          >
+            <SlidersHorizontal size={17} aria-hidden="true" className="shrink-0 text-ac" />
+            <h2 id="settings-title" className="font-display text-[18px] font-semibold leading-6 tracking-[-0.015em] text-tx">Settings</h2>
+          </button>
+          <div className="relative mx-auto min-w-0 max-w-md flex-1">
+            <SearchInput
+              id="settings-search-omni"
+              size="sm"
+              value={query}
+              set={changeQuery}
+              label="Search all settings"
+              placeholder="Jump to any setting…"
+              clear
+              onKeyDown={onSearchKey}
+            />
+            {!query && (
+              <kbd aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-bor bg-bg px-1.5 py-0.5 font-mono text-[10px] leading-4 text-mu sm:inline">/</kbd>
+            )}
+          </div>
           <Btn sm icon={X} title="Close settings" onClick={() => setTab('')} />
         </div>
+
         <div className="flex min-h-0 flex-1">
-        <nav aria-label="Settings sections" className="hidden w-56 shrink-0 flex-col border-r border-bor bg-bg md:flex lg:w-60">
-          <div className="shrink-0 p-3">
-            <div className="relative">
-              <SearchInput id="settings-search-desktop" size="sm" value={query} set={changeQuery} label="Search settings" placeholder="Search settings" clear onKeyDown={onSearchKey} />
-              {!query && searchHint}
-            </div>
-          </div>
-          {query.trim() ? (
-            <div id="settings-results-desktop" className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-              <SettingsSearchResults query={query} results={results} active={safeResultIndex} onActive={setResultIndex} onOpen={openResult} onClear={() => changeQuery('')} />
-            </div>
-          ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+          {/* Desktop Navigation Rail */}
+          <nav aria-label="Settings sections" className="hidden w-56 shrink-0 flex-col border-r border-bor bg-side md:flex lg:w-60">
+            <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-3">
+              <button
+                type="button"
+                onClick={() => navigateTo('overview')}
+                aria-current={!searching && isOverview ? 'page' : undefined}
+                className={cx(
+                  'group relative mb-2.5 flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
+                  !searching && isOverview
+                    ? 'border-bor/80 bg-surf font-medium text-tx'
+                    : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
+                )}
+              >
+                {!searching && isOverview && <span aria-hidden="true" className="absolute left-0 top-1/2 h-4 w-[2.5px] -translate-y-1/2 rounded-full bg-ac" />}
+                <LayoutGrid size={16} aria-hidden="true" className={cx('shrink-0 transition-colors', !searching && isOverview ? 'text-ac' : 'text-mu group-hover:text-tx')} />
+                <span className="min-w-0 flex-1 truncate leading-5">All settings</span>
+              </button>
+
               {navGroups.map((group, gi) => (
                 <div
                   key={group.label || `group-${gi}`}
                   className={cx(group.label
-                    // A heading and separator only once there is a labelled group
-                    // above; the unlabelled first group is separated by margin.
-                    ? (navGroups.slice(0, gi).some((g) => g.label) ? 'mt-2.5 border-t border-bor/70 pt-2.5' : 'pt-1')
+                    ? (navGroups.slice(0, gi).some((g) => g.label) ? 'mt-3 border-t border-bor/65 pt-3' : 'mt-2 border-t border-bor/65 pt-3')
                     : 'pb-1')}
                 >
-                  {group.label && <div className="px-2.5 pb-1.5 text-[11px] font-semibold leading-4 text-mu">{group.label}</div>}
+                  {group.label && <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider leading-4 text-mu/85">{group.label}</div>}
                   <div className="space-y-0.5">
-                  {group.tabs.map((id) => {
-                    const [k, l, I] = SETTINGS_TABS.find(([x]) => x === id)!
-                    const off = !tabs.some(([visible]) => visible === k)
-                    return (
-                      <button
-                        key={k}
-                        onClick={() => setTab(k)}
-                        onPointerEnter={() => warmTab(k)}
-                        onFocus={() => warmTab(k)}
-                        aria-current={active === k ? 'page' : undefined}
-                        title={SETTINGS_TAB_HINTS[k]}
-                        className={cx('group relative flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50', active === k ? 'font-medium text-tx' : 'text-mu hover:bg-hov/60 hover:text-tx')}
-                      >
-                        {active === k && <span aria-hidden="true" className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-full bg-ac" />}
-                        <I size={16} aria-hidden="true" className={cx('shrink-0 transition-colors', active === k ? 'text-ac' : 'text-mu group-hover:text-tx')} />
-                        <span className="min-w-0 flex-1 truncate leading-5">{l}</span>
-                        {off && <span className="shrink-0 rounded-md border border-bor px-1.5 py-0.5 text-[10px] font-medium leading-4 text-mu">Off</span>}
-                      </button>
-                    )
-                  })}
+                    {group.tabs.map((id) => {
+                      const [k, l, I] = SETTINGS_TABS.find(([x]) => x === id)!
+                      const off = !visibleIds.has(k)
+                      const isActive = !searching && !isOverview && active === k
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => navigateTo(k)}
+                          onPointerEnter={() => warmTab(k)}
+                          onFocus={() => warmTab(k)}
+                          aria-current={isActive ? 'page' : undefined}
+                          title={SETTINGS_TAB_HINTS[k]}
+                          className={cx(
+                            'group relative flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
+                            isActive
+                              ? 'border-bor/80 bg-surf font-medium text-tx'
+                              : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
+                          )}
+                        >
+                          {isActive && <span aria-hidden="true" className="absolute left-0 top-1/2 h-4 w-[2.5px] -translate-y-1/2 rounded-full bg-ac" />}
+                          <I size={15} aria-hidden="true" className={cx('shrink-0 transition-colors', isActive ? 'text-ac' : 'text-mu group-hover:text-tx')} />
+                          <span className="min-w-0 flex-1 truncate leading-5">{l}</span>
+                          {off && <span className="shrink-0 rounded-md border border-bor bg-bg px-1.5 py-0.5 text-[10px] font-medium leading-4 text-mu">Off</span>}
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
               ))}
             </div>
-          )}
-        </nav>
-        <div className="relative flex min-w-0 flex-1 flex-col bg-bg">
-          <div ref={pane} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-            {/* On phones and narrow tablets the section nav is hidden, so the
-             *  way out of a long tab stays pinned at the top of the pane. */}
-            <div className="sticky top-0 z-20 border-b border-bor bg-bg/95 px-4 pb-3 pt-3 backdrop-blur md:hidden">
-              <div className="relative">
-                <SearchInput id="settings-search-mobile" value={query} set={changeQuery} label="Search settings" placeholder="Search settings" clear onKeyDown={onSearchKey} />
-                {!query && searchHint}
+          </nav>
+
+          {/* Main Reading & Configuration Stage */}
+          <div className="relative flex min-w-0 flex-1 flex-col bg-bg">
+            <div ref={pane} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+              {/* Mobile section switcher bar */}
+              {!searching && (
+                <div className="sticky top-0 z-20 flex items-center gap-2 border-b border-bor bg-bg/95 px-4 py-2.5 backdrop-blur md:hidden">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('overview')}
+                    aria-current={isOverview ? 'page' : undefined}
+                    className={cx(
+                      'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                      isOverview ? 'border-ac/50 bg-surf text-tx' : 'border-bor bg-surf/50 text-mu hover:text-tx',
+                    )}
+                  >
+                    <LayoutGrid size={14} aria-hidden="true" className={isOverview ? 'text-ac' : 'text-mu'} />
+                    All
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <SearchSelect
+                      ariaLabel="Settings section"
+                      value={isOverview ? '' : active}
+                      set={(v) => navigateTo(v || 'overview')}
+                      placeholder="Jump to a section…"
+                      opts={[
+                        ['overview', 'All settings (Overview)'] as [string, string],
+                        ...mobileTabs.map(([k, l]) => [k, `${l}${visibleIds.has(k) ? '' : ' (off)'}`] as [string, string]),
+                      ]}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="mx-auto w-full max-w-[900px] px-4 pb-16 pt-6 sm:px-8 sm:pb-20 sm:pt-8">
+                {searching ? (
+                  <SettingsSearchStage
+                    query={query}
+                    results={results}
+                    active={safeResultIndex}
+                    onActive={setResultIndex}
+                    onOpen={navigateTo}
+                    onClear={() => changeQuery('')}
+                    onSuggest={changeQuery}
+                  />
+                ) : isOverview ? (
+                  <SettingsAtlas navGroups={navGroups} visibleIds={visibleIds} recent={recent} onOpen={navigateTo} />
+                ) : (
+                  <>
+                    <header className="mb-8 border-b border-bor pb-5">
+                      <nav aria-label="Breadcrumb" className="mb-2.5 flex flex-wrap items-center gap-1 text-xs text-mu">
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('overview')}
+                          className="rounded px-1 py-0.5 transition-colors hover:bg-hov hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                        >
+                          All settings
+                        </button>
+                        {activeGroup && (
+                          <>
+                            <ChevronRight size={12} aria-hidden="true" className="text-mu/60" />
+                            <span>{activeGroup}</span>
+                          </>
+                        )}
+                        <ChevronRight size={12} aria-hidden="true" className="text-mu/60" />
+                        <span className="font-medium text-tx">{activeMeta[1]}</span>
+                      </nav>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-bor/80 bg-surf text-ac">
+                          <ActiveIcon size={18} aria-hidden="true" />
+                        </span>
+                        <h3 className="font-display text-[1.85rem] font-semibold leading-tight tracking-[-0.02em] text-tx">{activeMeta[1]}</h3>
+                        {disabledFeature && <span className="rounded-full border border-bor bg-surf px-2.5 py-0.5 text-[11px] font-medium text-mu">Feature off</span>}
+                      </div>
+                      <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-mu">{SETTINGS_TAB_HINTS[active]}</p>
+
+                      {!disabledFeature && activeLinks.length >= 2 && (
+                        <div aria-label="Jump to setting on this page" className="mt-4 flex flex-wrap items-center gap-1.5">
+                          <span className="pr-1 text-[11px] font-medium text-mu">On this page:</span>
+                          {activeLinks.slice(0, 10).map((link) => (
+                            <button
+                              key={link.anchor}
+                              type="button"
+                              onClick={() => navigateTo(`${active}#${link.anchor}`)}
+                              className="rounded-full border border-bor/75 bg-surf/65 px-2.5 py-0.5 text-[11px] leading-5 text-mu transition-colors hover:border-ac/50 hover:bg-hov hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                            >
+                              {link.title.replace(/^Feature:\s*/, '')}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </header>
+
+                    {disabledFeature ? (
+                      <div className="rounded-xl border border-bor bg-surf/55 p-6">
+                        <h4 className="font-display text-lg font-semibold text-tx">{featureLabel} is off</h4>
+                        <p className="mt-1 max-w-prose text-sm leading-relaxed text-mu">Its settings are hidden until you turn the feature back on. Your saved choices stay as they are.</p>
+                        <Btn v="solid" className="mt-4" onClick={() => setTab(`features#feature-${disabledFeature}`)}>Open Features</Btn>
+                      </div>
+                    ) : active === 'stats' ? (
+                      <UsageStats onOpenChat={(chatId, messageId) => { useS.getState().patch({ chat: chatId, flashMsg: messageId, activeProject: '' }); setTab('') }} />
+                    ) : (
+                      <ErrorBoundary compact title="These settings could not render" resetKey={active}><V /></ErrorBoundary>
+                    )}
+
+                    {(prevTab || nextTab) && (
+                      <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-bor pt-6">
+                        {prevTab ? (
+                          <button
+                            type="button"
+                            onClick={() => navigateTo(prevTab)}
+                            onPointerEnter={() => warmTab(prevTab)}
+                            className="group flex items-center gap-2.5 rounded-xl border border-bor/70 bg-surf/45 px-3.5 py-2.5 text-left transition-colors hover:border-ac/45 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                          >
+                            <ArrowLeft size={14} aria-hidden="true" className="text-mu transition-transform group-hover:-translate-x-0.5 group-hover:text-tx" />
+                            <span>
+                              <span className="block text-[10px] font-medium uppercase tracking-wider text-mu">Previous</span>
+                              <span className="block text-sm font-medium text-tx">{SETTINGS_TABS.find(([k]) => k === prevTab)?.[1]}</span>
+                            </span>
+                          </button>
+                        ) : <span />}
+                        {nextTab && (
+                          <button
+                            type="button"
+                            onClick={() => navigateTo(nextTab)}
+                            onPointerEnter={() => warmTab(nextTab)}
+                            className="group flex items-center gap-2.5 rounded-xl border border-bor/70 bg-surf/45 px-3.5 py-2.5 text-right transition-colors hover:border-ac/45 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                          >
+                            <span>
+                              <span className="block text-[10px] font-medium uppercase tracking-wider text-mu">Next</span>
+                              <span className="block text-sm font-medium text-tx">{SETTINGS_TABS.find(([k]) => k === nextTab)?.[1]}</span>
+                            </span>
+                            <ArrowRight size={14} aria-hidden="true" className="text-mu transition-transform group-hover:translate-x-0.5 group-hover:text-tx" />
+                          </button>
+                        )}
+                      </footer>
+                    )}
+                  </>
+                )}
               </div>
-              {query.trim() ? (
-                <div id="settings-results-mobile" className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-bor bg-surf p-1.5 shadow-md">
-                  <SettingsSearchResults query={query} results={results} active={safeResultIndex} onActive={setResultIndex} onOpen={openResult} onClear={() => changeQuery('')} compact />
-                </div>
-              ) : (
-                <div className="mt-2">
-                  <SearchSelect ariaLabel="Settings section" value={active} set={setTab} opts={mobileTabs.map(([k, l]) => [k, `${l}${tabs.some(([v]) => v === k) ? '' : ' (off)'}`] as [string, string])} />
-                </div>
-              )}
-            </div>
-            <div className="mx-auto w-full max-w-[920px] px-4 pb-16 pt-6 sm:px-8 sm:pb-20 sm:pt-8">
-              <header className="mb-9 border-b border-bor pb-6">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <ActiveIcon size={18} aria-hidden="true" className="shrink-0 text-mu" />
-                  <h3 className="font-display text-[1.9rem] font-semibold leading-tight tracking-[-0.02em] text-tx">{activeMeta[1]}</h3>
-                  {disabledFeature && <span className="rounded-full border border-bor px-2 py-0.5 text-[11px] font-medium text-mu">Feature off</span>}
-                </div>
-                <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-mu">{SETTINGS_TAB_HINTS[active]}</p>
-              </header>
-              {disabledFeature ? (
-                <div className="border-l-2 border-bor py-1 pl-5">
-                  <h4 className="font-display text-lg font-semibold">{featureLabel} is off</h4>
-                  <p className="mt-1 max-w-prose text-sm leading-relaxed text-mu">Its settings are hidden until you turn the feature back on. Your saved choices stay as they are.</p>
-                  <Btn v="solid" className="mt-4" onClick={() => setTab(`features#feature-${disabledFeature}`)}>Open Features</Btn>
-                </div>
-              ) : active === 'stats' ? (
-                <UsageStats onOpenChat={(chatId, messageId) => { useS.getState().patch({ chat: chatId, flashMsg: messageId, activeProject: '' }); setTab('') }} />
-              ) : (
-                <ErrorBoundary compact title="These settings could not render" resetKey={active}><V /></ErrorBoundary>
-              )}
             </div>
           </div>
-        </div>
         </div>
       </DialogPanel>
     </Modal>

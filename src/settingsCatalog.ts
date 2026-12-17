@@ -391,3 +391,11 @@ export const splitSettingTarget = (target: string): { tab: string; anchor: strin
 
 /** DOM id used for every addressable section/card. */
 export const settingDomId = (anchor: string): string => `setting-${anchor}`
+
+/** Addressable setting links belonging to one tab, in catalog order. */
+export const linksForTab = (tab: SettingsTabId): SettingLink[] =>
+  SETTING_LINKS.filter((l) => l.tab === tab)
+
+/** Group label for a tab (e.g. "Essentials", "System"), or "" for top-level tabs. */
+export const groupForTab = (tab: SettingsTabId): string =>
+  SETTINGS_GROUPS.find((g) => g.tabs.includes(tab))?.label ?? ''
