@@ -83,6 +83,7 @@ so the partial reply is kept as before.
 - type: streaming-and-parsing
 - severity: P2 medium
 - status: unverified
+- status: PR open
 - owner: Marlin
 - area: `src/engine.ts` (`stream`, empty `all`/`calls` check)
 
@@ -125,3 +126,11 @@ fallback itself returned nothing. No persisted shape change.
 **PR**
 - branch: `findings/marlin/marlin-01-empty-sse-fallback`
 - PR: pending
+- Gates (CI run on pull request #103): `npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker` — passed (checks job 153088907721, 1m 22s).
+- Verified by Marlin on 2026-12-16.
+
+**PR**
+- branch: `findings/marlin/marlin-01-empty-sse-fallback`
+- PR: #103 (open)
