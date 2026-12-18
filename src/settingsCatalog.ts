@@ -233,7 +233,6 @@ export const SETTING_LINKS: SettingLink[] = [
 
   // Appearance
   { tab: 'look', anchor: 'appearance-mode', title: 'Appearance mode (system / light / dark)', keywords: 'system dark light mode theme follow os' },
-  { tab: 'look', anchor: 'chat-layout', title: 'Chat interface layout', keywords: 'chat layout interface classic editorial reading minimalist calm stage split workbench thought tree branching categories helper model' },
   { tab: 'look', anchor: 'style-preset', title: 'Style preset', keywords: 'style preset feel modern sharp bubbly floating corners radius rounded shadows elevation' },
   { tab: 'look', anchor: 'density', title: 'Density', keywords: 'density compact comfortable spacious spacing layout' },
   { tab: 'look', anchor: 'density-advanced', title: 'Advanced spacing', keywords: 'advanced spacing overrides header padding vertical chat margins message gap sidebar composer panel code blocks pixels fine tune' },

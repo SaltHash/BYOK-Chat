@@ -16,37 +16,6 @@ import { clamp as clampNum } from './clamp'
 
 export type StylePreset = 'modern' | 'sharp' | 'bubbly' | 'floating'
 export type Density = 'compact' | 'comfortable' | 'spacious'
-export type ChatLayout = 'classic' | 'editorial' | 'split' | 'tree'
-
-export const CHAT_LAYOUT_IDS: ChatLayout[] = ['classic', 'editorial', 'split', 'tree']
-
-export const CHAT_LAYOUTS: Record<ChatLayout, { label: string; category: string; tagline: string; description: string }> = {
-  classic: {
-    label: 'Classic',
-    category: 'Default',
-    tagline: 'Balanced conversation',
-    description: 'Standard top bar, centered message stream, and floating composer.',
-  },
-  editorial: {
-    label: 'Editorial',
-    category: 'Reading',
-    tagline: 'Quiet document canvas',
-    description: 'Auto-quieting header, reading progress hairline, click-to-focus exchanges, and a flat writing bar.',
-  },
-  split: {
-    label: 'Stage',
-    category: 'Workbench',
-    tagline: 'Two-pane index & stage',
-    description: 'Full-height searchable exchange index beside a dedicated reading stage and docked composer.',
-  },
-  tree: {
-    label: 'Thought Tree',
-    category: 'Branching',
-    tagline: 'AI-organized topic tree',
-    description: 'A helper model files each exchange into branching categories, creates sub-topics, and merges overlapping threads.',
-  },
-}
-
 /** Optional pixel overrides for the spacing areas a user can tune. */
 export type SpacingOverrides = {
   headerPad?: number
@@ -147,28 +116,6 @@ export const normStylePreset = (v: unknown): StylePreset =>
 
 export const normDensity = (v: unknown): Density =>
   typeof v === 'string' && (DENSITY_IDS as string[]).includes(v) ? v as Density : 'comfortable'
-
-export const normChatLayout = (v: unknown): ChatLayout =>
-  v === 'timeline' ? 'tree'
-    : typeof v === 'string' && (CHAT_LAYOUT_IDS as string[]).includes(v) ? v as ChatLayout : 'classic'
-
-export type ChatTurn<T> = { index: number; id: string; user?: T; replies: T[] }
-
-/** Group flat user/assistant messages into 1-based conversational turns so
- *  multi-pane layouts (Stage, Thought Tree, Editorial) share one index. */
-export function pairTurns<T extends { id: string; r: 'user' | 'assistant' }>(msgs: readonly T[]): ChatTurn<T>[] {
-  const turns: ChatTurn<T>[] = []
-  for (const m of msgs) {
-    if (m.r === 'user') {
-      turns.push({ index: turns.length + 1, id: m.id, user: m, replies: [] })
-    } else {
-      const cur = turns[turns.length - 1]
-      if (cur) cur.replies.push(m)
-      else turns.push({ index: 1, id: m.id, replies: [m] })
-    }
-  }
-  return turns
-}
 
 /** Keep only known, finite overrides inside their slider ranges. */
 export function normSpacing(v: unknown): SpacingOverrides {

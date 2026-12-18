@@ -136,7 +136,7 @@ export function TestAllEndpoints({ eps }: { eps: Ep[] }) {
       setRunning(false)
     }
   }
-  return <div className="space-y-2 border-t border-bor/55 pt-4">
+  return <div className="space-y-2 border-t border-bor/55 py-4">
     <div className="flex flex-wrap items-center gap-3">
       <Btn v="soft" icon={Play} disabled={running || !eps.some((e) => modelsOf(e).length)} onClick={run}>{running ? `Testing ${rows.filter((x) => x.s !== 'run').length}/${rows.length}…` : 'Test all endpoints'}</Btn>
     </div>

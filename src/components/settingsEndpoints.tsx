@@ -967,7 +967,7 @@ export function EpsTab() {
     if (found.entries.length) return `Added ${provider.name}. Found ${found.entries.length} model${found.entries.length === 1 ? '' : 's'} at ${found.workingUrl}.`
     return `Added ${provider.name}. ${found.error || 'No model list was found.'} The model from the cURL command is still ready to use, and failed model-list URLs are cached so they are not retried.`
   }
-  const quickActions = <div className="space-y-2">
+  const quickActions = <div className="space-y-2 py-3.5">
     <div className="flex flex-wrap gap-2">
       <Btn v="solid" icon={Plus} onClick={() => setWizard(true)}>Add endpoint</Btn>
       <Btn v="soft" icon={Terminal} onClick={() => setCurlOpen(true)}>Add provider from cURL</Btn>

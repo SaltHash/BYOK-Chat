@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Search, Plus, MessageSquare, Settings, Palette as Pi, Cpu, Download, PanelRight, Server, Trash2, Maximize2, Sparkles, Keyboard, FolderOpen, ListMusic, Terminal, Eraser, Activity, Square } from 'lucide-react'
 import { useS, THEMES, themePatch, modelsOf, modelNameOf, exportChat, featOn, type FeatureId } from '../store'
-import { CHAT_LAYOUTS, CHAT_LAYOUT_IDS, normChatLayout } from '../style'
 import { nextThemePatch, stepModelSelection } from '../selection'
 import { SETTINGS_TABS, SETTING_LINKS, TAB_KEYWORDS, visibleTabs } from '../settingsCatalog'
 import { normSkills, resolveSkill } from '../skills'
@@ -49,7 +48,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     action(Settings, 'Open settings', 'Action', 'preferences configure options overview atlas all settings', () => cfg('overview')),
     action(Settings, 'Close settings', 'Action', 'dismiss settings', () => cfg('')),
     action(PanelRight, 'Toggle widgets panel', 'Action', 'sidebar widgets panel show hide', () => (featOn(s, 'widgets') ? s.patch({ rail: !s.rail }) : cfg('features#feature-widgets'))),
-    ...(normChatLayout(s.prefs.chatLayout) === 'classic' ? [action(Maximize2, 'Toggle sidebar', 'Action', 'navigation chats sidebar show hide', toggleSide)] : []),
+    action(Maximize2, 'Toggle sidebar', 'Action', 'navigation chats sidebar show hide', toggleSide),
     action(Download, 'Export current chat', 'Action', 'download markdown save', exportChat),
     action(Sparkles, 'Surprise me', 'Action', 'random theme shuffle surprise fun', () => { const keys = (Object.keys(THEMES) as (keyof typeof THEMES)[]).filter((k) => k !== 'custom'); s.patch({ ...themePatch(s, keys[Math.floor(Math.random() * keys.length)]), prefs: { ...s.prefs, fontOverrides: {} } }) }),
     action(Sparkles, 'Fortune cookie', 'Action', 'fortune cookie tip luck random', () => s.patch({ notice: { t: pickFortune() } })),
@@ -80,7 +79,6 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     // Every workspace template.
     ...(featOn(s, 'workspace') ? WORKSPACE_TEMPLATES.map((t) => action(FolderOpen, `Template: ${t.name}`, 'Setting', `template ${t.name} ${t.id} ${t.description} scaffold workspace`, () => cfg(`workspace#template-${t.id}`))) : []),
     ...Object.entries(THEMES).map(([k, n]) => action(Pi, n, 'Theme', `theme color ${n}`, () => s.patch({ ...themePatch(s, k as keyof typeof THEMES, resolvedMode), prefs: { ...s.prefs, fontOverrides: {} } }))),
-    ...CHAT_LAYOUT_IDS.map((id) => action(Pi, `${CHAT_LAYOUTS[id].label} layout`, 'Layout', `chat layout interface ${CHAT_LAYOUTS[id].label} ${CHAT_LAYOUTS[id].category} ${CHAT_LAYOUTS[id].tagline}`, () => s.patch({ prefs: { ...s.prefs, chatLayout: id } }))),
     action(Pi, 'Next theme', 'Action', 'cycle theme appearance colors', () => s.patch({ ...nextThemePatch(s, resolvedMode), prefs: { ...s.prefs, fontOverrides: {} } })),
     action(Cpu, 'Next model', 'Action', 'cycle model endpoint provider', () => { const next = stepModelSelection(s.eps, s.sel, 1); s.patch({ sel: next }) }),
   ]

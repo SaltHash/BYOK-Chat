@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { X, Plus, Trash2, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, ChevronRight, CornerDownRight, Eye, EyeOff, Play, Download, Upload, Check, CircleX, Cpu, Route, GripVertical, ListMusic, TrendingUp, Brain, Pencil, Sparkles, RotateCcw, SlidersHorizontal, Library, LayoutTemplate, LayoutGrid, Share2, Plug, Star, Search, Clock } from 'lucide-react'
 
 import { useS, useSConfig, FEATURES, LIBRARY_ITEMS, FEATURE_TABS, FEATURE_WIDGETS, DEFAULT_LIBRARY_SHOW, DEFAULT_ADVANCED, featOn, normDocs, usable, normLogDetail, modelsOf, modelNameOf, helperRef, GENERAL_PROMPT_TEXT, STARTUP_MODES, normStartup, PROMPT_RECALL_MODES, normPromptRecall, uid, REPLY_METRICS, DEFAULT_REPLY_STATS, type ReplyMetric, type ReplyModelLabel, type FeatureId, type DocPrefs } from '../store'
-import { can } from '../engine'
+import { can, estimateTokens } from '../engine'
 import { normSkills, resolveSkill, validateCustomSkill, slugifySkillId, BUILTIN_SKILLS, type SkillState } from '../skills'
 import { SKILL_SOURCES, installListing, loadSkillCatalog, searchListings, type SkillListing } from '../skillCatalog'
 import { findDuplicatePairs, mergeMemory } from '../recall'
@@ -194,6 +194,7 @@ function QualityEditor({ initial, existingIds, close, save }: { initial?: Qualit
 function QualitiesTab() {
   const { patch, globalPrompt } = useSConfig()
   const prefs = useS((s) => s.prefs)
+  const charsPerToken = useS((s) => s.widgetPrefs.charsPerToken)
   const qualityList = useS((s) => s.qualities)
   const [editQ, setEditQ] = useState<Quality | 'new' | null>(null)
   const g = globalPrompt ?? { on: false, text: '', qualities: [] }
@@ -235,6 +236,7 @@ function QualitiesTab() {
             </div>
             <Field label="Prompt text">
               <Area rows={8} value={g.text} set={(v) => setG({ text: v })} className="border border-bor bg-bg" />
+              <p className="text-xs text-mu">About {estimateTokens(g.text, charsPerToken).toLocaleString()} tokens</p>
             </Field>
             <div className="flex justify-end">
               <Btn v="soft" icon={CornerDownRight} onClick={() => setG({ on: true, text: GENERAL_PROMPT_TEXT, qualities: [] })}>Revert to default</Btn>

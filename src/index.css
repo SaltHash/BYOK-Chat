@@ -877,45 +877,6 @@ span.sd-fade { display: inline-block; }
   .sd-fade-body { animation: none; }
 }
 
-/* Chat UI layouts (`data-layout` on <html>). Non-classic layouts replace the
-   right-aligned user bubble with layout-native spatial framing while keeping
-   every message action, attachment, and markdown feature intact. */
-html[data-layout]:not([data-layout="classic"]) [data-msg-role="user"] {
-  margin-left: 0;
-  max-width: 100%;
-  padding: 0;
-}
-html[data-layout]:not([data-layout="classic"]) .user-turn {
-  align-items: flex-start;
-}
-html[data-layout]:not([data-layout="classic"]) .user-bubble {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-html[data-layout]:not([data-layout="classic"]) .user-bubble > div {
-  padding: 0 !important;
-}
-
-/* Editorial: serene display-font prompts & flat manuscript writing bar. */
-html[data-layout="editorial"] .editorial-prompt .user-bubble {
-  font-family: var(--font-display);
-  font-size: 1.12rem;
-  line-height: 1.55;
-  font-style: italic;
-}
-html[data-layout="editorial"] .composer-shell {
-  border-radius: 0.75rem;
-  border-color: color-mix(in srgb, var(--bor) 70%, transparent);
-  background: color-mix(in srgb, var(--bg) 94%, var(--surf));
-  box-shadow: none;
-  backdrop-filter: none;
-}
-html[data-layout="editorial"] .composer-shell:focus-within {
-  border-color: color-mix(in srgb, var(--ac) 55%, var(--bor));
-}
-
 .md { line-height: 1.8; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }

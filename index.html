@@ -83,8 +83,6 @@
           const mode = storedMode === 'system' ? (prefersDark ? 'dark' : 'light') : storedMode
           const fo = state.prefs && typeof state.prefs === 'object' ? state.prefs.fontOverrides : null
           if (fo && typeof fo === 'object') bootFontOverrides = fo
-          const savedLayout = state.prefs && typeof state.prefs === 'object' ? state.prefs.chatLayout : null
-          if (typeof savedLayout === 'string') root.dataset.layout = savedLayout === 'timeline' ? 'tree' : (['classic', 'editorial', 'split', 'tree'].includes(savedLayout) ? savedLayout : 'classic')
           const stored = mode === 'light' ? state.themeLight : state.themeDark
           if (stored === 'custom') {
             const colors = mode === 'light' ? state.customLightColors : state.customDarkColors

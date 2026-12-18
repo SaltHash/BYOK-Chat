@@ -7,11 +7,11 @@ import {
 } from '../store'
 import { FAMILY_FONTS, FONT_CHOICES, fontStack, contrastRatio } from '../theme'
 import { useResolvedMode } from '../hooks'
-import { CHAT_LAYOUTS, CHAT_LAYOUT_IDS, DENSITIES, DENSITY_IDS, SPACING_LIMITS, STYLE_PRESETS, STYLE_PRESET_IDS, hasSpacingOverrides, normChatLayout, resolveSpacing } from '../style'
+import { DENSITIES, DENSITY_IDS, SPACING_LIMITS, STYLE_PRESETS, STYLE_PRESET_IDS, hasSpacingOverrides, resolveSpacing } from '../style'
 import { Btn, Input, RangeSlider, SearchSelect, Seg, Toggle, cx } from './ui'
 import { Anchor, Panel, Section, SettingRow } from './settingsPrimitives'
 import { ColorPicker } from './ColorPicker'
-import { LayoutPreview, ThemePreview, TreeHelperPicker } from './ThemePreview'
+import { ThemePreview } from './ThemePreview'
 
 function SpacingSlider({ label, value, min, max, set }: { label: string; value: number; min: number; max: number; set: (n: number) => void }) {
   return (
@@ -427,43 +427,6 @@ export function AppearanceSettings() {
 
         {row('seasonal', 'Seasonal touches', <Toggle on={s.prefs.seasonal !== false} set={(seasonal) => s.patch({ prefs: { ...s.prefs, seasonal } })} label="Seasonal touches" />)}
         {row('completion-cues', 'Completion cues', <Toggle on={!!s.prefs.cues} set={(cues) => s.patch({ prefs: { ...s.prefs, cues } })} label="Completion cues" />)}
-      </Section>
-
-      <Section title="Chat interface">
-        <Anchor id="chat-layout">
-          <div className="py-4">
-            <div className="mb-3">
-              <div className="font-display text-lg font-semibold">Layout</div>
-              <p className="text-xs leading-relaxed text-mu">Reimagine how conversations are arranged and navigated. Every layout works with every theme and mode.</p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {CHAT_LAYOUT_IDS.map((id) => {
-                const active = normChatLayout(s.prefs.chatLayout) === id
-                const meta = CHAT_LAYOUTS[id]
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => s.patch({ prefs: { ...s.prefs, chatLayout: id } })}
-                    className={cx('group space-y-2 rounded-xl border p-2.5 text-left transition-all hover:-translate-y-0.5', active ? 'border-ac bg-surf/55 ring-1 ring-ac' : 'border-bor bg-surf/30 hover:border-mu/50 hover:bg-hov/50')}
-                  >
-                    <LayoutPreview layout={id} />
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-semibold">{meta.label}</span>
-                      <span className="flex items-center gap-1.5">
-                        <span className="rounded-full border border-bor/80 bg-bg/70 px-1.5 py-0.5 text-[10px] font-medium text-mu">{meta.category}</span>
-                        {active && <Check size={13} className="shrink-0 text-ac" aria-hidden="true" />}
-                      </span>
-                    </span>
-                    <span className="block text-xs font-normal leading-4 text-mu">{meta.description}</span>
-                  </button>
-                )
-              })}
-            </div>
-            {normChatLayout(s.prefs.chatLayout) === 'tree' && <TreeHelperPicker className="mt-4" />}
-          </div>
-        </Anchor>
       </Section>
 
       <Section title="Style">

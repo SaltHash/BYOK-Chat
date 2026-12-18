@@ -3,7 +3,7 @@
 /** Settings retired from the UI. Persisted, imported, exported and synced
  *  copies drop them so an old value cannot reappear as a dead key. */
 export const RETIRED_FIELDS = {
-  prefs: ['customSearch', 'pinContextPercent', 'paletteMax', 'settingsWidth', 'settingsHeight', 'modelPickerHeight', 'modalBlur', 'fontBody', 'fontMono', 'fontHeader'],
+  prefs: ['customSearch', 'pinContextPercent', 'paletteMax', 'settingsWidth', 'settingsHeight', 'modelPickerHeight', 'modalBlur', 'fontBody', 'fontMono', 'fontHeader', 'chatLayout', 'treeEp', 'treeModel'],
   search: ['timeoutMs', 'maxSnippetChars', 'maxRetries', 'retryBaseMs', 'fetchTimeoutMs', 'fetchMaxChars', 'fetchMaxRetries', 'fetchRetryBaseMs'],
   docPrefs: ['perFileChars', 'totalChars', 'privateNames'],
   codeRun: ['timeoutMs', 'maxOutput', 'pyodideUrl'],
