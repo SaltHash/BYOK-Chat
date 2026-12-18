@@ -310,7 +310,7 @@ export const THEME_COLOR_LABELS: Record<ThemeColorKey, string> = {
   c2: 'Syntax: strings', c3: 'Syntax: numbers', c4: 'Syntax: types', c5: 'Syntax: tags',
 }
 export const THEME_COLORS: Record<string, ThemeColors> = {
-'ridge': { bg: '#1B1612', side: '#201A15', surf: '#241E18', hov: '#2F2720', tx: '#EADFD0', mu: '#A39382', ac: '#D2A06B', ach: '#DDB283', acp: '#BE8D59', acx: '#1B1612', ac2: '#93A98F', ok: '#A3B987', warn: '#DDB05A', er: '#D98876', info: '#8EA9B7', code: '#130F0C', codeh: '#1D1712', c2: '#93A98F', c3: '#C9A27A', c4: '#B98C8C', c5: '#8FA2B3', bor: '#342B23', bors: '#7D7266' },
+'ridge': { bg: '#0F0C09', side: '#14100C', surf: '#18140F', hov: '#231D17', tx: '#EADFD0', mu: '#A39382', ac: '#D2A06B', ach: '#DDB283', acp: '#BE8D59', acx: '#0F0C09', ac2: '#93A98F', ok: '#A3B987', warn: '#DDB05A', er: '#D98876', info: '#8EA9B7', code: '#090706', codeh: '#0E0B08', c2: '#93A98F', c3: '#C9A27A', c4: '#B98C8C', c5: '#8FA2B3', bor: '#2B231C', bors: '#7D7266' },
 'ridge-day': { bg: '#F5EFE6', side: '#EDE4D7', surf: '#FAF6EF', hov: '#EDE5D5', tx: '#2A2019', mu: '#6A5B4D', ac: '#8B5A36', ach: '#9E6A42', acp: '#774A2A', acx: '#FAF6EF', ac2: '#526C4B', ok: '#526C4B', warn: '#805416', er: '#A8483A', info: '#476A7D', code: '#EFE6D8', codeh: '#E6DBCA', c2: '#526C4B', c3: '#805416', c4: '#7F5360', c5: '#476A7D', bor: '#DDD0BD', bors: '#817768' },
 'twilight': { bg: '#0F1020', side: '#14152A', surf: '#1A1C33', hov: '#23253F', tx: '#E9EAF7', mu: '#9A9DC0', ac: '#8B93FF', ach: '#A5ABFF', acp: '#6E76E8', acx: '#0F1020', ac2: '#FFB38A', ok: '#4ADE9B', warn: '#F5C04A', er: '#F0645F', info: '#7FB2FF', code: '#1A1C33', codeh: '#23253F', c2: '#4ade9b', c3: '#ffb38a', c4: '#7fb2ff', c5: '#84a7ff', bor: '#34375A', bors: '#6c6f86' },
 'gold': { bg: '#14120E', side: '#181510', surf: '#1D1A14', hov: '#27231B', tx: '#EDE6D6', mu: '#9A9282', ac: '#D4A537', ach: '#E6BB52', acp: '#B38A28', acx: '#14120E', ac2: '#7FB7C9', ok: '#7FB069', warn: '#E8872E', er: '#E0605A', info: '#8FA6E8', code: '#1D1A14', codeh: '#27231B', c2: '#7fb069', c3: '#7fb7c9', c4: '#8fa6e8', c5: '#a8a9b6', bor: '#3A3428', bors: '#726d63' },
@@ -4298,9 +4298,10 @@ export const useS = create<S>()(
           if (!saved) return
           const fallback = saved.mode === 'light' ? DEFAULT_CUSTOM_LIGHT_THEME : DEFAULT_CUSTOM_DARK_THEME
           const theme = normCustomTheme(saved.theme, fallback)
+          const prefs = { ...s.prefs, fontOverrides: {} }
           set(saved.mode === 'light'
-            ? { themeMode: 'light', themeLight: 'custom', customLightTheme: theme, customLightColors: customThemeColors(theme) }
-            : { themeMode: 'dark', themeDark: 'custom', customDarkTheme: theme, customDarkColors: customThemeColors(theme) })
+            ? { themeMode: 'light', themeLight: 'custom', customLightTheme: theme, customLightColors: customThemeColors(theme), prefs }
+            : { themeMode: 'dark', themeDark: 'custom', customDarkTheme: theme, customDarkColors: customThemeColors(theme), prefs })
         },
         deleteSavedTheme: (id) => set((st) => ({ savedThemes: st.savedThemes.filter((t) => t.id !== id) })),
         seedUsageHistory: () => {

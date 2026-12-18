@@ -741,7 +741,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         <Btn icon={showArchived ? ArchiveRestore : Archive} title={showArchived ? 'Back to chats' : 'Show archived chats'} aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)} />
         <span ref={themeTriggerRef} className="inline-flex"><Btn icon={Palette} title={`Theme: ${THEMES[themeKeyOf(s)]} · Shift-click to cycle`} aria-haspopup="menu" aria-expanded={!!themeMenu} onClick={(e) => {
           // Shift-click keeps the old gesture: cycle to the next theme.
-          if (e.shiftKey) { s.patch(themePatch(s, thNext as keyof typeof THEMES, resolvedMode)); return }
+          if (e.shiftKey) { s.patch({ ...themePatch(s, thNext as keyof typeof THEMES, resolvedMode), prefs: { ...s.prefs, fontOverrides: {} } }); return }
           const r = e.currentTarget.getBoundingClientRect()
           setThemeMenu({ x: r.right, y: r.top })
         }} /></span>
@@ -755,7 +755,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
             const accent = k === 'custom' ? (resolvedMode === 'light' ? s.customLightColors.ac : s.customDarkColors.ac) : THEME_COLORS[k]?.ac
             return (
               <button key={k} role="menuitemradio" aria-checked={active} onClick={() => {
-                s.patch(themePatch(s, k as keyof typeof THEMES, resolvedMode))
+                s.patch({ ...themePatch(s, k as keyof typeof THEMES, resolvedMode), prefs: { ...s.prefs, fontOverrides: {} } })
                 setThemeMenu(null)
               }} className={item}>
                 <span aria-hidden="true" className="size-4 shrink-0 rounded-full border border-bor" style={{ background: accent }} />

@@ -7,6 +7,7 @@ import { clampSidebarWidth, clampWidgetWidth } from './layout'
 import { canUseDOM, focusComposer, useThemeCss, useResolvedMode, useStyleCss, useVisualPrefs, usePanelResize } from './hooks'
 import { useFontCss, sanitizeFontName } from './fonts'
 import { nextThemePatch, stepModelSelection } from './selection'
+import { normChatLayout } from './style'
 import { Sidebar } from './components/Sidebar'
 import { Chat } from './components/Chat'
 const Welcome = retryable<{ addEndpoint: () => void; close: () => void }>(() => import('./components/Welcome').then((m) => ({ default: m.Welcome })), { fallback: null })
@@ -101,6 +102,7 @@ export default function App() {
     prevSettingsOpen.current = !!cfg
   }, [cfg, shareId, currentChat])
   const resize = usePanelResize()
+  const classicLayout = normChatLayout(prefs.chatLayout) === 'classic'
   const resolvedMode = useResolvedMode(themeMode)
   useFontCss(themeFontsOf({ themeMode, themeDark, themeLight, customDarkTheme, customLightTheme, prefs }, resolvedMode))
   useStyleCss(prefs.stylePreset, prefs.density, prefs.uiSpacing, prefs.chatLayout)
@@ -219,13 +221,13 @@ export default function App() {
       e.preventDefault()
       if (a === 'palette') setPal((v) => !v)
       else if (a === 'newChat') { s.newChat(); focusComposer() }
-      else if (a === 'sidebar') setSide((v) => !v)
+      else if (a === 'sidebar') { if (normChatLayout(st.prefs.chatLayout) === 'classic') setSide((v) => !v) }
       else if (a === 'settings') setCfg((v) => (v ? '' : 'eps'))
       else if (a === 'focus') document.getElementById('composer')?.focus()
       else if (a === 'stop') s.stop()
       else if (a === 'regen') s.regen()
       else if (a === 'widgets') { if (!featOn(s, 'widgets')) setCfg('features'); else if (Object.values(s.widgets).some(Boolean)) s.patch({ rail: !s.rail }); else setCfg('widgets') }
-      else if (a === 'theme') s.patch(nextThemePatch(useS.getState()))
+      else if (a === 'theme') s.patch({ ...nextThemePatch(st), prefs: { ...st.prefs, fontOverrides: {} } })
       else if (a === 'export') exportChat()
       else if (a === 'nextModel' || a === 'prevModel') {
         const next = stepModelSelection(s.eps, s.sel, a === 'nextModel' ? 1 : -1)
@@ -249,13 +251,13 @@ export default function App() {
         <Btn v="soft" onClick={() => setCfg('data#export')}>Export data</Btn>
         <Btn sm onClick={() => setStorageWarning('')}>Dismiss</Btn>
       </div>}
-      {side && <div className="fixed inset-0 z-10 md:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => setSide(false)} />}
-      <Sidebar open={side} toggle={() => setSide((v) => !v)} cfg={setCfg} width={clampSidebarWidth(prefs.sidebarWidth)} />
-      {side && <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={resize('sidebarWidth')} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize md:block" />}
+      {classicLayout && side && <div className="fixed inset-0 z-10 md:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => setSide(false)} />}
+      {classicLayout && <Sidebar open={side} toggle={() => setSide((v) => !v)} cfg={setCfg} width={clampSidebarWidth(prefs.sidebarWidth)} />}
+      {classicLayout && side && <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={resize('sidebarWidth')} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize md:block" />}
       {/* A render failure inside the conversation stays in the conversation:
        *  the sidebar keeps working, and opening another chat resets it. */}
       <ErrorBoundary compact fill resetKey={currentChat} title="This chat could not be shown">
-        <Chat side={side} toggle={() => setSide(true)} cfg={setCfg} pal={() => setPal(true)} />
+        <Chat side={classicLayout ? side : false} toggle={() => setSide(true)} cfg={setCfg} pal={() => setPal(true)} />
       </ErrorBoundary>
       {rail && featOn({ features }, 'widgets') && Object.values(widgets).some(Boolean) && (
         <>
@@ -264,7 +266,7 @@ export default function App() {
           <Widgets width={clampWidgetWidth(prefs.widgetWidth)} />
         </>
       )}
-      {pal && <Palette close={() => setPal(false)} cfg={setCfg} toggleSide={() => setSide((v) => !v)} />}
+      {pal && <Palette close={() => setPal(false)} cfg={setCfg} toggleSide={() => { if (classicLayout) setSide((v) => !v) }} />}
       {cfg && <Settings tab={cfg} setTab={setCfg} />}
       {!setupDone && <Welcome addEndpoint={() => { const s = useS.getState(); if (!s.eps.length) s.add('eps'); setCfg('eps') }} close={() => {}} />}
       </div>

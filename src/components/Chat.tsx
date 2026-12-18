@@ -4,7 +4,7 @@ import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, C
 import { useS, useLive, usable, modelNameOf, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, searchCountOf, DEFAULT_REPLY_STATS, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
 import { clampWorkspaceFrac, roundFrac, CHAT_WIDTH } from '../layout'
 import { normChatLayout, pairTurns } from '../style'
-import { EditorialTranscript, StageRail, StageTranscript, ThoughtTreeRail, ThoughtTreeTranscript } from './ChatLayouts'
+import { EditorialRail, EditorialTranscript, StageRail, StageTranscript, ThoughtTreeRail, ThoughtTreeTranscript } from './ChatLayouts'
 import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
 import { focusComposer, startPointerDrag } from '../hooks'
 import { useProcessLogEpoch } from '../uiSignals'
@@ -2242,11 +2242,14 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           <button onClick={() => useS.getState().pinMsg(pinned.id)} title="Unpin this reply" aria-label="Unpin this reply" className="grid size-6 shrink-0 place-items-center rounded-md text-mu hover:bg-surf hover:text-tx"><X size={13} /></button>
         </div>
       )}
-      <div ref={rowRef} className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <div ref={rowRef} className="relative flex min-h-0 flex-1 flex-col md:flex-row">
         {project ? (
           <ProjectOverview project={project} cfg={cfg} />
         ) : (
         <>
+        {chatLayout === 'editorial' && !empty && (
+          <EditorialRail turns={visibleTurns} onSelect={reveal} />
+        )}
         {chatLayout === 'split' && (
           <StageRail
             turns={visibleTurns}

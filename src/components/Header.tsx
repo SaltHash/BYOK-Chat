@@ -112,7 +112,7 @@ export function Header({ side, toggle, cfg, pal, title, layoutControls, progress
           <div className="h-full bg-ac/80 transition-[width] duration-150" style={{ width: `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%` }} />
         </div>
       )}
-      {!side && <Btn icon={PanelLeft} title="Show sidebar" onClick={toggle} />}
+      {layout === 'classic' && !side && <Btn icon={PanelLeft} title="Show sidebar" onClick={toggle} />}
       <h1 className={cx(
         'min-w-0 flex-1 truncate px-1 font-display text-[15px] font-semibold tracking-[-0.01em] sm:px-2',
         layout === 'editorial' && 'text-center font-medium text-tx/85',

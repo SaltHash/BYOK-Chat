@@ -83,15 +83,17 @@ export function AppearanceSettings() {
   const pickFamily = (family: ThemeFamily) => s.patch({
     themeDark: familyThemeKey(family, 'dark') as DarkTheme,
     themeLight: familyThemeKey(family, 'light') as LightTheme,
+    prefs: { ...s.prefs, fontOverrides: {} },
   })
   const startCustom = () => {
     if (customActive) return
     // An exact copy of the active built-in theme: same colours and fonts,
     // nothing derived. Changes made in the studio then move away from it.
     const seed = exactCustomTheme(activeKey as BaseTheme)
+    const prefs = { ...s.prefs, fontOverrides: {} }
     s.patch(resolvedMode === 'light'
-      ? { themeLight: 'custom', customLightTheme: seed, customLightColors: customThemeColors(seed) }
-      : { themeDark: 'custom', customDarkTheme: seed, customDarkColors: customThemeColors(seed) })
+      ? { themeLight: 'custom', customLightTheme: seed, customLightColors: customThemeColors(seed), prefs }
+      : { themeDark: 'custom', customDarkTheme: seed, customDarkColors: customThemeColors(seed), prefs })
   }
   const live = useMemo(() => customThemeColors(custom), [custom])
   const buttonColors = customActive ? live : THEME_COLORS[activeKey] ?? live
@@ -186,7 +188,7 @@ export function AppearanceSettings() {
         <Anchor id="theme-fonts">
           <div className="py-4">
             <div className="mb-1 font-display text-lg font-semibold">Typography</div>
-            <p className="mb-3 text-xs leading-relaxed text-mu">Change the type without changing the theme. Your choice stays when you switch themes.</p>
+            <p className="mb-3 text-xs leading-relaxed text-mu">Change the type for the active theme. Picking another theme applies its own fonts.</p>
             <div className="grid gap-3 sm:grid-cols-3">
               {([['display', 'Display'], ['body', 'Body'], ['mono', 'Mono']] as const).map(([role, label]) => {
                 const chose = s.prefs.fontOverrides?.[role]

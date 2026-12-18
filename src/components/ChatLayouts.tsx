@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Bookmark, Check, ChevronDown, ChevronRight, FolderGit2, GitMerge, Pencil, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { Bookmark, Check, FolderGit2, GitMerge, ListTree, Pencil, RefreshCw, Search, Sparkles, X } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useS, modelNameOf, type Msg } from '../store'
 import { pairTurns, type ChatTurn } from '../style'
 import {
   EMPTY_THOUGHT_TREE,
+  layoutTreeMap,
   mergeThoughtGroups,
   moveTurnToGroup,
   reconcileTreeWithTurns,
@@ -23,6 +24,25 @@ const snippet = (text: string, max = 90) => {
 const turnReplyText = (turn: ChatTurn<Msg>) => turn.replies.map((r) => r.toolFinal ?? r.t).join(' ')
 const turnBookmarked = (turn: ChatTurn<Msg>, ids: Set<string>) =>
   (!!turn.user && ids.has(turn.user.id)) || turn.replies.some((r) => ids.has(r.id))
+
+/** A layout-owned structure rail. On desktop it stays off-canvas until the
+ *  pointer or keyboard focus reaches the left edge, then slides in compactly;
+ *  on narrow screens it sits above the transcript as a short strip. */
+function HoverRail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="group/lrail relative z-30 flex shrink-0 flex-col md:absolute md:inset-y-0 md:left-0 md:z-30 md:w-3 md:flex-row">
+      <div aria-hidden="true" className="hidden w-3 shrink-0 md:relative md:block">
+        <span className="absolute left-0 top-1/2 h-10 w-1 -translate-y-1/2 rounded-r-full bg-ac/50" />
+      </div>
+      <aside
+        aria-label={label}
+        className="flex max-h-56 shrink-0 flex-col border-b border-bor bg-side/40 md:absolute md:inset-y-0 md:left-0 md:max-h-none md:min-h-0 md:w-64 md:border-b-0 md:border-r md:bg-side/95 md:opacity-0 md:shadow-2xl md:backdrop-blur-md md:pointer-events-none md:transition-[transform,opacity] md:duration-200 md:-translate-x-full md:group-hover/lrail:pointer-events-auto md:group-hover/lrail:translate-x-0 md:group-hover/lrail:opacity-100 md:focus-within:pointer-events-auto md:focus-within:translate-x-0 md:focus-within:opacity-100"
+      >
+        {children}
+      </aside>
+    </div>
+  )
+}
 
 /* --------------------------------------------------------------------------
  * 1. EDITORIAL — Quiet document canvas with click-to-focus reading
@@ -114,10 +134,7 @@ export function StageRail({
   }, [turns, query, savedOnly, bookmarkedIds])
 
   return (
-    <aside
-      aria-label="Exchange index"
-      className="flex shrink-0 flex-col border-b border-bor bg-side/45 md:h-full md:w-72 md:border-b-0 md:border-r lg:w-80"
-    >
+    <HoverRail label="Exchange index">
       <div className="flex items-center gap-1.5 border-b border-bor/70 p-2.5">
         <label className="relative flex min-w-0 flex-1 items-center">
           <Search size={13} className="pointer-events-none absolute left-2.5 text-mu" aria-hidden="true" />
@@ -184,7 +201,45 @@ export function StageRail({
           })
         )}
       </div>
-    </aside>
+    </HoverRail>
+  )
+}
+
+/** Editorial's compact exchange outline, shown on edge hover. */
+export function EditorialRail({ turns, onSelect }: {
+  turns: ChatTurn<Msg>[]
+  onSelect: (messageId: string) => void
+}) {
+  return (
+    <HoverRail label="Conversation outline">
+      <div className="flex items-center justify-between border-b border-bor/70 px-3 py-2 text-xs font-semibold text-tx">
+        <span className="inline-flex items-center gap-1.5"><ListTree size={13} className="shrink-0 text-ac" aria-hidden="true" /><span>Outline</span></span>
+        <span className="font-mono text-[10px] font-normal tabular-nums text-mu">{turns.length}</span>
+      </div>
+      <ol className="flex gap-1 overflow-x-auto p-2 md:min-h-0 md:flex-1 md:flex-col md:gap-0.5 md:overflow-y-auto">
+        {turns.length === 0 ? (
+          <li className="px-2 py-3 text-xs text-mu">Exchanges appear here as you chat.</li>
+        ) : turns.map((turn) => {
+          const prompt = snippet(turn.user?.t ?? '', 64) || 'Untitled'
+          return (
+            <li key={turn.id} className="shrink-0">
+              <button
+                type="button"
+                onClick={() => onSelect(turn.user?.id ?? turn.id)}
+                title={prompt}
+                className="flex w-48 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-tx/90 transition-colors hover:bg-hov/60 md:w-full"
+              >
+                <span className="shrink-0 font-mono text-[10px] tabular-nums text-mu">{turn.index}</span>
+                <span className="min-w-0 flex-1 truncate">{prompt}</span>
+                {turn.replies.length > 1 && (
+                  <span className="shrink-0 font-mono text-[10px] tabular-nums text-mu">{turn.replies.length}</span>
+                )}
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+    </HoverRail>
   )
 }
 
@@ -276,23 +331,22 @@ export function ThoughtTreeRail({
 }) {
   const updateThoughtTree = useS((s) => s.updateThoughtTree)
   const helperLabel = useTreeHelperLabel()
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editVal, setEditVal] = useState('')
   const [mergingId, setMergingId] = useState<string | null>(null)
 
   const liveIds = useMemo(() => turns.map((t) => t.id), [turns])
   const { tree: cleanTree, unorganized } = useMemo(() => reconcileTreeWithTurns(tree, liveIds), [tree, liveIds])
-
-  const childrenOf = useMemo(() => {
-    const map = new Map<string | null, ThoughtGroup[]>()
-    for (const g of cleanTree.groups) {
-      const list = map.get(g.parentId) ?? []
-      list.push(g)
-      map.set(g.parentId, list)
-    }
-    return map
+  const map = useMemo(() => layoutTreeMap(cleanTree.groups), [cleanTree.groups])
+  const nodeById = useMemo(() => new Map(map.nodes.map((n) => [n.id, n])), [map.nodes])
+  const groupsById = useMemo(() => new Map(cleanTree.groups.map((g) => [g.id, g])), [cleanTree.groups])
+  const countByGroup = useMemo(() => {
+    const out = new Map<string, number>()
+    for (const g of cleanTree.groups) out.set(g.id, subtreeTurnIds(cleanTree.groups, g.id).size)
+    return out
   }, [cleanTree.groups])
+  const selected = selectedGroupId ? groupsById.get(selectedGroupId) : undefined
+  const mergeTargets = selected ? cleanTree.groups.filter((g) => g.id !== selected.id) : []
 
   const commitRename = (groupId: string) => {
     const trimmed = editVal.trim()
@@ -300,129 +354,8 @@ export function ThoughtTreeRail({
     setEditingId(null)
   }
 
-  const renderBranch = (group: ThoughtGroup, depth: number): ReactNode => {
-    const kids = childrenOf.get(group.id) ?? []
-    const isCollapsed = !!collapsed[group.id]
-    const totalCount = subtreeTurnIds(cleanTree.groups, group.id).size
-    const active = selectedGroupId === group.id
-    const isEditing = editingId === group.id
-    const isMerging = mergingId === group.id
-    const mergeTargets = cleanTree.groups.filter((g) => g.id !== group.id)
-
-    return (
-      <div key={group.id} className={cx(depth > 0 && 'ml-3 border-l border-bor/70 pl-2')}>
-        <div
-          className={cx(
-            'group/node flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors',
-            active ? 'bg-ac/12 text-ac' : 'text-tx/90 hover:bg-hov/60',
-          )}
-        >
-          {kids.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setCollapsed((c) => ({ ...c, [group.id]: !c[group.id] }))}
-              aria-label={isCollapsed ? `Expand ${group.title}` : `Collapse ${group.title}`}
-              className="grid size-4 shrink-0 place-items-center rounded text-mu hover:text-tx"
-            >
-              {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-            </button>
-          ) : (
-            <span aria-hidden="true" className={cx('mx-1 size-1.5 shrink-0 rounded-full', active ? 'bg-ac' : 'bg-mu/55')} />
-          )}
-
-          {isEditing ? (
-            <form
-              className="flex min-w-0 flex-1 items-center gap-1"
-              onSubmit={(e) => { e.preventDefault(); commitRename(group.id) }}
-            >
-              <input
-                autoFocus
-                value={editVal}
-                onChange={(e) => setEditVal(e.target.value)}
-                onBlur={() => commitRename(group.id)}
-                onKeyDown={(e) => { if (e.key === 'Escape') setEditingId(null) }}
-                aria-label="Rename branch"
-                className="min-w-0 flex-1 rounded border border-ac bg-bg px-1.5 py-0.5 text-xs text-tx focus:outline-none"
-              />
-              <button type="submit" aria-label="Save name" className="text-ac"><Check size={12} /></button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onSelectGroup(group.id)}
-              title={group.summary || group.title}
-              className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
-            >
-              <span className="truncate font-medium">{group.title}</span>
-              <span className="shrink-0 font-mono text-[10px] tabular-nums text-mu">{totalCount}</span>
-            </button>
-          )}
-
-          {!isEditing && (
-            <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/node:opacity-100 focus-within:opacity-100">
-              <button
-                type="button"
-                title="Rename branch"
-                aria-label={`Rename ${group.title}`}
-                onClick={() => { setEditingId(group.id); setEditVal(group.title); setMergingId(null) }}
-                className="grid size-5 place-items-center rounded text-mu hover:bg-bg hover:text-tx"
-              >
-                <Pencil size={11} />
-              </button>
-              {mergeTargets.length > 0 && (
-                <button
-                  type="button"
-                  title="Merge into another branch"
-                  aria-label={`Merge ${group.title}`}
-                  onClick={() => setMergingId(isMerging ? null : group.id)}
-                  className={cx('grid size-5 place-items-center rounded text-mu hover:bg-bg hover:text-tx', isMerging && 'text-ac')}
-                >
-                  <GitMerge size={11} />
-                </button>
-              )}
-            </span>
-          )}
-        </div>
-
-        {isMerging && mergeTargets.length > 0 && (
-          <div className="my-1 ml-4 flex items-center gap-1 rounded-lg border border-bor bg-bg p-1.5 text-[11px]">
-            <select
-              aria-label={`Merge ${group.title} into`}
-              defaultValue=""
-              onChange={(e) => {
-                const targetId = e.target.value
-                if (!targetId) return
-                updateThoughtTree(chatId, (cur) => mergeThoughtGroups(cur, group.id, targetId))
-                if (selectedGroupId === group.id) onSelectGroup(targetId)
-                setMergingId(null)
-              }}
-              className="min-w-0 flex-1 bg-transparent text-xs text-tx focus:outline-none"
-            >
-              <option value="" disabled>Merge into…</option>
-              {mergeTargets.map((t) => (
-                <option key={t.id} value={t.id}>{t.title}</option>
-              ))}
-            </select>
-            <button type="button" onClick={() => setMergingId(null)} aria-label="Cancel merge" className="text-mu hover:text-tx"><X size={12} /></button>
-          </div>
-        )}
-
-        {!isCollapsed && kids.length > 0 && (
-          <div className="mt-0.5 space-y-0.5">
-            {kids.map((child) => renderBranch(child, depth + 1))}
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  const roots = childrenOf.get(null) ?? []
-
   return (
-    <aside
-      aria-label="Thought tree"
-      className="flex shrink-0 flex-col border-b border-bor bg-side/45 md:h-full md:w-72 md:border-b-0 md:border-r lg:w-80"
-    >
+    <HoverRail label="Thought tree">
       <div className="flex items-center justify-between gap-2 border-b border-bor/70 px-3 py-2.5">
         <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-tx">
           <FolderGit2 size={14} className="shrink-0 text-ac" aria-hidden="true" />
@@ -450,44 +383,156 @@ export function ThoughtTreeRail({
         </div>
       </div>
 
-      <div className="max-h-44 space-y-0.5 overflow-y-auto p-2 md:max-h-none md:min-h-0 md:flex-1">
+      <div className="flex items-center gap-1 border-b border-bor/55 px-2 py-1.5">
         <button
           type="button"
           onClick={() => onSelectGroup(null)}
           className={cx(
-            'flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium transition-colors',
-            selectedGroupId === null ? 'bg-ac/12 text-ac' : 'text-tx/90 hover:bg-hov/60',
+            'flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11px] font-medium transition-colors',
+            selectedGroupId === null ? 'bg-ac/12 text-ac' : 'text-mu hover:bg-hov/60 hover:text-tx',
           )}
         >
           <span>All thoughts</span>
-          <span className="font-mono text-[10px] tabular-nums text-mu">{turns.length}</span>
+          <span className="font-mono text-[10px] tabular-nums">{turns.length}</span>
         </button>
+      </div>
 
-        {roots.length > 0 && <div className="my-1.5 border-t border-bor/55" />}
-
-        {roots.map((g) => renderBranch(g, 0))}
-
-        {unorganized.length > 0 && (
-          <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-dashed border-bor px-2.5 py-2 text-xs text-mu">
-            <span>{unorganized.length} unfiled</span>
-            <button
-              type="button"
-              disabled={organizing}
-              onClick={() => onOrganize(false)}
-              className="inline-flex items-center gap-1 font-medium text-ac hover:underline disabled:opacity-40"
-            >
-              <Sparkles size={11} />
-              <span>{organizing ? 'Filing…' : 'Organize'}</span>
-            </button>
+      <div className="min-h-0 flex-1 overflow-auto p-2">
+        {map.nodes.length === 0 ? (
+          <p className="px-2 py-3 text-xs leading-relaxed text-mu">
+            As you chat, {helperLabel.toLowerCase()} groups exchanges into a branching map with short one or two word titles.
+          </p>
+        ) : (
+          <div className="relative" style={{ width: map.width, height: map.height }}>
+            <svg aria-hidden="true" className="pointer-events-none absolute inset-0 text-bor" width={map.width} height={map.height} viewBox={`0 0 ${map.width} ${map.height}`}>
+              {map.edges.map((edge) => {
+                const from = nodeById.get(edge.from)
+                const to = nodeById.get(edge.to)
+                if (!from || !to) return null
+                const x1 = from.x + from.width
+                const y1 = from.y + from.height / 2
+                const x2 = to.x
+                const y2 = to.y + to.height / 2
+                const mx = (x1 + x2) / 2
+                const active = selectedGroupId === from.id || selectedGroupId === to.id
+                return (
+                  <path
+                    key={`${edge.from}->${edge.to}`}
+                    d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.25}
+                    className={cx(active && 'text-ac')}
+                  />
+                )
+              })}
+            </svg>
+            {map.nodes.map((node) => {
+              const group = groupsById.get(node.id)
+              if (!group) return null
+              const active = selectedGroupId === group.id
+              const count = countByGroup.get(group.id) ?? 0
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  onClick={() => { onSelectGroup(active ? null : group.id); setMergingId(null); setEditingId(null) }}
+                  aria-pressed={active}
+                  title={`${group.title}${group.summary ? ` · ${group.summary}` : ''} · ${count} exchange${count === 1 ? '' : 's'}`}
+                  style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
+                  className={cx(
+                    'absolute flex items-center justify-center gap-1 rounded-full border px-1.5 text-[11px] font-medium transition-colors',
+                    active ? 'border-ac bg-ac/15 text-ac shadow-sm' : 'border-bor bg-surf text-tx/90 hover:border-mu/60 hover:bg-hov',
+                  )}
+                >
+                  <span className="truncate">{group.title}</span>
+                  <span className="shrink-0 font-mono text-[9px] tabular-nums opacity-70">{count}</span>
+                </button>
+              )
+            })}
           </div>
         )}
-
-        {turns.length === 0 && (
-          <p className="px-2 py-4 text-xs leading-relaxed text-mu">
-            As you chat, {helperLabel.toLowerCase()} groups exchanges into branching categories and merges overlapping threads.
-          </p>
-        )}
       </div>
+
+      {selected && (
+        <div className="border-t border-bor/65 px-2.5 py-2 text-[11px]">
+          {editingId === selected.id ? (
+            <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); commitRename(selected.id) }}>
+              <input
+                autoFocus
+                value={editVal}
+                onChange={(e) => setEditVal(e.target.value)}
+                onBlur={() => commitRename(selected.id)}
+                onKeyDown={(e) => { if (e.key === 'Escape') setEditingId(null) }}
+                aria-label="Rename branch"
+                className="min-w-0 flex-1 rounded border border-ac bg-bg px-1.5 py-0.5 text-xs text-tx focus:outline-none"
+              />
+              <button type="submit" aria-label="Save name" className="text-ac"><Check size={12} /></button>
+            </form>
+          ) : (
+            <div className="flex items-center gap-1">
+              <span className="min-w-0 flex-1 truncate text-xs font-medium text-tx">{selected.title}</span>
+              <button
+                type="button"
+                title="Rename branch"
+                aria-label={`Rename ${selected.title}`}
+                onClick={() => { setEditingId(selected.id); setEditVal(selected.title); setMergingId(null) }}
+                className="grid size-5 shrink-0 place-items-center rounded text-mu hover:bg-hov hover:text-tx"
+              >
+                <Pencil size={11} />
+              </button>
+              {mergeTargets.length > 0 && (
+                <button
+                  type="button"
+                  title="Merge into another branch"
+                  aria-label={`Merge ${selected.title}`}
+                  onClick={() => setMergingId(mergingId === selected.id ? null : selected.id)}
+                  className={cx('grid size-5 shrink-0 place-items-center rounded text-mu hover:bg-hov hover:text-tx', mergingId === selected.id && 'text-ac')}
+                >
+                  <GitMerge size={11} />
+                </button>
+              )}
+            </div>
+          )}
+          {mergingId === selected.id && mergeTargets.length > 0 && (
+            <div className="mt-1.5 flex items-center gap-1 rounded-lg border border-bor bg-bg p-1.5 text-[11px]">
+              <select
+                aria-label={`Merge ${selected.title} into`}
+                defaultValue=""
+                onChange={(e) => {
+                  const targetId = e.target.value
+                  if (!targetId) return
+                  updateThoughtTree(chatId, (cur) => mergeThoughtGroups(cur, selected.id, targetId))
+                  onSelectGroup(targetId)
+                  setMergingId(null)
+                }}
+                className="min-w-0 flex-1 bg-transparent text-xs text-tx focus:outline-none"
+              >
+                <option value="" disabled>Merge into…</option>
+                {mergeTargets.map((t) => (
+                  <option key={t.id} value={t.id}>{t.title}</option>
+                ))}
+              </select>
+              <button type="button" onClick={() => setMergingId(null)} aria-label="Cancel merge" className="text-mu hover:text-tx"><X size={12} /></button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {unorganized.length > 0 && (
+        <div className="flex items-center justify-between gap-2 border-t border-bor/65 px-3 py-2 text-[11px] text-mu">
+          <span>{unorganized.length} unfiled</span>
+          <button
+            type="button"
+            disabled={organizing}
+            onClick={() => onOrganize(false)}
+            className="inline-flex items-center gap-1 font-medium text-ac hover:underline disabled:opacity-40"
+          >
+            <Sparkles size={11} />
+            <span>{organizing ? 'Filing…' : 'Organize'}</span>
+          </button>
+        </div>
+      )}
 
       {(organizing || cleanTree.lastAction) && (
         <div className="border-t border-bor/65 px-3 py-2 text-[11px] text-mu">
@@ -496,7 +541,7 @@ export function ThoughtTreeRail({
           </span>
         </div>
       )}
-    </aside>
+    </HoverRail>
   )
 }
 

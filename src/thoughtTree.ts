@@ -44,7 +44,7 @@ export const EMPTY_THOUGHT_TREE: ThoughtTree = {
 
 const cleanTitle = (v: unknown, fallback = 'General'): string => {
   const s = typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() : ''
-  return s ? s.slice(0, 60) : fallback
+  return s ? s.slice(0, 24) : fallback
 }
 
 const cleanSummary = (v: unknown): string | undefined => {
@@ -149,7 +149,9 @@ export const TREE_SYSTEM_PROMPT = [
   'Given the existing groups and a new exchange, do two things:',
   '1) Optionally merge existing groups ONLY when two or more clearly belong to the same unifying topic (avoid over-merging distinct threads).',
   '2) Place the new exchange into an existing group ("assign") OR create a new group ("create", optionally nested under a parentId).',
-  'Keep group titles crisp (2-4 words, title case). Reply with ONLY valid JSON matching:',
+  'Keep every group title to 1-2 short words (title case, max 18 characters).',
+  'Make each new or merged title clearly distinct from its parent and sibling titles; never reuse or near-duplicate a title next to the same node.',
+  'Reply with ONLY valid JSON matching:',
   '{"merges":[{"sourceIds":["id1","id2"],"title":"Unified Topic","parentId":null,"summary":"Short note"}],"placement":{"action":"assign","groupId":"existing-id"}}',
   'or {"merges":[],"placement":{"action":"create","title":"New Branch","parentId":null,"summary":"Short note"}}.',
 ].join('\n')
@@ -350,6 +352,77 @@ export function mergeThoughtGroups(tree: ThoughtTree, sourceId: string, targetId
     groups: breakCycles(groups),
     updatedAt: now,
     lastAction: `Merged "${src.title}" into "${dst.title}"`,
+  }
+}
+
+/** Fixed geometry for the 2D thought-tree node map. */
+export const TREE_MAP_GEOMETRY = { width: 94, height: 34, gapX: 22, gapY: 10, pad: 6 } as const
+
+export type TreeMapNode = {
+  id: string
+  parentId: string | null
+  depth: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type TreeMapLayout = {
+  nodes: TreeMapNode[]
+  edges: { from: string; to: string }[]
+  width: number
+  height: number
+}
+
+/** Place groups in a tidy 2D map: depth sets the column, leaf order sets the
+ *  row, and a parent sits centred on its children. Pure and deterministic so
+ *  the node map can be tested without a DOM. */
+export function layoutTreeMap(groups: readonly ThoughtGroup[]): TreeMapLayout {
+  const { width: w, height: h, gapX, gapY, pad } = TREE_MAP_GEOMETRY
+  const byId = new Map(groups.map((g) => [g.id, g]))
+  const children = new Map<string | null, ThoughtGroup[]>()
+  for (const g of groups) {
+    const parent = g.parentId && g.parentId !== g.id && byId.has(g.parentId) ? g.parentId : null
+    const list = children.get(parent) ?? []
+    list.push(g)
+    children.set(parent, list)
+  }
+  const pos = new Map<string, { x: number; y: number; depth: number }>()
+  const visiting = new Set<string>()
+  let lane = 0
+  const visit = (g: ThoughtGroup, depth: number): number => {
+    if (visiting.has(g.id)) return lane
+    visiting.add(g.id)
+    const kids = (children.get(g.id) ?? []).filter((k) => !visiting.has(k.id))
+    let row: number
+    if (!kids.length) {
+      row = lane++
+    } else {
+      const rows = kids.map((k) => visit(k, depth + 1))
+      row = (rows[0] + rows[rows.length - 1]) / 2
+    }
+    pos.set(g.id, { x: pad + depth * (w + gapX), y: pad + row * (h + gapY), depth })
+    return row
+  }
+  for (const root of children.get(null) ?? []) visit(root, 0)
+
+  let maxX = 0
+  let maxY = 0
+  const nodes: TreeMapNode[] = []
+  for (const g of groups) {
+    const p = pos.get(g.id)
+    if (!p) continue
+    const parentId = g.parentId && byId.has(g.parentId) && pos.has(g.parentId) ? g.parentId : null
+    nodes.push({ id: g.id, parentId, depth: p.depth, x: p.x, y: p.y, width: w, height: h })
+    maxX = Math.max(maxX, p.x + w)
+    maxY = Math.max(maxY, p.y + h)
+  }
+  return {
+    nodes,
+    edges: nodes.filter((n) => n.parentId).map((n) => ({ from: n.parentId!, to: n.id })),
+    width: maxX ? maxX + pad : 0,
+    height: maxY ? maxY + pad : 0,
   }
 }
 
