@@ -644,59 +644,63 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         )}
         <NeedsYouTray />
         {!!pinned.length && <div><div className="px-2.5 pb-1 text-xs font-medium text-mu">Pinned</div><div className="side-rows">{rows(pinned, 'pinned')}</div></div>}
-        <div className="flex items-center justify-between px-2.5 text-xs font-medium text-mu">
-          <span>Projects</span>
-          <span className="flex items-center gap-0.5">
-            <button aria-label="Organize chats into projects" title="Organize chats into projects and suggest new ones" disabled={s.organizeBusy} onClick={() => void s.organizeChats()} className="grid size-6 place-items-center rounded-md hover:text-tx disabled:opacity-50"><Sparkles size={14} className={cx(s.organizeBusy && 'animate-pulse')} /></button>
-            <button aria-label="New project" title="New project" onClick={() => setNewModal(true)} className="grid size-6 place-items-center rounded-md hover:text-tx"><FolderPlus size={14} /></button>
-          </span>
-        </div>
-        {!s.projects.length && <p className="px-2.5 py-1 text-xs text-mu">No projects yet.</p>}
-        {s.projectSuggestions.slice(0, 2).map((sg) => (
-          <div key={sg.id} className="rounded-xl border border-bor bg-surf/50 p-2.5 text-xs">
-            <div className="truncate font-medium text-tx">{sg.name}</div>
-            <div className="mt-0.5 text-mu">{sg.chatIds.length} chats · {sg.reason}</div>
-            <div className="mt-2 flex items-center gap-1.5">
-              <Btn v="soft" compact icon={Check} onClick={() => s.acceptProjectSuggestion(sg.id)}>Create project</Btn>
-              <Btn compact icon={X} title="Dismiss suggestion" onClick={() => s.dismissProjectSuggestion(sg.id)} />
-            </div>
+        <div className="rounded-lg">
+          <div className="flex items-center justify-between px-2.5 pb-1 text-xs font-medium text-mu">
+            <span>Projects</span>
+            <span className="flex items-center gap-0.5">
+              <button aria-label="Organize chats into projects" title="Organize chats into projects and suggest new ones" disabled={s.organizeBusy} onClick={() => void s.organizeChats()} className="-my-1 grid size-6 place-items-center rounded-md hover:text-tx disabled:opacity-50"><Sparkles size={14} className={cx(s.organizeBusy && 'animate-pulse')} /></button>
+              <button aria-label="New project" title="New project" onClick={() => setNewModal(true)} className="-my-1 grid size-6 place-items-center rounded-md hover:text-tx"><FolderPlus size={14} /></button>
+            </span>
           </div>
-        ))}
-        {orderedProjects.map((f) => {
-          const l = sortChatsByActivity(L.filter((c) => c.project === f.id && !c.pin), activitySort)
-          if (k && !l.length) return null
-          // Projects stay collapsed unless they are the context the reader is
-          // in: the open project home, or a chat that belongs to the project.
-          // Search temporarily reveals every matching project.
-          const o = !!k || s.activeProject === f.id || s.chats.find((c) => c.id === s.chat)?.project === f.id
-          const active = s.activeProject === f.id
-          return (
-            <div key={f.id} ref={registerZone(f.id)} className="rounded-lg">
-              <div className={cx('group flex items-center rounded-lg pr-1 text-sm transition-colors hover:bg-surf', active && 'bg-hov')}>
-                {fe === f.id ? <Name v={f.name} save={(t) => s.renameProject(f.id, t)} done={() => setFe('')} /> : (
-                  <button onClick={() => { s.openProject(f.id); onNavigate() }} onDoubleClick={() => setFe(f.id)}
-                    title="Open the project overview"
-                    aria-expanded={o} className="side-item flex min-w-0 flex-1 items-center gap-2 px-2.5 text-left">
-                    <span className="relative grid shrink-0 place-items-center" aria-hidden="true">
-                      <Folder size={20} className={active ? 'text-ac' : 'text-mu'} />
-                      <span className={cx('absolute inset-0 flex items-center justify-center pt-px text-[9px] font-semibold leading-none', active ? 'text-ac' : 'text-mu')}>{projectCounts.get(f.id) ?? 0}</span>
-                    </span><span className="min-w-0 truncate">{f.name}<span className="sr-only"> ({projectCounts.get(f.id) ?? 0} chats)</span></span>
-                    <ChevronRight size={14} className={cx('shrink-0 text-mu transition-transform', o && 'rotate-90')} />
-                  </button>
-                )}
-                <span className="hidden shrink-0 max-md:flex md:group-hover:flex md:group-focus-within:flex">
-                  <button aria-label={`Rename ${f.name}`} title="Rename project" onClick={() => setFe(f.id)} className={act}><Pencil size={14} /></button>
-                  <button aria-label={`Delete ${f.name} project`} title="Delete project (its chats are kept)" onClick={() => setProjectId(f.id)} className={cx(act, 'hover:text-er')}><Trash2 size={14} /></button>
-                </span>
+          {!s.projects.length && <p className="px-2.5 py-1 text-xs text-mu/70">No projects yet.</p>}
+          {s.projectSuggestions.slice(0, 2).map((sg) => (
+            <div key={sg.id} className="mt-1.5 rounded-xl border border-bor bg-surf/50 p-2.5 text-xs">
+              <div className="truncate font-medium text-tx">{sg.name}</div>
+              <div className="mt-0.5 text-mu">{sg.chatIds.length} chats · {sg.reason}</div>
+              <div className="mt-2 flex items-center gap-1.5">
+                <Btn v="soft" compact icon={Check} onClick={() => s.acceptProjectSuggestion(sg.id)}>Create project</Btn>
+                <Btn compact icon={X} title="Dismiss suggestion" onClick={() => s.dismissProjectSuggestion(sg.id)} />
               </div>
-              {o && <div className="ml-3"><div className="side-rows">{rows(l, f.id)}{!l.length && !dragId && <p className="px-2.5 py-1 text-xs text-mu">Drop chats here.</p>}</div></div>}
             </div>
-          )
-        })}
+          ))}
+          {orderedProjects.length > 0 && <div className="side-rows">
+          {orderedProjects.map((f) => {
+            const l = sortChatsByActivity(L.filter((c) => c.project === f.id && !c.pin), activitySort)
+            if (k && !l.length) return null
+            // Projects stay collapsed unless they are the context the reader is
+            // in: the open project home, or a chat that belongs to the project.
+            // Search temporarily reveals every matching project.
+            const o = !!k || s.activeProject === f.id || s.chats.find((c) => c.id === s.chat)?.project === f.id
+            const active = s.activeProject === f.id
+            return (
+              <div key={f.id} ref={registerZone(f.id)} className="rounded-lg">
+                <div className={cx('group flex items-center rounded-lg pr-1 text-sm transition-colors hover:bg-surf', active && 'bg-hov')}>
+                  {fe === f.id ? <Name v={f.name} save={(t) => s.renameProject(f.id, t)} done={() => setFe('')} /> : (
+                    <button onClick={() => { s.openProject(f.id); onNavigate() }} onDoubleClick={() => setFe(f.id)}
+                      title="Open the project overview"
+                      aria-expanded={o} className="side-item flex min-w-0 flex-1 items-center gap-2 px-2.5 text-left">
+                      <span className="relative grid shrink-0 place-items-center" aria-hidden="true">
+                        <Folder size={20} className={active ? 'text-ac' : 'text-mu'} />
+                        <span className={cx('absolute inset-0 flex items-center justify-center pt-px text-[9px] font-semibold leading-none', active ? 'text-ac' : 'text-mu')}>{projectCounts.get(f.id) ?? 0}</span>
+                      </span><span className="min-w-0 truncate">{f.name}<span className="sr-only"> ({projectCounts.get(f.id) ?? 0} chats)</span></span>
+                      <ChevronRight size={14} className={cx('shrink-0 text-mu transition-transform', o && 'rotate-90')} />
+                    </button>
+                  )}
+                  <span className="hidden shrink-0 max-md:flex md:group-hover:flex md:group-focus-within:flex">
+                    <button aria-label={`Rename ${f.name}`} title="Rename project" onClick={() => setFe(f.id)} className={act}><Pencil size={14} /></button>
+                    <button aria-label={`Delete ${f.name} project`} title="Delete project (its chats are kept)" onClick={() => setProjectId(f.id)} className={cx(act, 'hover:text-er')}><Trash2 size={14} /></button>
+                  </span>
+                </div>
+                {o && <div className="ml-3"><div className="side-rows">{rows(l, f.id)}{!l.length && !dragId && <p className="px-2.5 py-1 text-xs text-mu/70">Drop chats here.</p>}</div></div>}
+              </div>
+            )
+          })}
+          </div>}
+        </div>
         <div ref={registerZone('')} className="rounded-lg">
           <div className="px-2.5 pb-1 text-xs font-medium text-mu">Uncategorized</div>
           <div className="side-rows">{rows(free, '')}</div>
-          {!free.length && <p className="px-2.5 py-1 text-xs text-mu">{!s.chats.length ? 'No chats yet.' : k ? 'No chats match.' : 'No uncategorized chats.'}</p>}
+          {!free.length && <p className="px-2.5 py-1 text-xs text-mu/70">{!s.chats.length ? 'No chats yet.' : k ? 'No chats match.' : 'No uncategorized chats.'}</p>}
         </div>
         {!!marks.length && (
           <div>
@@ -730,10 +734,10 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
           <div className="shrink-0 px-2.5 pb-1 text-xs font-medium text-mu">Temporary chats</div>
           <div className="side-rows min-h-0 overflow-y-auto">
             {tempVisible.map((c) => <Row key={c.id} c={c} mv={mv} del={del} dnd={null} container="temporary" index={0} shift={shiftHeld} onNavigate={onNavigate} time={timeLeft(c)} />)}
-            {!temporary.length && <p className="px-2.5 py-1 text-sm text-mu">Nothing here yet.</p>}
+            {!temporary.length && <p className="px-2.5 py-1 text-xs text-mu/70">Nothing here yet.</p>}
           </div>
           {(tempMore > 0 || tempOpen) && (
-            <button onClick={() => setTempOpen((v) => !v)} aria-expanded={tempOpen} className="mt-0.5 shrink-0 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-mu hover:bg-surf hover:text-tx">
+            <button onClick={() => setTempOpen((v) => !v)} aria-expanded={tempOpen} className={cx('shrink-0 rounded-lg px-2.5 text-left text-xs font-medium text-mu/70 hover:bg-surf hover:text-tx', tempVisible.length > 0 ? 'mt-0.5 py-1.5' : 'py-1')}>
               {tempOpen ? 'Show less' : `Show more (${tempMore})`}
             </button>
           )}

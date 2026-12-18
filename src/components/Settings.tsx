@@ -1329,7 +1329,7 @@ function SettingsSearchStage({ query, results, active, onActive, onOpen, onClear
                   onClick={() => onOpen(r.target)}
                   className={cx(
                     'group flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
-                    selected ? 'border-ac/50 bg-hov/80 text-tx' : 'border-bor/75 bg-surf/55 text-tx hover:border-bor hover:bg-hov/50',
+                    selected ? 'border-ac/50 bg-hov/80 text-tx' : 'border-bor/70 bg-surf/45 text-tx hover:border-bor hover:bg-hov/50',
                   )}
                 >
                   <span className={cx('grid size-8 shrink-0 place-items-center rounded-lg border transition-colors', selected ? 'border-ac/40 bg-ac/10 text-ac' : 'border-bor/70 bg-bg text-mu group-hover:text-tx')}>
@@ -1365,7 +1365,7 @@ function SettingsSearchStage({ query, results, active, onActive, onOpen, onClear
                   onClick={() => onOpen(r.target)}
                   className={cx(
                     'group flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
-                    selected ? 'border-ac/50 bg-hov/80 text-tx' : 'border-bor/65 bg-surf/45 text-tx hover:border-bor hover:bg-hov/50',
+                    selected ? 'border-ac/50 bg-hov/80 text-tx' : 'border-bor/70 bg-surf/45 text-tx hover:border-bor hover:bg-hov/50',
                   )}
                 >
                   <I size={15} aria-hidden="true" className={cx('shrink-0 transition-colors', selected ? 'text-ac' : 'text-mu group-hover:text-tx')} />
@@ -1464,7 +1464,7 @@ function SettingsAtlas({ navGroups, visibleIds, recent, onOpen }: {
                 type="button"
                 onClick={() => onOpen(t.target)}
                 onPointerEnter={() => warmTab(t.tab)}
-                className="group flex items-center gap-3 rounded-xl border border-bor/75 bg-surf/55 px-3.5 py-3 text-left transition-colors hover:border-ac/45 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                className="group flex items-center gap-3 rounded-xl border border-bor/70 bg-surf/45 px-3.5 py-3 text-left transition-colors hover:border-ac/45 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
               >
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-bor/70 bg-bg text-mu transition-colors group-hover:border-ac/40 group-hover:text-ac">
                   <I size={15} aria-hidden="true" />
@@ -1495,7 +1495,7 @@ function SettingsAtlas({ navGroups, visibleIds, recent, onOpen }: {
                   key={id}
                   onPointerEnter={() => warmTab(id)}
                   className={cx(
-                    'flex flex-col rounded-xl border border-bor/75 bg-surf/45 p-4 transition-colors hover:border-bor',
+                    'flex flex-col rounded-xl border border-bor/70 bg-surf/45 p-4 transition-colors hover:border-bor',
                     off && 'opacity-70',
                   )}
                 >
@@ -1528,7 +1528,7 @@ function SettingsAtlas({ navGroups, visibleIds, recent, onOpen }: {
                           key={link.anchor}
                           type="button"
                           onClick={() => onOpen(`${id}#${link.anchor}`)}
-                          className="rounded-md border border-bor/70 bg-bg/80 px-2 py-0.5 text-[11px] leading-4 text-mu transition-colors hover:border-ac/50 hover:bg-hov hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                          className="rounded-md border border-bor/70 bg-bg px-2 py-0.5 text-[11px] leading-4 text-mu transition-colors hover:border-ac/50 hover:bg-hov hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
                         >
                           {link.title.replace(/^Feature:\s*/, '')}
                         </button>
@@ -1916,7 +1916,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                     </header>
 
                     {disabledFeature ? (
-                      <div className="rounded-xl border border-bor bg-surf/55 p-6">
+                      <div className="rounded-xl border border-bor/70 bg-surf/45 p-6">
                         <h4 className="font-display text-lg font-semibold text-tx">{featureLabel} is off</h4>
                         <p className="mt-1 max-w-prose text-sm leading-relaxed text-mu">Its settings are hidden until you turn the feature back on. Your saved choices stay as they are.</p>
                         <Btn v="solid" className="mt-4" onClick={() => setTab(`features#feature-${disabledFeature}`)}>Open Features</Btn>
