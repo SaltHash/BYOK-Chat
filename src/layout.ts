@@ -36,5 +36,5 @@ export const roundFrac = (v: number): number => Math.round(v * 1000) / 1000
 /* 38rem / 44rem / 56rem at the 16px base, kept in pixels so the composer
  * and the transcript share one numeric width. */
 export const CHAT_WIDTH = { narrow: 608, standard: 704, wide: 896 } as const
-export const COMPOSER_EXTRA = 0
+export const COMPOSER_EXTRA = 16
 export const composerWidth = (w: keyof typeof CHAT_WIDTH): number => CHAT_WIDTH[w] + COMPOSER_EXTRA

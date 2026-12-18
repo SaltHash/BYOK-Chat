@@ -532,6 +532,23 @@ html[data-mode="dark"] canvas.artifact-canvas { filter: brightness(0.92); }
    rather than flat frosted. The two knobs are Settings → Look → Glass composer:
    --glass-blur (px) and --glass-opacity (%). The top stop sits slightly more
    transparent than the bottom so the surface keeps its lit edge. */
+/* Soft canvas mask behind the composer: covers the area behind the rounded
+   box plus a small feathered rim, so scrolled transcript text never peeks out
+   around its corners. */
+.composer-mask {
+  position: absolute;
+  inset: -12px -10px;
+  background: var(--bg);
+  pointer-events: none;
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent),
+    linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent),
+    linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+  mask-composite: intersect;
+}
 .glass-composer {
   background: linear-gradient(180deg,
     color-mix(in srgb, var(--surf) calc(var(--glass-opacity, 80%) - 8%), transparent),
