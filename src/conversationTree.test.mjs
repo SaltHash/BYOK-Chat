@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { continuationHeads, continuations, forkAt, siblingCount, siblingIndex, switchTo } from './conversationTree.ts'
+import { branchCount, branchPoints, continuationHeads, continuations, forkAt, siblingCount, siblingIndex, switchTo } from './conversationTree.ts'
 
 const u = (id, t) => ({ id, r: 'user', t })
 const a = (id, t) => ({ id, r: 'assistant', t })
@@ -72,4 +72,17 @@ test('invalid switches leave the chat alone', () => {
   const chat = { msgs: [u('u1', 'hi'), a('a1', 'hello')] }
   assert.equal(switchTo(chat, 0, 4), chat)
   assert.equal(switchTo(chat, 0, -1), chat)
+})
+
+test('branch points list every path with its head, and only forked chats have branches', () => {
+  const linear = { msgs: [u('u1', 'hi'), a('a1', 'hello')] }
+  assert.deepEqual(branchPoints(linear), [])
+  assert.equal(branchCount(linear), 0)
+  const forked = forkAt(linear, 0, [a('a2', 'a different answer')])
+  const points = branchPoints(forked)
+  assert.equal(points.length, 1)
+  assert.equal(points[0].anchor, 'u1')
+  assert.deepEqual(points[0].paths.map((p) => p.active), [true, false])
+  assert.deepEqual(points[0].paths.map((p) => p.head), ['a different answer', 'hello'])
+  assert.equal(branchCount(forked), 1)
 })

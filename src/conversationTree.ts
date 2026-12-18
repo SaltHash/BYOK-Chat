@@ -80,3 +80,36 @@ export function siblingOrdinals(chat: ForkedChat, at: number): number[] {
 export function continuationHeads(chat: ForkedChat, at: number): { ordinal: number; path: Msg[] }[] {
   return continuations(chat, at).map((path, ordinal) => ({ ordinal, path }))
 }
+
+export type BranchPath = { ordinal: number; active: boolean; count: number; head: string }
+export type BranchPoint = { anchor: string; at: number; paths: BranchPath[] }
+
+const headOfPath = (path: Msg[]): string => {
+  const first = path.find((m) => typeof m.t === 'string' && m.t.trim())
+  const text = (first?.t ?? '').replace(/\s+/g, ' ').trim()
+  return text.slice(0, 90) || (path.length ? 'Empty continuation' : 'No messages yet')
+}
+
+/** Every fork on the live path, with each continuation's first line. Used by
+ *  the project overview to draw conversations and their branches as a tree. */
+export function branchPoints(chat: ForkedChat): BranchPoint[] {
+  const out: BranchPoint[] = []
+  const add = (at: number, anchor: string) => {
+    if (siblingCount(chat, at) < 2) return
+    const all = continuations(chat, at)
+    const active = siblingIndex(chat, at)
+    out.push({
+      anchor,
+      at,
+      paths: all.map((path, ordinal) => ({ ordinal, active: ordinal === active, count: path.length, head: headOfPath(path) })),
+    })
+  }
+  add(-1, '')
+  chat.msgs.forEach((m, i) => { if (m.fork && m.fork.paths.length) add(i, m.id) })
+  return out
+}
+
+/** Number of inactive continuations kept beside the live path. */
+export function branchCount(chat: ForkedChat): number {
+  return branchPoints(chat).reduce((n, bp) => n + bp.paths.length - 1, 0)
+}

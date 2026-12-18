@@ -536,6 +536,7 @@ export function AppearanceSettings() {
         </>}
         {row('reduce-transparency', 'Reduce transparency', <Toggle on={s.prefs.reduceTransparency === true} set={(reduceTransparency) => s.patch({ prefs: { ...s.prefs, reduceTransparency } })} label="Reduce transparency" />)}
         {row('high-contrast', 'High contrast', <Toggle on={s.prefs.highContrast === true} set={(highContrast) => s.patch({ prefs: { ...s.prefs, highContrast } })} label="High contrast" />)}
+        {row('settings-tabs', 'Settings tabs', <Seg label="Settings tabs" v={s.prefs.settingsTabs ?? 'vertical'} set={(settingsTabs) => s.patch({ prefs: { ...s.prefs, settingsTabs } })} opts={[["vertical", "Vertical"], ["horizontal", "Horizontal"]]} />)}
         {row('settings-opacity', `Overlay dimming · ${s.prefs.settingsOpacity}%`, <RangeSlider label="Settings background opacity" min={0} max={100} step={5} value={s.prefs.settingsOpacity} set={(settingsOpacity) => s.patch({ prefs: { ...s.prefs, settingsOpacity } })} className="w-52 max-w-full" />)}
       </Section>
 

@@ -12,6 +12,7 @@ import { DEFAULT_TOOL_APPROVAL, cancelToolApprovals, needsToolApproval, normTool
 import { answerUserQuestion, cancelUserQuestions, clearOrphanQuestions, normalizeQuestionInput, queueOrphanQuestion, requestUserQuestion, useQuestions } from './questions'
 import { continueNote, normRunJournal, type RunEntry, type RunJournal } from './runJournal'
 import { forkAt as forkTree, switchTo as switchTree, type Fork } from './conversationTree'
+import { autoFileChats, canAutoFile, helperOrganizerPrompt, mergeOrganizerPlan, organizeLocally, organizerPayload, parseOrganizerReply, type OrganizerPlan, type ProjectSuggestion } from './projects'
 import { DEFAULT_ARENA, normArena, type ArenaState } from './arena'
 import { withCompaction, shouldCompact, selectCompactionMessages, transcriptFor, compactionSystemPrompt, compactionAsk, compactionOutputTokens, compactionInputChars, compactionAnchor, compactionDetail, isHandoff, type CompactionRecord } from './compaction'
 import { normMcpServers, mcpBindings, callMcpTool, toolParameters, type McpServer } from './mcp'
@@ -97,13 +98,13 @@ export type ReplyMetric = 'tps' | 'tokens' | 'time' | 'cost'
 export type ReplyModelLabel = 'name' | 'slug' | 'name-endpoint' | 'slug-endpoint'
 export const REPLY_METRICS: { id: ReplyMetric; label: string }[] = [{ id: 'tps', label: 'Speed' }, { id: 'tokens', label: 'Output tokens' }, { id: 'time', label: 'Time' }, { id: 'cost', label: 'Cost' }]
 export const DEFAULT_REPLY_STATS: ReplyMetric[] = ['tps', 'tokens', 'time']
-export type Chat = { id: string; title: string; pin?: boolean; started?: boolean; project?: string; msgs: Msg[]; temporary?: boolean; expiresAt?: number; titleAuto?: boolean; /** Hidden from the normal sidebar until the Archived filter is opened. */ archived?: boolean; /** When the chat was archived, used for retention. */ archivedAt?: number; /** Bookmarked message ids, newest first (see bookmarks.ts). */ bookmarks?: string[]; /** Model-written handoff that replaces the messages up to `through` in requests. The stored transcript is untouched. */ compact?: CompactionRecord; /** Sibling continuations before the first message. */ fork?: Fork;
+export type Chat = { id: string; title: string; pin?: boolean; started?: boolean; project?: string; /** The reader filed this chat by hand, so automatic topic filing leaves it alone. */ projectLock?: boolean; msgs: Msg[]; temporary?: boolean; expiresAt?: number; titleAuto?: boolean; /** Hidden from the normal sidebar until the Archived filter is opened. */ archived?: boolean; /** When the chat was archived, used for retention. */ archivedAt?: number; /** Bookmarked message ids, newest first (see bookmarks.ts). */ bookmarks?: string[]; /** Model-written handoff that replaces the messages up to `through` in requests. The stored transcript is untouched. */ compact?: CompactionRecord; /** Sibling continuations before the first message. */ fork?: Fork;
   /** Receipt rows switched off for the next send only. Consumed by that send. */
   receiptSkip?: string[] }
 /** An optional context file attached to a project: name and size for display,
  *  plus the extracted text the AI may consult. Text is capped at import time. */
 export type ProjectFile = { id: string; name: string; size: string; mime?: string; text: string }
-export type Project = { id: string; name: string; open: boolean; createdAt?: number; context?: ProjectFile[]; /** When false, workspace files stay per chat; otherwise (default) the project's chats share one workspace. */ shareWorkspaces?: boolean }
+export type Project = { id: string; name: string; open: boolean; createdAt?: number; /** Words that describe the project; they feed automatic topic filing. */ description?: string; context?: ProjectFile[]; /** When false, workspace files stay per chat; otherwise (default) the project's chats share one workspace. */ shareWorkspaces?: boolean }
 export type Folder = Project
 /**
  * The workspace a chat's replies should target, with project sharing applied:
@@ -726,8 +727,8 @@ export const normLogDetail = (v: unknown): LogDetail => v === 'compact' || v ===
 
 /* The background tasks that share the helper-model slots. Each one can run at
  * its own reasoning level (see prefs.helperEffort). */
-export type HelperTask = 'cls' | 'recall' | 'title' | 'compact' | 'page'
-export const HELPER_TASKS: HelperTask[] = ['cls', 'recall', 'title', 'compact', 'page']
+export type HelperTask = 'cls' | 'recall' | 'title' | 'compact' | 'page' | 'organize'
+export const HELPER_TASKS: HelperTask[] = ['cls', 'recall', 'title', 'compact', 'page', 'organize']
 /** Tasks whose answer is load-bearing: without a model they cannot run at all,
  * so a reply that needs one fails with a clear error instead of guessing. */
 export const HELPER_REQUIRED: HelperTask[] = ['cls']
@@ -744,7 +745,7 @@ export const normHelperEffort = (v: unknown): Partial<Record<HelperTask, string>
   return out
 }
 
-export const DEFAULT_PREFS: S['prefs'] = { showBy: false, showLog: true, showTps: false, replyModelLabel: 'name', replyStats: [], enterSends: true, sendWhileBusy: 'queue', autoTitle: true, temporaryByDefault: false, seasonal: true, cues: false, showModelPricing: false, showContextMeter: true, stylePreset: 'bubbly', density: 'comfortable', uiSpacing: {}, showTimestamps: false, alwaysShowActions: false, revertSend: false, showReplyPicker: true, showCopyAction: true, showPinAction: false, showBookmarkAction: false, showRetryAction: true, showBranchAction: false, showDeleteAction: true, userMarkdown: true, titleEp: '', titleModel: '', compactEp: 'main', compactModel: '', recallEp: '', recallModel: '', tempHours: 3, archiveDays: 60, startup: 'recent', tempShow: 2, tempShowStreaming: true, tempShowDone: true, draftSurvive: 'both', fontOverrides: {}, modelPrimary: 'name', modelSecondary: 'none', chatWidth: 'standard', favoritesSection: true, hideFavoritesInProviders: true, collapsedProviders: [], sidebarWidth: 288, widgetWidth: 320, workspaceWidth: 0.4, workspaceSplit: 0.2, settingsOpacity: 55, streamFade: 0.3, streamMd: true, remoteImages: false, glassComposer: true, glassBlur: 10, glassOpacity: 88, showDisabledFeatures: false, proxyMode: 'auto', textScale: 105, codeWrap: false, reduceTransparency: false, promptRecall: 'empty', highContrast: false, hideFavoriteProvider: false, qualityFavs: [...DEFAULT_QUALITY_FAVS], logDetail: 'standard', logTiming: true, logModels: true, codeLines: false, codeMaxHeight: 0, pinContext: true, keepUsageHistory: true, compactAuto: true, compactAt: 80 }
+export const DEFAULT_PREFS: S['prefs'] = { showBy: false, showLog: true, showTps: false, replyModelLabel: 'name', replyStats: [], enterSends: true, sendWhileBusy: 'queue', autoTitle: true, temporaryByDefault: false, seasonal: true, cues: false, showModelPricing: false, showContextMeter: true, stylePreset: 'bubbly', density: 'comfortable', uiSpacing: {}, showTimestamps: false, alwaysShowActions: false, revertSend: false, showReplyPicker: true, showCopyAction: true, showPinAction: false, showBookmarkAction: false, showRetryAction: true, showBranchAction: false, showDeleteAction: true, userMarkdown: true, titleEp: '', titleModel: '', compactEp: 'main', compactModel: '', recallEp: '', recallModel: '', organizeEp: '', organizeModel: '', tempHours: 3, archiveDays: 60, startup: 'recent', tempShow: 2, tempShowStreaming: true, tempShowDone: true, draftSurvive: 'both', fontOverrides: {}, modelPrimary: 'name', modelSecondary: 'none', chatWidth: 'standard', favoritesSection: true, hideFavoritesInProviders: true, collapsedProviders: [], sidebarWidth: 288, widgetWidth: 320, workspaceWidth: 0.4, workspaceSplit: 0.2, settingsOpacity: 55, settingsTabs: 'vertical', projectAutoFile: true, projectActivitySort: true, streamFade: 0.3, streamMd: true, remoteImages: false, glassComposer: true, glassBlur: 10, glassOpacity: 88, showDisabledFeatures: false, proxyMode: 'auto', textScale: 105, codeWrap: false, reduceTransparency: false, promptRecall: 'empty', highContrast: false, hideFavoriteProvider: false, qualityFavs: [...DEFAULT_QUALITY_FAVS], logDetail: 'standard', logTiming: true, logModels: true, codeLines: false, codeMaxHeight: 0, pinContext: true, keepUsageHistory: true, compactAuto: true, compactAt: 80 }
 export const DEFAULT_PARAMS: S['params'] = { def: true, temp: 0.7, topp: 1, max: 4096, maxToolRounds: 8, highToolsUnlocked: false }
 export const DEFAULT_WIDGET_PREFS: S['widgetPrefs'] = { usageGroup: 'endpoint', usageMode: 'success', usageFormat: '{in}/{out}', usageTotal: false, usagePeriod: 'all', lastSpeed: true, timeUnit: 'auto', widgetOrder: WIDGETS.map(([k]) => k), shortcuts: KEYS.map(([k]) => k), contextLimit: 128000, showDisabledEndpoints: true, scratchRows: 6, snippetLimit: 20, costDecimals: 4, charsPerToken: 4, hideDoneTodos: false }
 const SEARCH_VALID_PROVIDERS: SearchProvider[] = SEARCH_PROVIDERS.map(([id]) => id)
@@ -914,7 +915,7 @@ type S = {
   savedThemes: SavedTheme[]
   setupDone: boolean
   prefs: { showBy: boolean; showLog: boolean; showTps: boolean; /** Model name shown at the top of a reply, and whether its endpoint is appended. */ replyModelLabel?: ReplyModelLabel; /** Metric pills shown below a reply. */ replyStats?: ReplyMetric[]; enterSends: boolean; autoTitle: boolean; temporaryByDefault: boolean; seasonal?: boolean; cues?: boolean; showModelPricing: boolean; showContextMeter: boolean; /** Hide the provider name beside starred models in the picker's Favorites section. */ hideFavoriteProvider?: boolean; /** Qualities pinned in the composer's quick switcher; `global` is the global prompt row. */ qualityFavs?: string[]; /** How much detail the Process-to-answer panel shows per step. */ logDetail?: LogDetail; /** Show each step's duration in the process log. */ logTiming?: boolean; /** Show the model beside each step in the process log. */ logModels?: boolean; /** Show line numbers in code blocks. */ codeLines?: boolean; /** Max code-block height in pixels before scrolling (0 = no cap). */ codeMaxHeight?: number; /** Include the pinned reply in the model context. */ pinContext?: boolean; /** Replace older turns with a model-written handoff when the context nears the limit. */ compactAuto?: boolean; /** Context share at which auto-compaction starts (5–100, in 5% steps). */ compactAt?: number; /** Queue a message sent while the same chat is replying, or require a stop first. */ sendWhileBusy?: 'queue' | 'stop'; /** Buttons shown under a reply. The picker, copy, retry and delete are on by default; pin, bookmark and new path start hidden. */ showReplyPicker?: boolean; showCopyAction?: boolean; showPinAction?: boolean; showBookmarkAction?: boolean; showRetryAction?: boolean; showBranchAction?: boolean; showDeleteAction?: boolean; /** Render Markdown in the reader's own messages. */ userMarkdown?: boolean; titleEp: string; titleModel?: string; /** 'main' (or empty) writes the handoff with the replying model; 'none'
-   *  turns model-written handoffs off and trims instead. */ compactEp?: string; compactModel?: string; recallEp: string; recallModel?: string; /** Reasoning level per helper task; empty keeps the task's automatic level. */ helperEffort?: Partial<Record<HelperTask, string>>; tempHours: number; /** Days before an archived chat is deleted; the top slider value means never. */ archiveDays?: number; startup?: StartupMode; tempShow?: number; /** Keep temporary chats that are still replying listed past the temporary-chats-shown limit. */ tempShowStreaming?: boolean; /** Keep temporary chats whose reply finished in the background listed until they are opened. */ tempShowDone?: boolean; draftSurvive?: 'off' | 'new' | 'chats' | 'both'; /** Fonts chosen in the Typography section, kept apart from the theme so one type choice works with every theme. */ fontOverrides?: Partial<ThemeFonts>; modelPrimary: 'id' | 'name'; modelSecondary: 'none' | 'provider' | 'id' | 'name'; modelDisplay?: 'none' | 'name' | 'provider' | 'both'; chatWidth: 'narrow' | 'standard' | 'wide'; /** Show a Favorites section at the top of the model picker. */ favoritesSection?: boolean; /** Hide starred models from their normal provider groups. */ hideFavoritesInProviders?: boolean; /** Endpoint ids whose provider groups are collapsed in the picker. */ collapsedProviders?: string[]; sidebarWidth?: number; widgetWidth?: number; workspaceWidth?: number; workspaceSplit?: number; settingsOpacity: number; routingMode?: RoutingMode; streamFade: number; streamMd: boolean; remoteImages?: boolean; glassComposer?: boolean; /** Composer glass backdrop blur in pixels (0–40). */ glassBlur?: number; /** Composer glass surface opacity percent (0–100). */ glassOpacity?: number; /** Keep settings for disabled features visible, marked off, instead of hiding them. */ showDisabledFeatures?: boolean; proxyMode?: 'auto' | 'always' | 'off';  stylePreset: StylePreset; density: Density; uiSpacing?: SpacingOverrides; showTimestamps?: boolean; alwaysShowActions?: boolean; /** Turn the edit button on a user message into a revert-send button. */ revertSend?: boolean; /** Root font-size percent (50–200, 100 = unchanged). */ textScale?: number; /** Soft-wrap long lines inside code blocks instead of scrolling sideways. */ codeWrap?: boolean; /** Disable glass, blur and dropped shadows (flat, opaque surfaces). */ reduceTransparency?: boolean; /** When ↑/↓ recall sent prompts; 'off' also stops recording them. */ promptRecall?: PromptRecallMode; /** Raise muted-text and border contrast beyond the theme's values. */ highContrast?: boolean; /** Keep every attempt in a permanent ledger so usage survives deleting, archiving or expiring its chat. Off keeps only the attempts still on saved chats. */ keepUsageHistory?: boolean }
+   *  turns model-written handoffs off and trims instead. */ compactEp?: string; compactModel?: string; recallEp: string; recallModel?: string; /** Reasoning level per helper task; empty keeps the task's automatic level. */ helperEffort?: Partial<Record<HelperTask, string>>; tempHours: number; /** Days before an archived chat is deleted; the top slider value means never. */ archiveDays?: number; startup?: StartupMode; tempShow?: number; /** Keep temporary chats that are still replying listed past the temporary-chats-shown limit. */ tempShowStreaming?: boolean; /** Keep temporary chats whose reply finished in the background listed until they are opened. */ tempShowDone?: boolean; draftSurvive?: 'off' | 'new' | 'chats' | 'both'; /** Fonts chosen in the Typography section, kept apart from the theme so one type choice works with every theme. */ fontOverrides?: Partial<ThemeFonts>; modelPrimary: 'id' | 'name'; modelSecondary: 'none' | 'provider' | 'id' | 'name'; modelDisplay?: 'none' | 'name' | 'provider' | 'both'; chatWidth: 'narrow' | 'standard' | 'wide'; /** Show a Favorites section at the top of the model picker. */ favoritesSection?: boolean; /** Hide starred models from their normal provider groups. */ hideFavoritesInProviders?: boolean; /** Endpoint ids whose provider groups are collapsed in the picker. */ collapsedProviders?: string[]; sidebarWidth?: number; widgetWidth?: number; workspaceWidth?: number; workspaceSplit?: number;   settingsOpacity: number; /** Settings section navigation style: left rail or top tab bar. */ settingsTabs?: 'vertical' | 'horizontal'; /** File new chats into the matching project from their topic. */ projectAutoFile?: boolean; /** Sort projects and their chats by latest activity. */ projectActivitySort?: boolean; /** Organizer helper model ref. */ organizeEp?: string; organizeModel?: string; routingMode?: RoutingMode; streamFade: number; streamMd: boolean; remoteImages?: boolean; glassComposer?: boolean; /** Composer glass backdrop blur in pixels (0–40). */ glassBlur?: number; /** Composer glass surface opacity percent (0–100). */ glassOpacity?: number; /** Keep settings for disabled features visible, marked off, instead of hiding them. */ showDisabledFeatures?: boolean; proxyMode?: 'auto' | 'always' | 'off';  stylePreset: StylePreset; density: Density; uiSpacing?: SpacingOverrides; showTimestamps?: boolean; alwaysShowActions?: boolean; /** Turn the edit button on a user message into a revert-send button. */ revertSend?: boolean; /** Root font-size percent (50–200, 100 = unchanged). */ textScale?: number; /** Soft-wrap long lines inside code blocks instead of scrolling sideways. */ codeWrap?: boolean; /** Disable glass, blur and dropped shadows (flat, opaque surfaces). */ reduceTransparency?: boolean; /** When ↑/↓ recall sent prompts; 'off' also stops recording them. */ promptRecall?: PromptRecallMode; /** Raise muted-text and border contrast beyond the theme's values. */ highContrast?: boolean; /** Keep every attempt in a permanent ledger so usage survives deleting, archiving or expiring its chat. Off keeps only the attempts still on saved chats. */ keepUsageHistory?: boolean }
   widgets: Record<string, boolean>; widgetPrefs: { usageGroup: 'endpoint' | 'model'; usageMode: 'success' | 'tokens'; usageFormat: string; usageTotal: boolean; usagePeriod: 'session' | 'day' | 'week' | 'month' | 'custom' | 'all'; usageFrom?: string; usageTo?: string; lastSpeed: boolean; timeUnit: 'ms' | 's' | 'auto'; widgetOrder: string[]; shortcuts: string[]; contextLimit: number; showDisabledEndpoints: boolean; scratchRows: number; snippetLimit: number; costDecimals: number; charsPerToken: number; hideDoneTodos: boolean }; rail: boolean; pad: string; snips: string[]
   params: { def: boolean; temp: number; topp: number; max: number; maxToolRounds: number; highToolsUnlocked: boolean }; effort: Record<string, string>
   workspacePrefs: WorkspacePrefs
@@ -940,6 +941,9 @@ type S = {
   /** Project whose overview fills the main area. Session-scoped: chat view
    *  wins whenever a chat is open, and it resets on every reload. */
   activeProject: string
+  /** Project ideas proposed by the organizer; session-scoped until accepted. */
+  projectSuggestions: ProjectSuggestion[]
+  organizeBusy: boolean
   routeStats: Record<string, RouteStat>
   shares: ShareRecord[]
   flashMsg: string | null
@@ -1045,8 +1049,10 @@ type S = {
   compactChat: () => Promise<boolean>
   rename: (id: string, t: string) => void
   reorder: (k: Kind, from: string, to: string) => void
-  addProject: (name?: string, context?: ProjectFile[]) => string
+  addProject: (name?: string, context?: ProjectFile[], description?: string) => string
   renameProject: (id: string, name: string) => void
+  /** Update the words that describe a project (used for auto filing). */
+  setProjectDescription: (id: string, description: string) => void
   toggleProject: (id: string) => void
   delProject: (id: string) => void
   /** Replace a project's optional context files. */
@@ -1056,6 +1062,13 @@ type S = {
   /** Expand + highlight a project and show its overview in the main area. */
   openProject: (id: string) => void
   moveChat: (id: string, project: string) => void
+  /** File unfiled chats into projects and propose new ones (uses the organizer helper when set). */
+  organizeChats: () => Promise<void>
+  /** Create a suggested project from its chats. */
+  acceptProjectSuggestion: (id: string) => void
+  dismissProjectSuggestion: (id: string) => void
+  /** Open a chat straight onto one branch path. */
+  openBranch: (chatId: string, anchor: string, ordinal: number) => void
   /** Stop asking for this tool under Standard access. */
   alwaysAllowTool: (name: string) => void
   /** Replace the receipt rows switched off for the next send in one chat. */
@@ -1240,7 +1253,7 @@ export const highestEffortOf = (e: Ep): string => {
 /* The level a helper runs at when nothing is configured. The three decision
  * helpers pin the cheapest level their model reports so background routing
  * stays cheap; titles and handoffs leave the choice to the provider. */
-const HELPER_AUTO_EFFORT: Record<HelperTask, 'lowest' | ''> = { cls: 'lowest', recall: 'lowest', title: 'lowest', compact: '', page: 'lowest' }
+const HELPER_AUTO_EFFORT: Record<HelperTask, 'lowest' | ''> = { cls: 'lowest', recall: 'lowest', title: 'lowest', compact: '', page: 'lowest', organize: 'lowest' }
 export const helperAutoEffort = (task: HelperTask, e: Ep): string => (HELPER_AUTO_EFFORT[task] === 'lowest' ? lowestEffortOf(e) : '')
 /** The reasoning level one helper call should pass: the configured level when
  *  the helper's model reports it, otherwise that helper's automatic level. */
@@ -1355,6 +1368,15 @@ export function migratePersisted(p: any, v: number) {
     if (Array.isArray(p.chats)) p.chats = p.chats.map((c: any) => (c && typeof c === 'object' && typeof c.folder === 'string' && c.project === undefined ? { ...c, project: c.folder } : c))
   }
   delete p.activeProject
+  delete p.projectSuggestions
+  delete p.organizeBusy
+  if (v < 39 && Array.isArray(p.projects)) {
+    p.projects = p.projects.map((f: any) => {
+      if (!f || typeof f !== 'object' || typeof f.description !== 'string') return f
+      const description = f.description.trim().slice(0, 240)
+      return description ? { ...f, description } : { ...f, description: undefined }
+    })
+  }
   if (p.prefs && typeof p.prefs === 'object') {
     const prefs = p.prefs as { fontOverrides?: unknown }
     let fo = cleanFontOverrides(prefs.fontOverrides)
@@ -1394,7 +1416,7 @@ export function migratePersisted(p: any, v: number) {
     p.prefs.titleEp = ''
   }
   if (p.prefs && p.prefs.showTps === undefined) p.prefs.showTps = false
-  p.prefs = { ...p.prefs, hideFavoriteProvider: p.prefs?.hideFavoriteProvider === true, revertSend: p.prefs?.revertSend === true, logDetail: normLogDetail(p.prefs?.logDetail), logTiming: p.prefs?.logTiming !== false, logModels: p.prefs?.logModels !== false, codeLines: p.prefs?.codeLines === true, codeMaxHeight: typeof p.prefs?.codeMaxHeight === 'number' && Number.isFinite(p.prefs.codeMaxHeight) ? Math.max(0, Math.min(1200, Math.round(p.prefs.codeMaxHeight))) : 0, pinContext: p.prefs?.pinContext !== false, tempHours: p.prefs?.tempHours ?? 3, archiveDays: normArchiveDays(p.prefs?.archiveDays), startup: normStartup(p.prefs?.startup), tempShow: Number.isInteger(p.prefs?.tempShow) ? Math.max(0, Math.min(6, p.prefs.tempShow)) : 2, tempShowStreaming: p.prefs?.tempShowStreaming !== false, tempShowDone: p.prefs?.tempShowDone !== false, draftSurvive: ['off', 'new', 'chats', 'both'].includes(p.prefs?.draftSurvive) ? p.prefs.draftSurvive : 'both', modelPrimary: p.prefs?.modelPrimary ?? ({ none: 'id', name: 'name', provider: 'id', both: 'name' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'name', modelSecondary: p.prefs?.modelSecondary ?? ({ none: 'none', name: 'none', provider: 'provider', both: 'provider' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'none', chatWidth: p.prefs?.chatWidth ?? 'standard', showModelPricing: p.prefs?.showModelPricing ?? false, showContextMeter: p.prefs?.showContextMeter ?? true, replyModelLabel: ['name', 'slug', 'name-endpoint', 'slug-endpoint'].includes(p.prefs?.replyModelLabel) ? p.prefs.replyModelLabel : 'name', replyStats: Array.isArray(p.prefs?.replyStats) ? [...new Set(p.prefs.replyStats.filter((x: unknown): x is ReplyMetric => x === 'tps' || x === 'tokens' || x === 'time' || x === 'cost'))] : [...DEFAULT_REPLY_STATS], titleEp: p.prefs?.titleEp ?? '', titleModel: p.prefs?.titleModel ?? '', compactEp: typeof p.prefs?.compactEp === 'string' ? p.prefs.compactEp : 'main', compactModel: p.prefs?.compactModel ?? '', recallEp: p.prefs?.recallEp ?? '', recallModel: p.prefs?.recallModel ?? '', helperEffort: normHelperEffort(p.prefs?.helperEffort), routingMode: ['ordered', 'fastest', 'cheapest'].includes(p.prefs?.routingMode) ? p.prefs.routingMode : 'ordered', sidebarWidth: p.prefs?.sidebarWidth ?? 288, widgetWidth: p.prefs?.widgetWidth ?? 320, workspaceWidth: typeof p.prefs?.workspaceWidth === 'number' && p.prefs.workspaceWidth <= 1 ? p.prefs.workspaceWidth : 0.4, workspaceSplit: typeof p.prefs?.workspaceSplit === 'number' ? p.prefs.workspaceSplit : 0.2, settingsOpacity: p.prefs?.settingsOpacity ?? 55, temporaryByDefault: p.prefs?.temporaryByDefault ?? false, streamFade: typeof p.prefs?.streamFade === 'number' && p.prefs.streamFade >= 0 && p.prefs.streamFade <= 1 ? p.prefs.streamFade : 0.3, streamMd: p.prefs?.streamMd ?? true, proxyMode: p.prefs?.proxyMode === 'always' || p.prefs?.proxyMode === 'off' ? p.prefs.proxyMode : 'auto', glassComposer: p.prefs?.glassComposer ?? true, glassBlur: typeof p.prefs?.glassBlur === 'number' && Number.isFinite(p.prefs.glassBlur) ? Math.max(0, Math.min(40, Math.round(p.prefs.glassBlur))) : 10, glassOpacity: typeof p.prefs?.glassOpacity === 'number' && Number.isFinite(p.prefs.glassOpacity) ? Math.max(0, Math.min(100, Math.round(p.prefs.glassOpacity))) : 88, showDisabledFeatures: p.prefs?.showDisabledFeatures === true, stylePreset: normStylePreset(p.prefs?.stylePreset), density: normDensity(p.prefs?.density), uiSpacing: normSpacing(p.prefs?.uiSpacing), showTimestamps: p.prefs?.showTimestamps === true, alwaysShowActions: p.prefs?.alwaysShowActions === true, textScale: typeof p.prefs?.textScale === 'number' && Number.isFinite(p.prefs.textScale) ? Math.round(Math.min(200, Math.max(50, p.prefs.textScale))) : 105, codeWrap: p.prefs?.codeWrap === true, reduceTransparency: p.prefs?.reduceTransparency === true, promptRecall: normPromptRecall(p.prefs?.promptRecall), highContrast: p.prefs?.highContrast === true }
+  p.prefs = { ...p.prefs, hideFavoriteProvider: p.prefs?.hideFavoriteProvider === true, revertSend: p.prefs?.revertSend === true, logDetail: normLogDetail(p.prefs?.logDetail), logTiming: p.prefs?.logTiming !== false, logModels: p.prefs?.logModels !== false, codeLines: p.prefs?.codeLines === true, codeMaxHeight: typeof p.prefs?.codeMaxHeight === 'number' && Number.isFinite(p.prefs.codeMaxHeight) ? Math.max(0, Math.min(1200, Math.round(p.prefs.codeMaxHeight))) : 0, pinContext: p.prefs?.pinContext !== false, tempHours: p.prefs?.tempHours ?? 3, archiveDays: normArchiveDays(p.prefs?.archiveDays), startup: normStartup(p.prefs?.startup), tempShow: Number.isInteger(p.prefs?.tempShow) ? Math.max(0, Math.min(6, p.prefs.tempShow)) : 2, tempShowStreaming: p.prefs?.tempShowStreaming !== false, tempShowDone: p.prefs?.tempShowDone !== false, draftSurvive: ['off', 'new', 'chats', 'both'].includes(p.prefs?.draftSurvive) ? p.prefs.draftSurvive : 'both', modelPrimary: p.prefs?.modelPrimary ?? ({ none: 'id', name: 'name', provider: 'id', both: 'name' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'name', modelSecondary: p.prefs?.modelSecondary ?? ({ none: 'none', name: 'none', provider: 'provider', both: 'provider' } as const)[(p.prefs?.modelDisplay as string) ?? 'both'] ?? 'none', chatWidth: p.prefs?.chatWidth ?? 'standard', showModelPricing: p.prefs?.showModelPricing ?? false, showContextMeter: p.prefs?.showContextMeter ?? true, replyModelLabel: ['name', 'slug', 'name-endpoint', 'slug-endpoint'].includes(p.prefs?.replyModelLabel) ? p.prefs.replyModelLabel : 'name', replyStats: Array.isArray(p.prefs?.replyStats) ? [...new Set(p.prefs.replyStats.filter((x: unknown): x is ReplyMetric => x === 'tps' || x === 'tokens' || x === 'time' || x === 'cost'))] : [...DEFAULT_REPLY_STATS], titleEp: p.prefs?.titleEp ?? '', titleModel: p.prefs?.titleModel ?? '', compactEp: typeof p.prefs?.compactEp === 'string' ? p.prefs.compactEp : 'main', compactModel: p.prefs?.compactModel ?? '', recallEp: p.prefs?.recallEp ?? '', recallModel: p.prefs?.recallModel ?? '', helperEffort: normHelperEffort(p.prefs?.helperEffort), routingMode: ['ordered', 'fastest', 'cheapest'].includes(p.prefs?.routingMode) ? p.prefs.routingMode : 'ordered', sidebarWidth: p.prefs?.sidebarWidth ?? 288, widgetWidth: p.prefs?.widgetWidth ?? 320, workspaceWidth: typeof p.prefs?.workspaceWidth === 'number' && p.prefs.workspaceWidth <= 1 ? p.prefs.workspaceWidth : 0.4, workspaceSplit: typeof p.prefs?.workspaceSplit === 'number' ? p.prefs.workspaceSplit : 0.2, settingsOpacity: p.prefs?.settingsOpacity ?? 55, temporaryByDefault: p.prefs?.temporaryByDefault ?? false, streamFade: typeof p.prefs?.streamFade === 'number' && p.prefs.streamFade >= 0 && p.prefs.streamFade <= 1 ? p.prefs.streamFade : 0.3, streamMd: p.prefs?.streamMd ?? true, proxyMode: p.prefs?.proxyMode === 'always' || p.prefs?.proxyMode === 'off' ? p.prefs.proxyMode : 'auto', glassComposer: p.prefs?.glassComposer ?? true, glassBlur: typeof p.prefs?.glassBlur === 'number' && Number.isFinite(p.prefs.glassBlur) ? Math.max(0, Math.min(40, Math.round(p.prefs.glassBlur))) : 10, glassOpacity: typeof p.prefs?.glassOpacity === 'number' && Number.isFinite(p.prefs.glassOpacity) ? Math.max(0, Math.min(100, Math.round(p.prefs.glassOpacity))) : 88, showDisabledFeatures: p.prefs?.showDisabledFeatures === true, stylePreset: normStylePreset(p.prefs?.stylePreset), density: normDensity(p.prefs?.density), uiSpacing: normSpacing(p.prefs?.uiSpacing), showTimestamps: p.prefs?.showTimestamps === true, alwaysShowActions: p.prefs?.alwaysShowActions === true, textScale: typeof p.prefs?.textScale === 'number' && Number.isFinite(p.prefs.textScale) ? Math.round(Math.min(200, Math.max(50, p.prefs.textScale))) : 105, codeWrap: p.prefs?.codeWrap === true, reduceTransparency: p.prefs?.reduceTransparency === true, promptRecall: normPromptRecall(p.prefs?.promptRecall), highContrast: p.prefs?.highContrast === true, settingsTabs: p.prefs?.settingsTabs === 'horizontal' ? 'horizontal' : 'vertical', projectAutoFile: p.prefs?.projectAutoFile !== false, projectActivitySort: p.prefs?.projectActivitySort !== false, organizeEp: p.prefs?.organizeEp ?? '', organizeModel: p.prefs?.organizeModel ?? '' }
   p.favs = Array.isArray(p.favs) ? [...new Set(p.favs.filter((x: unknown) => typeof x === 'string' && x.includes('::')))] : []
   p.prefs = withoutRetiredPrefs(p.prefs)
   p.prefs = { ...p.prefs, qualityFavs: normQualityFavs(p.prefs?.qualityFavs, (Array.isArray(p.qualities) ? p.qualities : DEFAULT_QUALITIES).map((q: Quality) => q.id)), favoritesSection: p.prefs?.favoritesSection !== false, hideFavoritesInProviders: p.prefs?.hideFavoritesInProviders !== false, collapsedProviders: Array.isArray(p.prefs?.collapsedProviders) ? p.prefs.collapsedProviders.filter((x: unknown) => typeof x === 'string') : [] }
@@ -1837,7 +1859,10 @@ export const useS = create<S>()(
             record({ n: ep.name + ' (title)', m: ep.model, detail: 'Chat title', ms: Date.now() - t0, tin: res.tin, tout: res.tout, cacheRead: (res as any).cacheRead ?? 0, cacheWrite: (res as any).cacheWrite ?? 0, cost: (res as any).cost ?? 0, at: Date.now() })
             const title = shortTitle(res.text)
             if (!title) continue
-            set(state => ({ chats: state.chats.map(c => c.id === chatId && (c.titleAuto || c.title === 'New chat' || !c.title) ? { ...c, title, titleAuto: false } : c) }))
+            set(state => {
+              const chats = state.chats.map(c => c.id === chatId && (c.titleAuto || c.title === 'New chat' || !c.title) ? { ...c, title, titleAuto: false } : c)
+              return { chats: autoFileChats(chats, state.projects, state.prefs.projectAutoFile !== false) }
+            })
             return
           } catch (x) {
             record({ n: ep.name + ' (title)', m: ep.model, ms: Date.now() - t0, err: errText(ep, (x as Error)?.message), errCode: getErrorCode(x) ?? errCodeOf(x), at: Date.now() })
@@ -3425,7 +3450,7 @@ export const useS = create<S>()(
         arena: { ...DEFAULT_ARENA, contestants: [], history: [] }, sel: null, favs: [], globalPrompt: { on: true, text: GENERAL_PROMPT_TEXT, qualities: [] }, qualities: DEFAULT_QUALITIES.map((q) => ({ ...q, ...(q.effect ? { effect: { ...q.effect } } : {}) })), features: { ...DEFAULT_FEATURES }, featureOrder: FEATURES.map(([id]) => id), libraryShow: { ...DEFAULT_LIBRARY_SHOW }, themeMode: 'system', themeDark: 'ridge', themeLight: 'ridge-day', customDarkColors: { ...DEFAULT_CUSTOM_COLORS }, customLightColors: { ...DEFAULT_CUSTOM_LIGHT_COLORS }, customDarkTheme: { ...DEFAULT_CUSTOM_DARK_THEME }, customLightTheme: { ...DEFAULT_CUSTOM_LIGHT_THEME }, savedThemes: [], setupDone: false, prefs: { ...DEFAULT_PREFS },
         stats: ZERO(), keys: Object.fromEntries(KEYS.map(([k, , d]) => [k, d])), gistToken: '',
         usage: initialLedger.rows, usageTitles: initialLedger.titles,
-        projects: [], activeProject: '', price: { in: 0, out: 0 }, todos: [],
+        projects: [], activeProject: '', projectSuggestions: [], organizeBusy: false, price: { in: 0, out: 0 }, todos: [],
         routeStats: {}, shares: [], flashMsg: null,
         draft: '', busy: false, busyChats: {}, runJournal: {}, doneChats: {}, queued: {}, notice: null, undo: null, revert: null,
         /* Workspace (first-class entity) */
@@ -3664,7 +3689,7 @@ export const useS = create<S>()(
               // A reverted prompt replaces its own message and everything after it.
               const cut = old ? revertCut(old) : null
               const base: Chat = cut ?? old ?? { id: uid(), title: 'New chat', msgs: [], ...(pending ? { temporary: pending === 'temporary', expiresAt: pending === 'temporary' && st.prefs.tempHours > 0 ? Date.now() + st.prefs.tempHours * 3600000 : undefined, title: 'Temporary chat' } : {}), ...(old ? {} : st.activeProject ? { project: st.activeProject } : {}) }
-              const next: Chat = { ...base, started: true, titleAuto: base.msgs.length ? base.titleAuto : st.prefs.autoTitle, title: base.msgs.length ? base.title : researchQuery.slice(0, 40), msgs: [...base.msgs, um, { id: mid, r: 'assistant', t: '', at: Date.now(), by: '', log: [], research: rq }] }
+              const next: Chat = autoFileChats([{ ...base, started: true, titleAuto: base.msgs.length ? base.titleAuto : st.prefs.autoTitle, title: base.msgs.length ? base.title : researchQuery.slice(0, 40), msgs: [...base.msgs, um, { id: mid, r: 'assistant', t: '', at: Date.now(), by: '', log: [], research: rq }] }], st.projects, st.prefs.projectAutoFile !== false)[0]
               // The pending new chat's half-typed draft is spent once it becomes
               // a real chat: without this it would reappear in the composer the
               // next time a new-chat screen (or a project home) is opened.
@@ -3785,7 +3810,7 @@ export const useS = create<S>()(
             const cut = old ? revertCut(old) : null
             const base: Chat = cut ?? old ?? { id: uid(), title: 'New chat', msgs: [], ...(pending ? { temporary: pending === 'temporary', expiresAt: pending === 'temporary' && st.prefs.tempHours > 0 ? Date.now() + st.prefs.tempHours * 3600000 : undefined, title: 'Temporary chat' } : {}), ...(old ? {} : st.activeProject ? { project: st.activeProject } : {}) }
             replyChatId = base.id
-            const next: Chat = { ...base, started: true, titleAuto: base.msgs.length ? base.titleAuto : st.prefs.autoTitle, title: base.msgs.length ? base.title : (raw || files[0]?.name || 'New chat').slice(0, 40), msgs: [...base.msgs, um] }
+            const next: Chat = autoFileChats([{ ...base, started: true, titleAuto: base.msgs.length ? base.titleAuto : st.prefs.autoTitle, title: base.msgs.length ? base.title : (raw || files[0]?.name || 'New chat').slice(0, 40), msgs: [...base.msgs, um] }], st.projects, st.prefs.projectAutoFile !== false)[0]
             // Sending from a new-chat screen (or a project home) consumes the
             // pending draft; only the chat that now holds the message keeps it.
             const drafts = { ...st.drafts }
@@ -4273,8 +4298,9 @@ export const useS = create<S>()(
           const [x] = a.splice(i, 1); a.splice(j, 0, x)
           return { [k]: a } as Partial<S>
         }),
-        addProject: (name, context) => { const id = uid(); set((s) => ({ projects: [...s.projects, { id, name: (name || 'New project').slice(0, 40), open: true, createdAt: Date.now(), ...(context?.length ? { context } : {}) }] })); return id },
+        addProject: (name, context, description) => { const id = uid(); set((s) => ({ projects: [...s.projects, { id, name: (name || 'New project').slice(0, 40), open: true, createdAt: Date.now(), ...(description?.trim() ? { description: description.trim().slice(0, 240) } : {}), ...(context?.length ? { context } : {}) }] })); return id },
         renameProject: (id, name) => set((s) => ({ projects: s.projects.map((f) => (f.id === id ? { ...f, name: name.slice(0, 40) } : f)) })),
+        setProjectDescription: (id, description) => set((s) => ({ projects: s.projects.map((f) => (f.id === id ? { ...f, description: description.trim().slice(0, 240) || undefined } : f)) })),
         toggleProject: (id) => set((s) => ({ projects: s.projects.map((f) => (f.id === id ? { ...f, open: !f.open } : f)) })),
         delProject: (id) => set((s) => ({ projects: s.projects.filter((f) => f.id !== id), chats: s.chats.map((c) => (c.project === id ? { ...c, project: undefined } : c)), ...(s.activeProject === id ? { activeProject: '' } : {}) })),
         setProjectContext: (id, files) => set((s) => ({ projects: s.projects.map((f) => (f.id === id ? { ...f, context: files.length ? files : undefined } : f)) })),
@@ -4311,7 +4337,67 @@ export const useS = create<S>()(
           setTimeout(() => { void get().send(item.v, item.att, item.intent, { ...(item.bare ? { bare: true } : {}), chatId }) }, 0)
         },
         openProject: (id) => set((s) => ({ activeProject: id, chat: '', projects: s.projects.map((f) => (f.id === id ? { ...f, open: true } : f)) })),
-        moveChat: (id, project) => set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, project: project || undefined } : c)) })),
+        moveChat: (id, project) => set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, project: project || undefined, projectLock: true } : c)) })),
+        organizeChats: async () => {
+          const s0 = get()
+          if (s0.organizeBusy) return
+          const local = organizeLocally(s0.chats, s0.projects)
+          set({ organizeBusy: true })
+          try {
+            let plan: OrganizerPlan = local
+            const models = helperFlowModelsOf(s0, s0.prefs.organizeEp ?? '', s0.prefs.organizeModel ?? '')
+            if (models.length && s0.chats.some((c) => !c.project && !c.projectLock && !c.temporary && !c.archived)) {
+              const payload = organizerPayload(s0.chats, s0.projects)
+              for (const ep of models) {
+                try {
+                  const res = await stream(ep, helperOrganizerPrompt, [{ role: 'user', content: payload }], () => {}, new AbortController(), { cap: 900, effort: helperEffortOf('organize', ep, s0.prefs.helperEffort?.organize) })
+                  const reply = parseOrganizerReply(res.text, s0.chats, s0.projects)
+                  if (reply) { plan = mergeOrganizerPlan(local, reply); break }
+                } catch { /* try the next model, then keep the local plan */ }
+              }
+            }
+            let filed = 0
+            const assign = new Map(plan.assignments.map((a) => [a.chatId, a.projectId]))
+            const projectIds = new Set(s0.projects.map((p) => p.id))
+            set((s) => ({
+              chats: s.chats.map((c) => {
+                const project = assign.get(c.id)
+                if (!project || !projectIds.has(project) || !canAutoFile(c)) return c
+                filed++
+                return { ...c, project }
+              }),
+              projectSuggestions: plan.suggestions,
+              notice: { t: filed || plan.suggestions.length
+                ? `Organized chats: ${filed} filed into projects, ${plan.suggestions.length} new project suggestion${plan.suggestions.length === 1 ? '' : 's'}.`
+                : 'No chats needed filing, and no group of three or more chats shares a clear idea yet.' },
+            }))
+          } finally {
+            set({ organizeBusy: false })
+          }
+        },
+        acceptProjectSuggestion: (id) => set((s) => {
+          const sug = s.projectSuggestions.find((x) => x.id === id)
+          if (!sug) return s
+          const newId = uid()
+          const ids = new Set(sug.chatIds)
+          return {
+            projects: [...s.projects, { id: newId, name: sug.name.slice(0, 40), description: sug.reason.slice(0, 240), open: true, createdAt: Date.now() }],
+            chats: s.chats.map((c) => (ids.has(c.id) ? { ...c, project: newId } : c)),
+            projectSuggestions: s.projectSuggestions.filter((x) => x.id !== id),
+            notice: { t: `Created project “${sug.name}” with ${sug.chatIds.length} chat${sug.chatIds.length === 1 ? '' : 's'}.` },
+          }
+        }),
+        dismissProjectSuggestion: (id) => set((s) => ({ projectSuggestions: s.projectSuggestions.filter((x) => x.id !== id) })),
+        openBranch: (chatId, anchor, ordinal) => set((s) => {
+          const c = s.chats.find((x) => x.id === chatId)
+          if (!c || chatBusy(s, c.id)) return s
+          const i = anchor ? c.msgs.findIndex((m) => m.id === anchor) : -1
+          if (anchor && i < 0) return s
+          const next = switchTree(c, i, ordinal)
+          const at = c.compact ? c.msgs.findIndex((m) => m.id === c.compact!.through) : -1
+          const stale = at >= 0 && i <= at
+          return { chat: c.id, activeProject: '', chats: s.chats.map((x) => (x.id === c.id ? { ...x, ...(stale ? { compact: undefined } : {}), ...next } : x)) }
+        }),
         promoteChat: (id) => set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, temporary: false, expiresAt: undefined } : c)) })),
         /* Branching does not copy the chat. The path being read is kept as an
          * inactive continuation on the message it split from, so the old reply
@@ -4325,18 +4411,14 @@ export const useS = create<S>()(
           const stale = at >= 0 && i <= at
           return { chats: s.chats.map((x) => (x.id === c.id ? { ...x, ...(stale ? { compact: undefined } : {}), ...forkTree(c, i, []) } : x)), chat: c.id }
         }),
-        gotoPath: (anchor, ordinal) => set((s) => {
-          const c = s.chats.find((x) => x.id === s.chat)
-          if (!c) return s
-          if (chatBusy(s, c.id)) return { notice: { t: 'A reply is still in progress. Stop it before switching paths.' } }
-          const i = anchor ? c.msgs.findIndex((m) => m.id === anchor) : -1
-          if (anchor && i < 0) return s
-          const next = switchTree(c, i, ordinal)
-          if (next === c) return s
-          const at = c.compact ? c.msgs.findIndex((m) => m.id === c.compact!.through) : -1
-          const stale = at >= 0 && i <= at
-          return { chats: s.chats.map((x) => (x.id === c.id ? { ...x, ...(stale ? { compact: undefined } : {}), ...next } : x)) }
-        }),
+        gotoPath: (anchor, ordinal) => {
+          const id = get().chat
+          if (!id) return
+          const c = get().chats.find((x) => x.id === id)
+          if (!c) return
+          if (anchor && !c.msgs.some((m) => m.id === anchor)) return
+          get().openBranch(id, anchor, ordinal)
+        },
         variant: (mid, idx) => set((s) => ({ chats: s.chats.map((c) => {
           const at = c.compact ? c.msgs.findIndex((m) => m.id === c.compact!.through) : -1
           const i = c.msgs.findIndex((m) => m.id === mid)
@@ -4515,10 +4597,10 @@ export const useS = create<S>()(
         // The permanent usage ledger has its own storage key (storage/usageLedger.ts):
         // keeping it here would re-serialise the whole history on every save.
         // View-only panels are session state and never persisted.
-        const { usage, usageTitles, undo, revert, explainPanel: _ep, researchPanel: _rp, ...rest } = s
-        void usage; void usageTitles; void undo; void revert; void _ep; void _rp
+        const { usage, usageTitles, undo, revert, explainPanel: _ep, researchPanel: _rp, projectSuggestions: _ps, organizeBusy: _ob, ...rest } = s
+        void usage; void usageTitles; void undo; void revert; void _ep; void _rp; void _ps; void _ob
         return {
-          ...rest, busy: false, busyChats: {}, doneChats: {}, queued: {}, draft: kept[s.chat ?? ''] ?? '', drafts: kept, notice: null, flashMsg: null, activeProject: '', undo: null, revert: null, researchPanel: null,
+          ...rest, busy: false, busyChats: {}, doneChats: {}, queued: {}, draft: kept[s.chat ?? ''] ?? '', drafts: kept, notice: null, flashMsg: null, activeProject: '', projectSuggestions: [], organizeBusy: false, undo: null, revert: null, researchPanel: null,
           // Per-chat memoized: only the chat that changed is re-mapped.
           chats: mapPersistChats(withoutExpiredTemps(s.chats)),
         }

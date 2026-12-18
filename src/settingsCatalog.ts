@@ -54,7 +54,7 @@ export const SETTINGS_TABS: [SettingsTabId, string, Ic][] = [
 
 export const TAB_KEYWORDS: Record<SettingsTabId, string> = {
   features: 'features toggles enable disable library advanced',
-  eps: 'endpoints models providers api keys connections model aliases base url preset credentials pricing test helper classification title effort recall aihubmix openrouter requesty portkey litellm bifrost',
+  eps: 'endpoints models providers api keys connections model aliases base url preset credentials pricing test helper classification title effort recall organizer projects aihubmix openrouter requesty portkey litellm bifrost',
   prompts: 'qualities qualities favorites favourite personality tone instant concise playful sophisticated thorough reasoning effort skills safety global system prompt instructions style',
   skills: 'skills instructions custom builtin extra tasks catalogue marketplace online install download search browse public repository write own',
   pls: 'playlists routes groups ordered fastest cheapest classifier routing performance',
@@ -65,7 +65,7 @@ export const TAB_KEYWORDS: Record<SettingsTabId, string> = {
   memory: 'memory tool mode recall method classifier add stored duplicates categories temporary temp chats recall save',
   widgets: 'widgets panels context meter endpoint status usage scratchpad snippets cost last reply prompts shortcuts draft counter checklist',
   library: 'library sidebar shortcut list entries endpoints playlists qualities commands tools memory widgets show hide',
-  look: 'appearance fonts theme dark light hue saturation brightness sliders display layout max height width message settings model picker palette blur opacity style preset radius rounded sharp bubbly floating density compact comfortable spacious spacing header padding margins gap overrides sidebar composer panel code blocks timestamps actions hover text size scale zoom wrap code lines transparency flat contrast',
+  look: 'appearance fonts theme dark light hue saturation brightness sliders display layout max height width message settings model picker palette blur opacity style preset radius rounded sharp bubbly floating density compact comfortable spacious spacing header padding margins gap overrides sidebar composer panel code blocks timestamps actions hover text size scale zoom wrap code lines transparency flat contrast settings tabs vertical horizontal rail bar navigation',
   chats: 'chats conversation replies temporary retention hours immediate expires enter send title auto streaming markdown fade speed model answered log startup open load shown sidebar attachments documents pdf office archives ocr image transcription',
   voice: 'voice dictation microphone speech recognition read aloud speech synthesis language rate auto read',
   keys: 'shortcuts keybinds keyboard reset bindings',
@@ -270,6 +270,7 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'look', anchor: 'model-favorites', title: 'Favorite models', keywords: 'favorites favorite starred star models picker section providers collapse provider name hide show' },
   { tab: 'look', anchor: 'model-favorites-provider', title: 'Hide favorites from provider lists', keywords: 'favorites provider lists duplicate model picker hide show' },
   { tab: 'eps', anchor: 'model-pricing-toggle', title: 'Show model pricing controls', keywords: 'pricing fields endpoint per model' },
+  { tab: 'look', anchor: 'settings-tabs', title: 'Settings tabs orientation', keywords: 'settings tabs vertical horizontal rail bar navigation' },
   { tab: 'look', anchor: 'settings-opacity', title: 'Overlay dimming', keywords: 'overlay dimming background opacity settings backdrop' },
   { tab: 'chats', anchor: 'stream-fade', title: 'Reply fade-in', keywords: 'fade in streaming chunks duration ms' },
   { tab: 'chats', anchor: 'startup', title: 'Open on load', keywords: 'startup open load launch new temporary recent permanent conversation' },

@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Plus, Clock, PanelLeftClose, Pin, Pencil, Trash2, Server, ListMusic, ScrollText, Terminal, Wrench, Settings, Palette, PanelRight, Folder, FolderPlus, FolderMinus, ChevronRight, Bookmark, Download, Archive, ArchiveRestore, MoreVertical, Check, X, ListChecks, LockKeyhole } from 'lucide-react'
+import { Plus, Clock, PanelLeftClose, Pin, Pencil, Trash2, Server, ListMusic, ScrollText, Terminal, Wrench, Settings, Palette, PanelRight, Folder, FolderPlus, FolderMinus, ChevronRight, Bookmark, Download, Archive, ArchiveRestore, MoreVertical, Check, X, ListChecks, LockKeyhole, Sparkles } from 'lucide-react'
 import { useS, chatMd, dl, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLORS, themeKeyOf, themePatch, DEFAULT_LIBRARY_SHOW, featOn, type Chat, type FeatureId } from '../store'
 import { searchChats } from '../recall'
+import { sortChatsByActivity, sortProjectsByActivity } from '../projects'
 import { useApprovals } from '../toolApprovals'
 import { useQuestions } from '../questions'
 import { bookmarkEntries } from '../bookmarks'
@@ -130,10 +131,10 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
      re-render the whole list. Actions are stable, so subscribing to them is
      free and keeps the call sites unchanged. */
   const s = useS(useShallow((st) => ({
-    chats: st.chats, chat: st.chat, newChatPending: st.newChatPending, busyChats: st.busyChats, doneChats: st.doneChats, projects: st.projects, activeProject: st.activeProject, prefs: st.prefs,
+    chats: st.chats, chat: st.chat, newChatPending: st.newChatPending, busyChats: st.busyChats, doneChats: st.doneChats, projects: st.projects, activeProject: st.activeProject, prefs: st.prefs, projectSuggestions: st.projectSuggestions, organizeBusy: st.organizeBusy,
     themeMode: st.themeMode, themeLight: st.themeLight, themeDark: st.themeDark, customLightColors: st.customLightColors, customDarkColors: st.customDarkColors, libraryShow: st.libraryShow,
     eps: st.eps, pls: st.pls, qualities: st.qualities, cmds: st.cmds, tools: st.tools, memories: st.memories, widgets: st.widgets, features: st.features,
-    patch: st.patch, newChat: st.newChat, renameProject: st.renameProject, delProject: st.delProject, openProject: st.openProject, moveChat: st.moveChat, promoteChat: st.promoteChat,
+    patch: st.patch, newChat: st.newChat, renameProject: st.renameProject, delProject: st.delProject, openProject: st.openProject, moveChat: st.moveChat, promoteChat: st.promoteChat, organizeChats: st.organizeChats, acceptProjectSuggestion: st.acceptProjectSuggestion, dismissProjectSuggestion: st.dismissProjectSuggestion,
   })))
   const questions = useQuestions((q) => q.queue)
   const approvals = useApprovals((q) => q.queue)
@@ -231,6 +232,8 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
     return out
   }, [L])
   const marks = useMemo(() => bookmarkEntries(s.chats), [s.chats])
+  const activitySort = s.prefs.projectActivitySort !== false
+  const orderedProjects = useMemo(() => sortProjectsByActivity(s.projects, s.chats, activitySort), [s.projects, s.chats, activitySort])
   const projectCounts = useMemo(() => {
     const m = new Map<string, number>()
     // Count only what the project actually lists: pinned and temporary chats
@@ -270,7 +273,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
     if (el) zoneEls.current.set(key, el)
     else zoneEls.current.delete(key)
   }, [])
-  const zoneKeys = useMemo(() => ['', ...s.projects.map((f) => f.id)], [s.projects])
+  const zoneKeys = useMemo(() => ['', ...orderedProjects.map((f) => f.id)], [orderedProjects])
   // Live snapshot for window-level listeners (attached once; always current).
   const live = useRef({ L, zoneKeys, projects: s.projects })
   live.current = { L, zoneKeys, projects: s.projects }
@@ -322,7 +325,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
       const cur = all.findIndex((c) => c.id === id)
       if (cur >= 0) {
         const [chat] = all.splice(cur, 1)
-        const updated: Chat = { ...chat, project: t.project || undefined, ...(chat.pin ? { pin: false } : null) }
+        const updated: Chat = { ...chat, project: t.project || undefined, projectLock: true, ...(chat.pin ? { pin: false } : null) }
         // Exclude the dragged chat so `t.at` (computed without it) indexes the same list.
         const list = liveMembers(t.project, id)
         const before = list[Math.min(t.at, list.length)]
@@ -643,10 +646,24 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         {!!pinned.length && <div><div className="px-2.5 pb-1 text-xs font-medium text-mu">Pinned</div><div className="side-rows">{rows(pinned, 'pinned')}</div></div>}
         <div className="flex items-center justify-between px-2.5 text-xs font-medium text-mu">
           <span>Projects</span>
-          <button aria-label="New project" title="New project" onClick={() => setNewModal(true)} className="grid size-6 place-items-center rounded-md hover:text-tx"><FolderPlus size={14} /></button>
+          <span className="flex items-center gap-0.5">
+            <button aria-label="Organize chats into projects" title="Organize chats into projects and suggest new ones" disabled={s.organizeBusy} onClick={() => void s.organizeChats()} className="grid size-6 place-items-center rounded-md hover:text-tx disabled:opacity-50"><Sparkles size={14} className={cx(s.organizeBusy && 'animate-pulse')} /></button>
+            <button aria-label="New project" title="New project" onClick={() => setNewModal(true)} className="grid size-6 place-items-center rounded-md hover:text-tx"><FolderPlus size={14} /></button>
+          </span>
         </div>
-        {s.projects.map((f) => {
-          const l = L.filter((c) => c.project === f.id && !c.pin)
+        {!s.projects.length && <p className="px-2.5 py-1 text-xs text-mu">Add a project with a description. New chats about it file here automatically.</p>}
+        {s.projectSuggestions.slice(0, 2).map((sg) => (
+          <div key={sg.id} className="rounded-xl border border-bor bg-surf/50 p-2.5 text-xs">
+            <div className="truncate font-medium text-tx">{sg.name}</div>
+            <div className="mt-0.5 text-mu">{sg.chatIds.length} chats · {sg.reason}</div>
+            <div className="mt-2 flex items-center gap-1.5">
+              <Btn v="soft" compact icon={Check} onClick={() => s.acceptProjectSuggestion(sg.id)}>Create project</Btn>
+              <Btn compact icon={X} title="Dismiss suggestion" onClick={() => s.dismissProjectSuggestion(sg.id)} />
+            </div>
+          </div>
+        ))}
+        {orderedProjects.map((f) => {
+          const l = sortChatsByActivity(L.filter((c) => c.project === f.id && !c.pin), activitySort)
           if (k && !l.length) return null
           // Projects stay collapsed unless they are the context the reader is
           // in: the open project home, or a chat that belongs to the project.
@@ -677,9 +694,9 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
           )
         })}
         <div ref={registerZone('')} className="rounded-lg">
-          <div className="px-2.5 pb-1 text-xs font-medium text-mu">Recent</div>
+          <div className="px-2.5 pb-1 text-xs font-medium text-mu">Uncategorized</div>
           <div className="side-rows">{rows(free, '')}</div>
-          {!free.length && <p className="px-2.5 py-1 text-sm text-mu">{!s.chats.length ? 'No chats yet.' : k ? 'No chats match.' : 'Nothing here. Drop a chat to unfile it.'}</p>}
+          {!free.length && <p className="px-2.5 py-1 text-sm text-mu">{!s.chats.length ? 'No chats yet.' : k ? 'No chats match.' : 'Nothing here. New chats appear here unless they match a project.'}</p>}
         </div>
         {!!marks.length && (
           <div>
@@ -768,8 +785,8 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
       )}
       {menu && (
         <ContextMenu menuRef={projectMenuRef} label="Move chat to a project" onKeyDown={projectMenuKeys} left={Math.min(menu.x, Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 0) - 216))} top={Math.min(menu.y, Math.max(8, (typeof window !== 'undefined' ? window.innerHeight : 0) - (60 + (s.projects.length + 1) * 36)))}>
-          <button role="menuitem" onClick={() => { s.moveChat(menu.id, ''); setMenu(null) }} className={item}><FolderMinus size={16} className="text-mu transition-colors group-hover:text-tx" />No project</button>
-          {s.projects.map((f) => <button key={f.id} role="menuitem" onClick={() => { s.moveChat(menu.id, f.id); setMenu(null) }} className={item}><Folder size={16} className="text-mu transition-colors group-hover:text-tx" /><span className="truncate">{f.name}</span></button>)}
+          <button role="menuitem" onClick={() => { s.moveChat(menu.id, ''); setMenu(null) }} className={item}><FolderMinus size={16} className="text-mu transition-colors group-hover:text-tx" />Uncategorized</button>
+          {orderedProjects.map((f) => <button key={f.id} role="menuitem" onClick={() => { s.moveChat(menu.id, f.id); setMenu(null) }} className={item}><Folder size={16} className="text-mu transition-colors group-hover:text-tx" /><span className="truncate">{f.name}</span></button>)}
           {!s.projects.length && <p className="px-2.5 py-2 text-xs text-mu">Create a project first with the project button.</p>}
         </ContextMenu>
       )}

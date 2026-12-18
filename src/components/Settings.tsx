@@ -1612,6 +1612,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
 
   const V = VIEWS[active] ?? FeaturesTab
   const settingsOpacity = useS((s) => s.prefs.settingsOpacity)
+  const settingsTabs = useS((s) => s.prefs.settingsTabs ?? 'vertical')
   const settingsWidth = 1120
   const settingsHeight = 820
   /* The pane keeps its scroll offset across a tab change unless it is reset,
@@ -1714,9 +1715,9 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
           <Btn sm icon={X} title="Close settings" onClick={() => setTab('')} />
         </div>
 
-        <div className="flex min-h-0 flex-1">
-          {/* Desktop Navigation Rail */}
-          <nav aria-label="Settings sections" className="hidden w-56 shrink-0 flex-col border-r border-bor bg-side md:flex lg:w-60">
+        <div className={cx('flex min-h-0 flex-1', settingsTabs === 'horizontal' && 'flex-col')}>
+          {/* Desktop Navigation Rail (hidden when the horizontal tab bar is chosen) */}
+          <nav aria-label="Settings sections" className={cx('hidden w-56 shrink-0 flex-col border-r border-bor bg-side md:flex lg:w-60', settingsTabs === 'horizontal' && 'md:hidden')}>
             <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-3">
               <button
                 type="button"
@@ -1776,8 +1777,53 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
             </div>
           </nav>
 
+          {settingsTabs === 'horizontal' && (
+            <nav aria-label="Settings sections" className="hidden shrink-0 items-center gap-0.5 overflow-x-auto border-b border-bor bg-side px-4 py-2 md:flex">
+              <button
+                type="button"
+                onClick={() => navigateTo('overview')}
+                aria-current={!searching && isOverview ? 'page' : undefined}
+                className={cx(
+                  'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
+                  !searching && isOverview ? 'border-bor/80 bg-surf font-medium text-tx' : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
+                )}
+              >
+                <LayoutGrid size={14} aria-hidden="true" className={!searching && isOverview ? 'text-ac' : 'text-mu'} />All settings
+              </button>
+              {navGroups.map((group, gi) => (
+                <div key={group.label || `hgroup-${gi}`} className="flex shrink-0 items-center gap-0.5">
+                  {group.label && <span aria-hidden="true" className="mx-2 h-4 w-px shrink-0 bg-bor" />}
+                  {group.tabs.map((id) => {
+                    const [k, l, I] = SETTINGS_TABS.find(([x]) => x === id)!
+                    const off = !visibleIds.has(k)
+                    const isActive = !searching && !isOverview && active === k
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => navigateTo(k)}
+                        onPointerEnter={() => warmTab(k)}
+                        onFocus={() => warmTab(k)}
+                        aria-current={isActive ? 'page' : undefined}
+                        title={SETTINGS_TAB_HINTS[k]}
+                        className={cx(
+                          'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
+                          isActive ? 'border-bor/80 bg-surf font-medium text-tx' : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
+                        )}
+                      >
+                        <I size={14} aria-hidden="true" className={isActive ? 'text-ac' : 'text-mu'} />
+                        {l}
+                        {off && <span className="rounded-md border border-bor bg-bg px-1.5 py-0.5 text-[10px] font-medium leading-4 text-mu">Off</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
+            </nav>
+          )}
+
           {/* Main Reading & Configuration Stage */}
-          <div className="relative flex min-w-0 flex-1 flex-col bg-bg">
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
             <div ref={pane} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
               {/* Mobile section switcher bar */}
               {!searching && (

@@ -646,6 +646,7 @@ function HelperModels() {
     page: search.readerSummaryFlow && search.readerSummaryPl
       ? helperPlRef(search.readerSummaryPl)
       : helperRef(search.readerSummaryEp, search.readerSummaryModel),
+    organize: helperRef(s.prefs.organizeEp ?? '', s.prefs.organizeModel ?? ''),
   }
   /* A helper flow is one model or a whole playlist, so this switcher decides
    * which list the pickers below offer — the same Models/Playlists switch the
@@ -697,7 +698,7 @@ function HelperModels() {
   }
   /* Context handoff's main/none values are not models, so they are left out
    * of the "one model for all helpers" comparison. */
-  const unique = new Set([refs.cls, refs.recall, refs.title, refs.page])
+  const unique = new Set([refs.cls, refs.recall, refs.title, refs.page, refs.organize])
   const mixed = unique.size > 1
   const main = mixed ? '__mixed__' : refs.cls
   const refLabel = (ref: string) => {
@@ -730,7 +731,7 @@ function HelperModels() {
     const [ep, model] = splitHelperRef(ref)
     const pl = isPlaylistRef(ep)
     s.patch({
-      prefs: { ...s.prefs, titleEp: ep, titleModel: model, recallEp: ep, recallModel: model, compactEp: ep, compactModel: model },
+      prefs: { ...s.prefs, titleEp: ep, titleModel: model, recallEp: ep, recallModel: model, compactEp: ep, compactModel: model, organizeEp: ep, organizeModel: model },
       memoryPrefs: { ...s.memoryPrefs, classifierEp: ep, classifierModel: model },
       search: { ...search, readerSummaryEp: pl ? '' : ep, readerSummaryModel: pl ? '' : model, readerSummaryFlow: pl, readerSummaryPl: pl ? model : '', readerSummary: !!ep },
     })
@@ -742,6 +743,7 @@ function HelperModels() {
     if (which === 'cls') s.patch({ memoryPrefs: { ...s.memoryPrefs, classifierEp: ep, classifierModel: model } })
     else if (which === 'title') s.patch({ prefs: { ...s.prefs, titleEp: ep, titleModel: model } })
     else if (which === 'recall') s.patch({ prefs: { ...s.prefs, recallEp: ep, recallModel: model } })
+    else if (which === 'organize') s.patch({ prefs: { ...s.prefs, organizeEp: ep, organizeModel: model } })
     else if (which === 'page') s.patch({ search: { ...search, readerSummaryEp: isPlaylistRef(ep) ? '' : ep, readerSummaryModel: isPlaylistRef(ep) ? '' : model, readerSummaryFlow: isPlaylistRef(ep), readerSummaryPl: isPlaylistRef(ep) ? model : '', readerSummary: !!ep } })
     else if (ref === 'main' || ref === 'none' || !ref) s.patch({ prefs: { ...s.prefs, compactEp: ref || 'main', compactModel: '' } })
     else s.patch({ prefs: { ...s.prefs, compactEp: ep, compactModel: model } })
@@ -796,6 +798,7 @@ function HelperModels() {
             <div className="mt-1 divide-y divide-bor/45">
               {row('Model routing', 'cls', refs.cls, (v) => setOne('cls', v))}
               {row('Memory recall', 'recall', refs.recall, (v) => setOne('recall', v))}
+              {row('Chat organizer', 'organize', refs.organize, (v) => setOne('organize', v))}
             </div>
           </div>
           <div className="border-t border-bor/55 pt-4">
@@ -807,7 +810,7 @@ function HelperModels() {
             </div>
           </div>
         </div>
-        <p className="max-w-[74ch] border-t border-bor/55 pt-3 text-xs leading-relaxed text-mu">With a helper set to None: model routing stops playlists that need it with an error; memory recall ranks on this device; chat titles are left alone; context handoff trims instead (or uses the replying model); page reads send the raw page. A playlist flow tries its models in order until one answers.</p>
+        <p className="max-w-[74ch] border-t border-bor/55 pt-3 text-xs leading-relaxed text-mu">With a helper set to None: model routing stops playlists that need it with an error; memory recall ranks on this device; chat titles are left alone; context handoff trims instead (or uses the replying model); page reads send the raw page; the chat organizer sorts by keywords on this device. A playlist flow tries its models in order until one answers.</p>
       </div>
     </Anchor>
   )

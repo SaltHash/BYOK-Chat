@@ -52,6 +52,18 @@ test('v<21 renames folders to projects and rewires chats', () => {
   assert.equal(at21.projects, undefined); assert.equal(at21.folders.length, 1)
 })
 
+test('v<39 keeps project descriptions and drops session-only organizer state', () => {
+  const p = migratePersisted({
+    projects: [{ id: 'p1', name: 'Work', description: '  client roadmap  ', open: true }, { id: 'p2', name: 'Home', open: true }],
+    projectSuggestions: [{ id: 's', name: 'X', chatIds: [] }],
+    organizeBusy: true,
+  }, 38)
+  assert.equal(p.projects[0].description, 'client roadmap')
+  assert.equal(p.projects[1].description, undefined)
+  assert.equal('projectSuggestions' in p, false)
+  assert.equal('organizeBusy' in p, false)
+})
+
 test('removed settings are dropped at every version', () => {
   for (const v of [10, 25, 32]) {
     const p = migratePersisted({ prompts: [{ id: 'x' }], pr: 'x', researchRounds: 4 }, v)

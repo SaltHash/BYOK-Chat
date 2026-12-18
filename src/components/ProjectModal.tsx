@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { FileUp, FileText, X, Folder } from 'lucide-react'
 import { useS, type Project, type ProjectFile } from '../store'
 import { uid } from '../uid'
-import { Btn, Dialog, Field, Input, Toggle, cx } from './ui'
+import { Btn, Dialog, Field, Input, Area, Toggle, cx } from './ui'
 
 /* Optional project context files are stored with their extracted text inline
  * (like text-backed chat attachments). Binary files (images, PDFs) are kept
@@ -22,11 +22,13 @@ async function readContextFile(file: File): Promise<ProjectFile> {
   } catch { return base }
 }
 
-/** Create or edit a project: set its name and attach optional context files
- *  the AI may consult in any chat of the project. */
+/** Create or edit a project: its name and description drive automatic filing
+ *  of new chats, and context files are optional reference material the AI
+ *  may consult in any chat of the project. */
 export function ProjectModal({ close, project }: { close: () => void; project?: Project }) {
   const editing = !!project
   const [name, setName] = useState(project?.name ?? '')
+  const [description, setDescription] = useState(project?.description ?? '')
   const [files, setFiles] = useState<ProjectFile[]>(project?.context ?? [])
   const [shareWs, setShareWs] = useState(project?.shareWorkspaces !== false)
   const [over, setOver] = useState(false)
@@ -43,10 +45,11 @@ export function ProjectModal({ close, project }: { close: () => void; project?: 
     const finalName = (name.trim() || 'New project').slice(0, 40)
     if (editing && project) {
       s.renameProject(project.id, finalName)
+      s.setProjectDescription(project.id, description)
       s.setProjectContext(project.id, files)
       s.setProjectShareWorkspaces(project.id, shareWs)
     } else {
-      const id = s.addProject(finalName, files)
+      const id = s.addProject(finalName, files, description)
       s.setProjectShareWorkspaces(id, shareWs)
       s.openProject(id)
     }
@@ -57,6 +60,10 @@ export function ProjectModal({ close, project }: { close: () => void; project?: 
       footer={<><Btn v="soft" onClick={close}>Cancel</Btn><Btn v="solid" onClick={save}>{editing ? 'Save' : 'Create project'}</Btn></>}>
         <Field label="Name">
           <Input autoFocus value={name} set={setName} onKeyDown={(e) => { if (e.key === 'Enter') save() }} placeholder="New project" maxLength={40} />
+        </Field>
+        <Field label="Description">
+          <Area rows={2} value={description} set={setDescription} placeholder="What this project covers: topics, keywords, the kind of work" maxLength={240} />
+          <span className="block text-xs leading-relaxed text-mu">New chats that match these words file into this project automatically.</span>
         </Field>
         <div className="text-sm">
           <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-mu">Context files <span className="font-normal">(optional)</span></span>

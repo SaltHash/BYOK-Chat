@@ -284,7 +284,7 @@ function ToolTrail({ calls, stateKey }: { calls: TrailCall[]; stateKey?: string 
     .join(', ')
   const Icon = TOOL_KIND_ICON[summary.clauses[0]?.kind ?? 'other'] ?? Wrench
   return (
-    <div className="my-3 space-y-2">
+    <div className="my-2 space-y-2">
       {/* A collapsed trail is its summary line only: source pills and the
           calls behind them belong to the expanded view. */}
       <button
@@ -292,11 +292,11 @@ function ToolTrail({ calls, stateKey }: { calls: TrailCall[]; stateKey?: string 
         aria-expanded={open}
         onClick={toggle}
         title={open ? 'Hide the tool calls behind this text' : 'Show the tool calls behind this text'}
-        className="inline-flex max-w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-mu transition-colors hover:bg-surf hover:text-tx focus-visible:bg-surf focus-visible:text-tx"
+        className="trail-row max-w-full text-xs text-mu transition-colors hover:bg-surf hover:text-tx focus-visible:bg-surf focus-visible:text-tx"
       >
         <Icon size={14} className="shrink-0" aria-hidden="true" />
         <span className="truncate">{title}</span>
-        <ChevronRight size={13} className={cx('ml-1 shrink-0 transition-transform', open && 'rotate-90')} />
+        <ChevronRight size={13} className={cx('shrink-0 transition-transform', open && 'rotate-90')} />
       </button>
       {open && (
         <div className="ml-3 space-y-2 border-l border-bor pl-3">
@@ -867,13 +867,15 @@ function ActionIndicator({ calls, block, startedAt, hidden = false }: { calls: T
   // assistive tech.
   return (
     <span
-      className={cx('activity transition-opacity duration-200', block && 'mt-2 block', hidden && 'opacity-0')}
+      className={cx('trail-row activity transition-opacity duration-200', block && 'trail-row-block', hidden && 'opacity-0')}
       aria-hidden={hidden || undefined}
       data-live=""
     >
       <MorphIcon kind={activity.kind} />
-      <span className="activity-label text-sm" role="status">{activity.present}</span>
-      <span className="activity-time" title="Time on this response" aria-hidden="true">{elapsed}</span>
+      <span className="activity-text">
+        <span className="activity-label text-sm" role="status">{activity.present}</span>
+        <span className="activity-time" title="Time on this response" aria-hidden="true">{elapsed}</span>
+      </span>
     </span>
   )
 }
@@ -1475,7 +1477,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
               aria-expanded={log}
               onClick={() => setLog(!log)}
               title={log ? 'Hide the steps behind this answer' : 'Show the steps behind this answer'}
-              className="inline-flex items-center gap-1 rounded-md py-0.5 pr-1.5 text-mu/70 transition-colors hover:bg-surf hover:text-tx focus-visible:bg-surf focus-visible:text-tx"
+              className="-ml-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-mu/70 transition-colors hover:bg-surf hover:text-tx focus-visible:bg-surf focus-visible:text-tx"
             >
               {workedLabel}
               <ChevronRight size={12} className={cx('shrink-0 transition-transform', log && 'rotate-90')} aria-hidden="true" />

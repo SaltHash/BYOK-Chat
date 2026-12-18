@@ -740,9 +740,20 @@ html[data-mode="dark"] canvas.artifact-canvas { filter: brightness(0.92); }
    place of the old orbiting dots. The icon morphs between tools, the label
    carries a shine while it is the newest activity, and the time spent on the
    current step sits beside it in a fainter tone. */
-/* Label and timer share one baseline; only the icon is centred, so a smaller
+/* Tool trails and the live activity row share one geometry: the same 32px hit
+   row, the same left edge as the prose (the negative margin cancels the side
+   padding), and the same gap before whatever follows. */
+.trail-row {
+  display:inline-flex; align-items:center; gap:.5rem;
+  min-height:2rem; margin-left:-.5rem; padding:0 .5rem; border-radius:.5rem;
+}
+/* A block row keeps its 32px space while hidden, so text arriving does not make
+   the rows below jump. */
+.trail-row-block { display:flex; margin-top:.5rem; }
+/* Label and timer share one baseline inside a centred text group, so a smaller
    timer no longer sits a pixel or two below the words it belongs to. */
-.activity { display:inline-flex; align-items:baseline; gap:.5rem; min-height:2rem; position:relative; padding:.1rem .45rem .3rem 1px; border-radius:.5rem; }
+.activity { position:relative; }
+.activity-text { display:inline-flex; align-items:baseline; gap:.5rem; }
 .activity-icon { position:relative; align-self:center; display:inline-flex; width:1.05rem; height:1.05rem; flex:none; align-items:center; justify-content:center; color:var(--ac); }
 .activity-icon > svg { position:absolute; inset:0; margin:auto; }
 /* The old icon spins and shrinks away while the new one turns in and settles:
