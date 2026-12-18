@@ -355,8 +355,8 @@ export function mergeThoughtGroups(tree: ThoughtTree, sourceId: string, targetId
   }
 }
 
-/** Fixed geometry for the 2D thought-tree node map. */
-export const TREE_MAP_GEOMETRY = { width: 94, height: 34, gapX: 22, gapY: 10, pad: 6 } as const
+/** Fixed geometry for the radial thought-tree node map. */
+export const TREE_MAP_GEOMETRY = { size: 280, center: 140, startRadius: 66, ringGap: 30, maxRadius: 122 } as const
 
 export type TreeMapNode = {
   id: string
@@ -364,8 +364,8 @@ export type TreeMapNode = {
   depth: number
   x: number
   y: number
-  width: number
-  height: number
+  radius: number
+  angle: number
 }
 
 export type TreeMapLayout = {
@@ -373,13 +373,15 @@ export type TreeMapLayout = {
   edges: { from: string; to: string }[]
   width: number
   height: number
+  center: { x: number; y: number }
+  rings: number[]
 }
 
-/** Place groups in a tidy 2D map: depth sets the column, leaf order sets the
- *  row, and a parent sits centred on its children. Pure and deterministic so
- *  the node map can be tested without a DOM. */
+/** Place groups on a radial map around a central hub: depth sets the ring and
+ *  each branch gets an angular sector that its children share. Pure and
+ *  deterministic so the node map can be tested without a DOM. */
 export function layoutTreeMap(groups: readonly ThoughtGroup[]): TreeMapLayout {
-  const { width: w, height: h, gapX, gapY, pad } = TREE_MAP_GEOMETRY
+  const { size, center, startRadius, ringGap, maxRadius } = TREE_MAP_GEOMETRY
   const byId = new Map(groups.map((g) => [g.id, g]))
   const children = new Map<string | null, ThoughtGroup[]>()
   for (const g of groups) {
@@ -388,41 +390,43 @@ export function layoutTreeMap(groups: readonly ThoughtGroup[]): TreeMapLayout {
     list.push(g)
     children.set(parent, list)
   }
-  const pos = new Map<string, { x: number; y: number; depth: number }>()
-  const visiting = new Set<string>()
-  let lane = 0
-  const visit = (g: ThoughtGroup, depth: number): number => {
-    if (visiting.has(g.id)) return lane
-    visiting.add(g.id)
-    const kids = (children.get(g.id) ?? []).filter((k) => !visiting.has(k.id))
-    let row: number
-    if (!kids.length) {
-      row = lane++
-    } else {
-      const rows = kids.map((k) => visit(k, depth + 1))
-      row = (rows[0] + rows[rows.length - 1]) / 2
-    }
-    pos.set(g.id, { x: pad + depth * (w + gapX), y: pad + row * (h + gapY), depth })
-    return row
-  }
-  for (const root of children.get(null) ?? []) visit(root, 0)
-
-  let maxX = 0
-  let maxY = 0
   const nodes: TreeMapNode[] = []
-  for (const g of groups) {
-    const p = pos.get(g.id)
-    if (!p) continue
-    const parentId = g.parentId && byId.has(g.parentId) && pos.has(g.parentId) ? g.parentId : null
-    nodes.push({ id: g.id, parentId, depth: p.depth, x: p.x, y: p.y, width: w, height: h })
-    maxX = Math.max(maxX, p.x + w)
-    maxY = Math.max(maxY, p.y + h)
+  const placed = new Set<string>()
+  let maxDepth = 0
+  const place = (g: ThoughtGroup, depth: number, angle: number, span: number) => {
+    if (placed.has(g.id)) return
+    placed.add(g.id)
+    const radius = Math.min(maxRadius, startRadius + (depth - 1) * ringGap)
+    const x = center + Math.cos(angle) * radius
+    const y = center + Math.sin(angle) * radius
+    nodes.push({ id: g.id, parentId: g.parentId && byId.has(g.parentId) && placed.has(g.parentId) ? g.parentId : null, depth, x, y, radius, angle })
+    maxDepth = Math.max(maxDepth, depth)
+    const kids = (children.get(g.id) ?? []).filter((k) => !placed.has(k.id))
+    if (!kids.length) return
+    const childSpan = span / kids.length
+    kids.forEach((k, i) => {
+      const a = angle - span / 2 + childSpan * (i + 0.5)
+      place(k, depth + 1, a, childSpan)
+    })
+  }
+  const roots = children.get(null) ?? []
+  const rootSpan = roots.length ? (Math.PI * 2) / roots.length : Math.PI * 2
+  roots.forEach((root, i) => {
+    const angle = -Math.PI / 2 + (i + 0.5) * rootSpan
+    place(root, 1, angle, rootSpan * 0.86)
+  })
+  const rings: number[] = []
+  for (let d = 1; d <= maxDepth; d++) {
+    const radius = Math.min(maxRadius, startRadius + (d - 1) * ringGap)
+    if (!rings.includes(radius)) rings.push(radius)
   }
   return {
     nodes,
     edges: nodes.filter((n) => n.parentId).map((n) => ({ from: n.parentId!, to: n.id })),
-    width: maxX ? maxX + pad : 0,
-    height: maxY ? maxY + pad : 0,
+    width: size,
+    height: size,
+    center: { x: center, y: center },
+    rings,
   }
 }
 

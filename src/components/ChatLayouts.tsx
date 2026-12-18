@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Bookmark, Check, FolderGit2, GitMerge, ListTree, Pencil, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { Bookmark, Check, ChevronDown, FolderGit2, GitMerge, ListTree, MessageSquare, Pencil, Pin, RefreshCw, Search, Sparkles, X } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useS, modelNameOf, type Msg } from '../store'
 import { pairTurns, type ChatTurn } from '../style'
@@ -25,21 +25,71 @@ const turnReplyText = (turn: ChatTurn<Msg>) => turn.replies.map((r) => r.toolFin
 const turnBookmarked = (turn: ChatTurn<Msg>, ids: Set<string>) =>
   (!!turn.user && ids.has(turn.user.id)) || turn.replies.some((r) => ids.has(r.id))
 
-/** A layout-owned structure rail. On desktop it stays off-canvas until the
- *  pointer or keyboard focus reaches the left edge, then slides in compactly;
- *  on narrow screens it sits above the transcript as a short strip. */
+/** A layout-owned structure rail. On desktop a generous 40px hover lane along
+ *  the left edge expands it smoothly into view; keyboard focus does the same.
+ *  On narrow screens it sits above the transcript as a short strip. */
 function HoverRail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="group/lrail relative z-30 flex shrink-0 flex-col md:absolute md:inset-y-0 md:left-0 md:z-30 md:w-3 md:flex-row">
-      <div aria-hidden="true" className="hidden w-3 shrink-0 md:relative md:block">
-        <span className="absolute left-0 top-1/2 h-10 w-1 -translate-y-1/2 rounded-r-full bg-ac/50" />
+    <div className="group/lrail relative z-30 flex shrink-0 flex-col md:absolute md:inset-y-0 md:left-0 md:z-30 md:w-10 md:flex-row">
+      <div aria-hidden="true" className="hidden w-10 shrink-0 md:relative md:block">
+        <span className="absolute left-0 top-1/2 h-10 w-1 -translate-y-1/2 rounded-r-full bg-ac/50 transition-all duration-300 group-hover/lrail:h-16 group-hover/lrail:bg-ac" />
       </div>
       <aside
         aria-label={label}
-        className="flex max-h-56 shrink-0 flex-col border-b border-bor bg-side/40 md:absolute md:inset-y-0 md:left-0 md:max-h-none md:min-h-0 md:w-64 md:border-b-0 md:border-r md:bg-side/95 md:opacity-0 md:shadow-2xl md:backdrop-blur-md md:pointer-events-none md:transition-[transform,opacity] md:duration-200 md:-translate-x-full md:group-hover/lrail:pointer-events-auto md:group-hover/lrail:translate-x-0 md:group-hover/lrail:opacity-100 md:focus-within:pointer-events-auto md:focus-within:translate-x-0 md:focus-within:opacity-100"
+        className="flex max-h-64 shrink-0 flex-col border-b border-bor bg-side/40 md:absolute md:inset-y-0 md:left-0 md:max-h-none md:min-h-0 md:w-72 md:origin-left md:border-b-0 md:border-r md:bg-side/95 md:opacity-0 md:shadow-2xl md:backdrop-blur-md md:pointer-events-none md:transition-[transform,opacity] md:duration-300 md:ease-out md:-translate-x-full md:scale-[0.97] md:group-hover/lrail:pointer-events-auto md:group-hover/lrail:translate-x-0 md:group-hover/lrail:scale-100 md:group-hover/lrail:opacity-100 md:focus-within:pointer-events-auto md:focus-within:translate-x-0 md:focus-within:scale-100 md:focus-within:opacity-100"
       >
+        <RailChatSwitcher />
         {children}
       </aside>
+    </div>
+  )
+}
+
+/** Compact chat picker shared by the non-classic layout rails. */
+function RailChatSwitcher() {
+  const { chats, chat } = useS(useShallow((st) => ({ chats: st.chats, chat: st.chat })))
+  const [open, setOpen] = useState(false)
+  const current = chats.find((c) => c.id === chat)
+  const list = useMemo(() => {
+    const active = chats.filter((c) => !c.archived)
+    return [...active.filter((c) => c.pin), ...active.filter((c) => !c.pin)]
+  }, [chats])
+  return (
+    <div className="shrink-0 border-b border-bor/70">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        title="Switch chat"
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-hov/50"
+      >
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <MessageSquare size={13} className="shrink-0 text-ac" aria-hidden="true" />
+          <span className="truncate font-medium text-tx">{current?.title || 'New chat'}</span>
+        </span>
+        <ChevronDown size={13} className={cx('shrink-0 text-mu transition-transform duration-200', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="max-h-48 space-y-0.5 overflow-y-auto border-t border-bor/60 bg-bg/50 p-1.5">
+          {list.length === 0 ? (
+            <p className="px-2 py-2 text-[11px] text-mu">No chats yet.</p>
+          ) : list.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => { useS.getState().patch({ chat: c.id, activeProject: '' }); setOpen(false) }}
+              aria-current={c.id === chat ? 'page' : undefined}
+              className={cx(
+                'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors',
+                c.id === chat ? 'bg-ac/12 font-medium text-ac' : 'text-tx/85 hover:bg-hov/60 hover:text-tx',
+              )}
+            >
+              {c.pin && <Pin size={10} className="shrink-0 text-ac" aria-hidden="true" />}
+              <span className="truncate">{c.title || 'New chat'}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -346,6 +396,15 @@ export function ThoughtTreeRail({
     return out
   }, [cleanTree.groups])
   const selected = selectedGroupId ? groupsById.get(selectedGroupId) : undefined
+  const selectedPath = useMemo(() => {
+    const out = new Set<string>()
+    let cur = selected
+    while (cur && !out.has(cur.id)) {
+      out.add(cur.id)
+      cur = cur.parentId ? groupsById.get(cur.parentId) : undefined
+    }
+    return out
+  }, [selected, groupsById])
   const mergeTargets = selected ? cleanTree.groups.filter((g) => g.id !== selected.id) : []
 
   const commitRename = (groupId: string) => {
@@ -403,50 +462,107 @@ export function ThoughtTreeRail({
             As you chat, {helperLabel.toLowerCase()} groups exchanges into a branching map with short one or two word titles.
           </p>
         ) : (
-          <div className="relative" style={{ width: map.width, height: map.height }}>
-            <svg aria-hidden="true" className="pointer-events-none absolute inset-0 text-bor" width={map.width} height={map.height} viewBox={`0 0 ${map.width} ${map.height}`}>
-              {map.edges.map((edge) => {
-                const from = nodeById.get(edge.from)
-                const to = nodeById.get(edge.to)
-                if (!from || !to) return null
-                const x1 = from.x + from.width
-                const y1 = from.y + from.height / 2
-                const x2 = to.x
-                const y2 = to.y + to.height / 2
-                const mx = (x1 + x2) / 2
-                const active = selectedGroupId === from.id || selectedGroupId === to.id
-                return (
-                  <path
-                    key={`${edge.from}->${edge.to}`}
-                    d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={1.25}
-                    className={cx(active && 'text-ac')}
+          <div className="relative mx-auto" style={{ width: map.width, height: map.height }}>
+            <svg aria-hidden="true" className="pointer-events-none absolute inset-0" width={map.width} height={map.height} viewBox={`0 0 ${map.width} ${map.height}`}>
+              <g fill="none" stroke="currentColor" strokeWidth={0.8} className="text-bor/45">
+                {map.rings.map((radius) => (
+                  <circle key={radius} cx={map.center.x} cy={map.center.y} r={radius} strokeDasharray="2 4" />
+                ))}
+                <circle cx={map.center.x} cy={map.center.y} r={24} className="text-ac/25" />
+              </g>
+              <g fill="none" stroke="currentColor" strokeWidth={1}>
+                {map.nodes.filter((node) => !node.parentId).map((node) => (
+                  <line
+                    key={`hub-${node.id}`}
+                    x1={map.center.x}
+                    y1={map.center.y}
+                    x2={node.x}
+                    y2={node.y}
+                    className={cx(selectedPath.has(node.id) ? 'text-ac' : 'text-bor')}
                   />
+                ))}
+                {map.edges.map((edge) => {
+                  const from = nodeById.get(edge.from)
+                  const to = nodeById.get(edge.to)
+                  if (!from || !to) return null
+                  const active = selectedPath.has(from.id) && selectedPath.has(to.id)
+                  return (
+                    <line
+                      key={`${edge.from}->${edge.to}`}
+                      x1={from.x}
+                      y1={from.y}
+                      x2={to.x}
+                      y2={to.y}
+                      className={cx(active ? 'text-ac' : 'text-bor')}
+                    />
+                  )
+                })}
+              </g>
+              {map.nodes.map((node) => {
+                const group = groupsById.get(node.id)
+                if (!group) return null
+                const active = selectedGroupId === group.id
+                const label = group.title.length > 20 ? `${group.title.slice(0, 19)}…` : group.title
+                const labelY = node.y + (Math.sin(node.angle) > 0.55 ? -12 : 15)
+                return (
+                  <text
+                    key={`label-${node.id}`}
+                    x={node.x}
+                    y={labelY}
+                    textAnchor="middle"
+                    fontSize={9.5}
+                    fontWeight={active ? 600 : 500}
+                    className="pointer-events-none select-none"
+                    style={{ fill: active ? 'var(--ac)' : 'var(--mu)' }}
+                  >
+                    {label}
+                  </text>
                 )
               })}
             </svg>
+            <button
+              type="button"
+              onClick={() => onSelectGroup(null)}
+              aria-pressed={selectedGroupId === null}
+              aria-label="All thoughts"
+              title="All thoughts"
+              style={{ left: map.center.x - 20, top: map.center.y - 20, width: 40, height: 40, ...(selectedGroupId === null ? { boxShadow: '0 0 0 4px color-mix(in srgb, var(--ac) 20%, transparent)' } : undefined) }}
+              className={cx(
+                'absolute grid place-items-center rounded-full border bg-surf shadow-md transition-[transform,border-color,color,box-shadow] duration-200 hover:scale-105',
+                selectedGroupId === null ? 'border-ac text-ac' : 'border-bor text-mu hover:border-ac/60 hover:text-tx',
+              )}
+            >
+              <FolderGit2 size={16} aria-hidden="true" />
+            </button>
             {map.nodes.map((node) => {
               const group = groupsById.get(node.id)
               if (!group) return null
               const active = selectedGroupId === group.id
               const count = countByGroup.get(group.id) ?? 0
+              const dot = (active ? 6.5 : Math.min(5.5, 3.5 + Math.log2(count + 1))) * 2
               return (
                 <button
                   key={group.id}
                   type="button"
                   onClick={() => { onSelectGroup(active ? null : group.id); setMergingId(null); setEditingId(null) }}
                   aria-pressed={active}
+                  aria-label={`${group.title}, ${count} exchange${count === 1 ? '' : 's'}`}
                   title={`${group.title}${group.summary ? ` · ${group.summary}` : ''} · ${count} exchange${count === 1 ? '' : 's'}`}
-                  style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
-                  className={cx(
-                    'absolute flex items-center justify-center gap-1 rounded-full border px-1.5 text-[11px] font-medium transition-colors',
-                    active ? 'border-ac bg-ac/15 text-ac shadow-sm' : 'border-bor bg-surf text-tx/90 hover:border-mu/60 hover:bg-hov',
-                  )}
+                  style={{ left: node.x - 18, top: node.y - 18, width: 36, height: 36 }}
+                  className="group/node absolute grid place-items-center rounded-full focus-visible:outline-none"
                 >
-                  <span className="truncate">{group.title}</span>
-                  <span className="shrink-0 font-mono text-[9px] tabular-nums opacity-70">{count}</span>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: dot,
+                      height: dot,
+                      ...(active ? { boxShadow: '0 0 0 2px var(--bg), 0 0 0 4px var(--ac), 0 0 16px color-mix(in srgb, var(--ac) 45%, transparent)' } : undefined),
+                    }}
+                    className={cx(
+                      'rounded-full transition-[transform,background-color,box-shadow] duration-200 ease-out group-hover/node:scale-150 group-focus-visible/node:scale-150',
+                      active ? 'bg-ac' : 'bg-mu/65 group-hover/node:bg-tx',
+                    )}
+                  />
                 </button>
               )
             })}
