@@ -23,6 +23,8 @@ export function sanitizeSharedChat(input) {
     if (!m || typeof m !== 'object') continue
     const r = m.r === 'user' ? 'user' : m.r === 'assistant' ? 'assistant' : null
     if (!r) continue
+    // Stripping NUL is the point: control bytes must not reach the share body.
+    // eslint-disable-next-line no-control-regex
     const t = typeof m.t === 'string' ? m.t.replace(/\u0000/g, '').slice(0, SHARE_MAX_CHARS) : ''
     if (!t.trim()) continue
     msgs.push({

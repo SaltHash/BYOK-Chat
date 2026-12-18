@@ -192,7 +192,7 @@ test('purpose totals split chat from helpers, price helpers against their endpoi
       attempt({ at: at(0), tin: 100, tout: 20, cost: 0.1 }),
       attempt({ at: at(0), n: 'Alpha (classifier)', m: 'm1', tin: 50, tout: 0 }),
       attempt({ at: at(0), n: 'Page summary', m: 'Alpha · m1', tin: 30, tout: 5, cost: 0.02 }),
-      attempt({ at: at(0), n: 'Alpha (effort)', m: 'm1', err: 'no', at: at(0) }),
+      attempt({ at: at(0), n: 'Alpha (effort)', m: 'm1', err: 'no' }),
     ] },
   ])], eps)
   assert.equal(records[0].kind, 'chat')

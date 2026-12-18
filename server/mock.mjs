@@ -22,11 +22,6 @@ import { MOCK_SCRIPT_HELP, assistantTurns, fillDeep, messageText, mockFill, mock
  * same bodies instead of refusing any image over 256 KB. */
 const BODY_LIMIT = 32 * 1024 * 1024
 
-const isLoopbackHost = (host) => {
-  const name = String(host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase()
-  return name === 'localhost' || name === '127.0.0.1' || name === '::1'
-}
-
 const sse = (payload) => `data: ${typeof payload === 'string' ? payload : JSON.stringify(payload)}\n\n`
 const delta = (content) => ({ id: 'mock', object: 'chat.completion.chunk', model: 'mock', choices: [{ index: 0, delta: { content } }] })
 const usage = (tin, tout) => ({ id: 'mock', object: 'chat.completion.chunk', model: 'mock', choices: [], usage: { prompt_tokens: tin, completion_tokens: tout, total_tokens: tin + tout } })

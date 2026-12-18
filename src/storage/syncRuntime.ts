@@ -37,7 +37,7 @@ import { syncPull, syncPush, type SyncPullResult } from './syncClient'
 import { durableGetSyncBase, durablePutSyncBase } from './durable'
 import { clearSyncKeyCache } from './backupCrypto'
 import { useS } from '../store'
-import { STORE_VERSION } from '../persistence'
+import { STORE_VERSION, SYNC_CHATS_FLAG } from '../persistence'
 
 /* Device sync is on. Set this to false to hide the UI and stop every timer. */
 export const DEVICE_SYNC_ENABLED = true
@@ -49,7 +49,7 @@ const TOKEN_KEY = 'byok.sync.token'
 const AUTO_KEY = 'byok.sync.auto'
 const LAST_KEY = 'byok.sync.last'
 /** Opt-in: store conversations in the sync slot. Off by default. */
-const CHATS_KEY = 'byok.sync.chats'
+const CHATS_KEY = SYNC_CHATS_FLAG
 /** Opt-in: include endpoint/search/MCP credentials. Off by default. */
 const KEYS_KEY = 'byok.sync.keys'
 

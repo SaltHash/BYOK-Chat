@@ -1299,6 +1299,8 @@ export const STREAM_HEADERS_MS = 60_000
  * for the next chunk (or the 90 s watchdog) instead of cancelling at once. */
 const idleRead = <T>(r: ReadableStreamDefaultReader<T>, signal?: AbortSignal) => new Promise<ReadableStreamReadResult<T>>((resolve, reject) => {
   let settled = false
+  // Not const: onAbort can fire synchronously below, before the timer is armed.
+  // eslint-disable-next-line prefer-const
   let timer: ReturnType<typeof setTimeout> | undefined
   const finish = (fn: () => void) => {
     if (settled) return
@@ -1676,7 +1678,6 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
   // together in the reply.
   let pendingSep = false
   for (;;) {
-    let x
     let sepDone = !pendingSep
     const onChunk = (t: string) => {
       if (!t) return
@@ -1688,7 +1689,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
       text += t
       on(t)
     }
-    x = await stream(e, sys, messages(rounds), onChunk, ac, o, toolsFor(enabled, e.type, o.skills), onToolDelta)
+    const x = await stream(e, sys, messages(rounds), onChunk, ac, o, toolsFor(enabled, e.type, o.skills), onToolDelta)
     tin += x.tin; tout += x.tout
     genMs += x.genMs; outChars += x.outChars
     // `tin`/`tout` are the cumulative spend across every tool round (used for

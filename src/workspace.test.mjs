@@ -171,7 +171,7 @@ test('applyUnifiedDiff applies the user-reported apply_patch block with bare @@ 
   assert.ok(r.text.indexOf('function currentStreak') < r.text.indexOf('function updateTimer'))
   assert.match(r.text, /if \(startedAt === null\) startedAt = performance\.now\(\);/)
   assert.ok(!r.text.includes("if (startedAt === null) { startedAt = performance.now(); if (mode === 'trial')"))
-  assert.match(r.text, /addEventListener\('keydown'[^\n]*\n  els\['digit-input'\]\.addEventListener\('input'/)
+  assert.match(r.text, /addEventListener\('keydown'[^\n]*\n {2}els\['digit-input'\]\.addEventListener\('input'/)
 })
 
 test('applyUnifiedDiff warns when a hunk is ambiguous', () => {

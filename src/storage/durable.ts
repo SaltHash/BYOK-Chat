@@ -54,7 +54,7 @@ async function idbGet<T>(key: string): Promise<T | null> {
       rq.onsuccess = () => { db.close(); resolve((rq.result as T) ?? null) }
       rq.onerror = () => { db.close(); reportStorageFailure(); reject(rq.error ?? Error('Could not read IndexedDB.')) }
       tx.onabort = () => { db.close(); reportStorageFailure(); reject(tx.error ?? Error('IndexedDB read was interrupted.')) }
-    } catch (error) { try { db.close() } catch {} reject(error) }
+    } catch (error) { try { db.close() } catch { /* already closed */ } reject(error) }
   })
 }
 
@@ -68,7 +68,7 @@ async function idbSet(key: string, value: unknown): Promise<void> {
       tx.oncomplete = () => { db.close(); resolve() }
       tx.onabort = () => { db.close(); reportStorageFailure(); reject(tx.error ?? Error('IndexedDB write was interrupted.')) }
       tx.onerror = () => { /* abort reports the transaction failure */ }
-    } catch (error) { try { db.close() } catch {} reportStorageFailure(); reject(error) }
+    } catch (error) { try { db.close() } catch { /* already closed */ } reportStorageFailure(); reject(error) }
   })
   // Blob bodies are read rarely and can be megabytes each; do not pin them in
   // the JS heap. In-memory mode (no IndexedDB) still uses `mem` above.
@@ -86,7 +86,7 @@ async function idbDel(key: string): Promise<void> {
       tx.oncomplete = () => { db.close(); resolve() }
       tx.onabort = () => { db.close(); reject(tx.error ?? Error('IndexedDB delete was interrupted.')) }
       tx.onerror = () => { /* abort reports the transaction failure */ }
-    } catch (error) { try { db.close() } catch {} reject(error) }
+    } catch (error) { try { db.close() } catch { /* already closed */ } reject(error) }
   })
   mem.delete(key)
 }

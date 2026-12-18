@@ -13,6 +13,13 @@ export function historyAction(input: { ready: boolean; sameHash: boolean; prevCh
   return input.prevChat !== input.chat || input.prevSettingsOpen !== input.settingsOpen ? 'push' : 'replace'
 }
 
+/** Where a chat link lands on this device. With chat sync on, a chat this
+ *  device has not pulled yet is waiting for sync rather than missing. */
+export function chatLinkOutcome(present: boolean, syncChats: boolean): 'open' | 'wait' | 'missing' {
+  if (present) return 'open'
+  return syncChats ? 'wait' : 'missing'
+}
+
 export function chatIdFromHash(hash: string): string {
   const match = /^#\/?chat\/([^/?#]+)$/.exec(String(hash ?? ''))
   if (!match) return ''

@@ -145,7 +145,7 @@ export function pdfContentText(content: string): string {
     while (j < n) {
       const k = content.indexOf('EI', j)
       if (k < 0) break
-      if (/[\s]/.test(content[k - 1] ?? '') && (k + 2 >= n || /[\s\]\[<>/()]/.test(content[k + 2]))) { i = k + 2; return }
+      if (/[\s]/.test(content[k - 1] ?? '') && (k + 2 >= n || /[\s\][<>/()]/.test(content[k + 2]))) { i = k + 2; return }
       j = k + 2
     }
     i = n
@@ -472,7 +472,6 @@ export function extractOffThread<K extends DocJobKind>(kind: K, bytes: Uint8Arra
   return new Promise((resolve, reject) => {
     const id = ++docJobSeq
     docJobs.set(id, { kind, bytes, arg, resolve: resolve as (value: unknown) => void, reject })
-    let timer: ReturnType<typeof setTimeout> | undefined
     const onMessage = (e: MessageEvent<DocWorkerReply>) => {
       if (e.data?.id !== id) return
       w.removeEventListener('message', onMessage)
@@ -482,7 +481,7 @@ export function extractOffThread<K extends DocJobKind>(kind: K, bytes: Uint8Arra
       else reject(Error(e.data.error))
     }
     w.addEventListener('message', onMessage)
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       w.removeEventListener('message', onMessage)
       docJobs.delete(id)
       failDocWorker()

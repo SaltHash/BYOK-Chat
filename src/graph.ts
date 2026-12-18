@@ -593,7 +593,7 @@ const asObject = (v: unknown): Record<string, unknown> | null => v && typeof v =
 const parseJsonList = (v: unknown): unknown[] => {
   if (typeof v !== 'string') return asList(v)
   const s = v.trim()
-  if (!/^[\[{]/.test(s)) return [v]
+  if (!/^[{[]/.test(s)) return [v]
   try {
     const parsed = JSON.parse(s)
     return Array.isArray(parsed) ? parsed : [parsed]

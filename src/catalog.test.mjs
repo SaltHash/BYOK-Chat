@@ -178,3 +178,15 @@ test('parseCatalogModels reads input modalities from OpenRouter and plain fields
   const [none] = parseCatalogModels({ data: [{ id: 'c' }] })
   assert.equal(none.inputModalities, undefined)
 })
+
+test('the LiteLLM fallback only runs for a brand-scoped endpoint, never a bare custom one', async () => {
+  const hosts = []
+  const fetchFn = async (url) => {
+    hosts.push(new URL(String(url)).host)
+    return new Response('nope', { status: 404 })
+  }
+  await fetchModelCatalog({ url: 'http://127.0.0.1:9/v1', key: 'k', preset: 'Custom', endpointId: '' }, fetchFn)
+  assert.equal(hosts.includes('models.litellm.ai'), false)
+  await fetchModelCatalog({ url: 'http://127.0.0.1:9/v1', key: 'k', preset: 'Custom', endpointId: 'mistralai' }, fetchFn)
+  assert.equal(hosts.includes('models.litellm.ai'), true)
+})

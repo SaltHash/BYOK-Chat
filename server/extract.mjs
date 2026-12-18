@@ -153,7 +153,7 @@ async function fetchFollowingPublic(fetchFn, url, init, maxHops = 5) {
 async function readPublicPage(fetchFn, url, signal) {
   const res = await fetchFollowingPublic(fetchFn, url, { signal, headers: { accept: 'text/html,application/xhtml+xml', 'user-agent': 'byok-chat-reader/1.0' } })
   if (!res.ok) {
-    try { await res.body?.cancel?.() } catch {}
+    try { await res.body?.cancel?.() } catch { /* body already gone; the status error is what matters */ }
     const err = Error(`The page returned HTTP ${res.status}.`)
     err.code = res.status >= 500 ? 'upstream_unavailable' : 'bad_response'
     err.status = res.status
@@ -162,7 +162,7 @@ async function readPublicPage(fetchFn, url, signal) {
   }
   const type = res.headers.get?.('content-type') ?? ''
   if (type && !/html|xml|text/i.test(type)) {
-    try { await res.body?.cancel?.() } catch {}
+    try { await res.body?.cancel?.() } catch { /* body already gone; the type error is what matters */ }
     const err = Error('That URL is not a readable page (only HTML/text).')
     err.code = 'bad_type'
     throw err
@@ -179,7 +179,7 @@ async function readPublicPage(fetchFn, url, signal) {
     if (html.length > EXTRACT_MAX_HTML) {
       html = html.slice(0, EXTRACT_MAX_HTML)
       // Stop the upstream transfer instead of leaving the socket streaming.
-      try { await reader.cancel() } catch {}
+      try { await reader.cancel() } catch { /* stream already closed */ }
     }
   } else {
     html = (await res.text().catch(() => '')).slice(0, EXTRACT_MAX_HTML)

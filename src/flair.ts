@@ -176,6 +176,8 @@ export const DEFAULT_QUALITY_FAVS: string[] = ['global', 'instant', 'concise', '
 
 const copyQuality = (q: Quality): Quality => ({ ...q, ...(q.effect ? { effect: { ...q.effect } } : {}) })
 
+// Control-byte sanitizer: replacing these bytes is intentional.
+// eslint-disable-next-line no-control-regex
 const shortText = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max)
 
 const cleanEffect = (value: unknown): QualityEffect | undefined => {

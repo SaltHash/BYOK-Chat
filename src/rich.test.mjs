@@ -66,3 +66,15 @@ test('real math still renders as math', () => {
  * model closed it on the same line or wrapped it onto the next one. */
 /* A model that escapes a digit while writing a numeric range ("~5–\\6") is
  * not writing markdown or math; the stray backslash must not reach the page. */
+
+/* KaTeX 0.19 (the advisory fix) must still produce real rendered math, not the
+ * error colour, for the expressions the chat's math plugin hands it. */
+test('katex renders real math without errors', async () => {
+  const katex = (await import('katex')).default
+  assert.match(katex.version, /^0\.19\./)
+  for (const expr of ['e^{i\\pi} + 1 = 0', '\\int_0^1 x^2\\,dx = \\tfrac13', '\\frac{a}{b}']) {
+    const out = katex.renderToString(expr, { throwOnError: false, strict: 'ignore' })
+    assert.match(out, /class="katex"/, expr)
+    assert.ok(!out.includes('katex-error'), expr)
+  }
+})

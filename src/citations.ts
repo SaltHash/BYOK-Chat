@@ -359,7 +359,7 @@ export function excerptCandidates(text: string): string[] {
   const clean = String(text ?? '').replace(/\s+/g, ' ').trim()
   if (!clean) return []
   const out: string[] = []
-  for (const sentence of clean.split(/(?<=[.!?])\s+(?=[A-Z0-9“"'(\[])/)) {
+  for (const sentence of clean.split(/(?<=[.!?])\s+(?=[A-Z0-9“"'([])/)) {
     const s = sentence.trim()
     if (!s) continue
     if (s.length <= 320) { out.push(s); continue }

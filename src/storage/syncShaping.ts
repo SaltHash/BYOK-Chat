@@ -56,7 +56,7 @@ function capMessageForSync(value: unknown): unknown {
   // small message skips encoding entirely.
   if (json.length * 3 <= SYNC_MESSAGE_MAX_BYTES) return value
   if (utf8Bytes(json) <= SYNC_MESSAGE_MAX_BYTES) return value
-  let out: Obj = { ...(value as Obj) }
+  const out: Obj = { ...(value as Obj) }
   // Heaviest first: fork transcripts are 32 × 500 nested messages, tool rounds
   // repeat the visible text. The reader-facing reply text is clipped last.
   for (const key of ['fork', 'toolRounds'] as const) {

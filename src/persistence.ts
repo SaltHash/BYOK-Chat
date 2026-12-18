@@ -5,6 +5,8 @@ import { leanChat } from './storage/lean'
 import { stripVaultSecrets, vaultArmed } from './storage/keyVault'
 
 export const QUOTA_FLAG = 'byok.v1:quota-full'
+/** Sync opt-in for conversations; read by App without loading the sync runtime. */
+export const SYNC_CHATS_FLAG = 'byok.sync.chats'
 
 // A session-wide warning: a successful write to one storage tier does not prove
 // that an earlier failure in another tier was repaired.

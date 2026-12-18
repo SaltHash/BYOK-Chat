@@ -136,7 +136,6 @@ const base = baselineFromData(shaped, 'abcdefghijklmnop', 1)
 const edited = { ...local, chats: local.chats.map((c) => c.id !== 'c07' ? c : { ...c, msgs: c.msgs.map((m) => m.id !== 'm7-3' ? m : { ...m, t: `${m.t} (edited)`, at: m.at + 1000 }) }) }
 const editShaped = shapeSyncData(edited, { chats: true, includeKeys: false })
 const editDelta = computeSyncDelta(base, editShaped, 1_760_000_200_000)
-const editSettings = settingsOnlyDelta(editDelta)
 const editRows = await encryptChatPushChunks(editDelta?.chats, TOKEN)
 let editBytes = 0
 for (const chunk of editRows) editBytes += bytes({ chats: chunk, baseSeq: 2, storeVersion: STORE_VERSION, chatStore: true })

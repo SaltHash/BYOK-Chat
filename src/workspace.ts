@@ -372,7 +372,7 @@ export function zipFilename(files: { path: string }[]): string {
   if (!files.length) return 'workspace-files.zip'
   const first = sanitizePath(files[0].path)
   if (first.includes('/')) {
-    const top = first.split('/')[0].replace(/[^A-Za-z0-9_\-]+/g, '_').slice(0, 60) || 'workspace'
+    const top = first.split('/')[0].replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 60) || 'workspace'
     return `${top}.zip`
   }
   return 'workspace-files.zip'
@@ -2016,7 +2016,7 @@ export function applyWorkspaceCall(
   if (!(WORKSPACE_ACTIONS as readonly string[]).includes(action)) {
     throw Error(`action must be one of: ${WORKSPACE_ACTIONS.join(', ')}`)
   }
-  let next = { ...workspaces }
+  const next = { ...workspaces }
   let targetId = input.workspaceId
   let scaffolded = 0
 

@@ -25,11 +25,15 @@ const ShareView = retryable<{ id: string }>(() => import('./components/ShareView
 const FolioBar = retryable<{ deckOpen: boolean; toggleDeck: () => void; cfg: (t: string) => void; pal: () => void; title: string }>(() => import('./components/FolioShell').then((m) => ({ default: m.FolioBar })), { fallback: null })
 const FolioDeck = retryable<{ close: () => void; cfg: (t: string) => void }>(() => import('./components/FolioShell').then((m) => ({ default: m.FolioDeck })), { fallback: null })
 import { shareIdFromHash, shareHash, updateShare } from './share'
-import { chatHash, chatIdFromHash, historyAction } from './chatRoute'
+import { chatHash, chatIdFromHash, chatLinkOutcome, historyAction } from './chatRoute'
 import { retryable } from './chunkLoad'
-import { getStorageWarning, subscribeStorageWarning } from './persistence'
+import { getStorageWarning, subscribeStorageWarning, SYNC_CHATS_FLAG } from './persistence'
 import { Btn } from './components/ui'
 import { ErrorBoundary } from './components/ErrorBoundary'
+
+const syncChatsOn = (): boolean => {
+  try { return localStorage.getItem(SYNC_CHATS_FLAG) === '1' } catch { return false }
+}
 
 export default function App() {
   const { themeMode, themeDark, themeLight, customDarkColors, customLightColors, customDarkTheme, customLightTheme, rail, widgets, prefs, setupDone, features } = useS(useShallow((s) => ({
@@ -59,6 +63,7 @@ export default function App() {
   const prevChat = useRef(currentChat)
   const prevSettingsOpen = useRef(!!cfg)
   const resumedRuns = useRef(false)
+  const pendingChat = useRef('')
   useEffect(() => {
     if (!canUseDOM()) return
     const openRoute = () => {
@@ -67,11 +72,16 @@ export default function App() {
       setShareId(share)
       if (share) return
       const chatId = chatIdFromHash(window.location.hash)
+      pendingChat.current = ''
       if (chatId) {
         chatRoute.current = true
         const st = useS.getState()
-        if (st.chats.some((c) => c.id === chatId)) {
+        const outcome = chatLinkOutcome(st.chats.some((c) => c.id === chatId), syncChatsOn())
+        if (outcome === 'open') {
           if (st.chat !== chatId) st.patch({ chat: chatId, activeProject: '' })
+        } else if (outcome === 'wait') {
+          pendingChat.current = chatId
+          st.patch({ notice: { t: 'Opening this chat once sync brings it to this device.' } })
         } else {
           st.patch({ notice: { t: 'That chat link is not available in this browser. Chat links only open where the chat is stored.' } })
         }
@@ -91,6 +101,13 @@ export default function App() {
       window.removeEventListener('popstate', openRoute)
     }
   }, [])
+  // A link that arrived before sync delivered its chat opens as soon as it lands.
+  useEffect(() => useS.subscribe((s, prev) => {
+    const id = pendingChat.current
+    if (!id || s.chats === prev.chats || !s.chats.some((c) => c.id === id)) return
+    pendingChat.current = ''
+    if (s.chat !== id) s.patch({ chat: id, activeProject: '' })
+  }), [])
   useEffect(() => {
     if (!canUseDOM() || shareId) return
     const hash = cfg ? `#settings/${cfg}` : chatHash(currentChat)

@@ -303,7 +303,6 @@ function runJavascript(code: string, timeoutMs: number, maxOutput: number): Prom
     const started = performance.now()
     const { worker, revoke } = makeWorker(jsWorkerSource(maxOutput))
     let settled = false
-    let timer: ReturnType<typeof setTimeout> | undefined
     const finish = (r: WorkerOutcome) => {
       if (settled) return
       settled = true
@@ -321,7 +320,7 @@ function runJavascript(code: string, timeoutMs: number, maxOutput: number): Prom
       e.preventDefault?.()
       finish({ ok: false, logs: '', error: String(e.message || 'The JavaScript sandbox failed to start.'), truncated: false })
     }
-    timer = setTimeout(() => finish({ ok: false, logs: '', error: 'Timed out', timedOut: true, truncated: false }), timeoutMs)
+    const timer = setTimeout(() => finish({ ok: false, logs: '', error: 'Timed out', timedOut: true, truncated: false }), timeoutMs)
     worker.postMessage({ id: 1, code })
   })
 }

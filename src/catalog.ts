@@ -712,13 +712,18 @@ export async function fetchModelCatalog(
     }
   }
 
-  try {
-    const r = await fetchFn('https://models.litellm.ai/model_catalog')
-    if (!r.ok) throw Error(`LiteLLM catalog HTTP ${r.status}`)
-    const entries = parseCatalogModels(await r.json(), { endpointId, endpointName: e.name })
-    if (entries.length) return { entries, source: 'litellm' }
-  } catch (err: unknown) {
-    errors.push((err as Error)?.message || 'LiteLLM lookup failed.')
+  /* The public LiteLLM catalog is only useful filtered to a brand. Without an
+   * endpointId it lists other providers' models, and browsers block the
+   * cross-origin request (CORS), so skip it for bare custom endpoints. */
+  if (endpointId) {
+    try {
+      const r = await fetchFn('https://models.litellm.ai/model_catalog')
+      if (!r.ok) throw Error(`LiteLLM catalog HTTP ${r.status}`)
+      const entries = parseCatalogModels(await r.json(), { endpointId, endpointName: e.name })
+      if (entries.length) return { entries, source: 'litellm' }
+    } catch (err: unknown) {
+      errors.push((err as Error)?.message || 'LiteLLM lookup failed.')
+    }
   }
 
   // Unknown servers (or presets without a native list) get one last generic try.

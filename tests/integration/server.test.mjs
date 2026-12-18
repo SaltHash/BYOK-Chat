@@ -33,7 +33,7 @@ child.stderr.on('data', () => {})
 test.after(() => { child.kill('SIGTERM') })
 
 for (let waited = 0; ; waited += 100) {
-  try { if ((await fetch(`${base}/api/health`)).ok) break } catch {}
+  try { if ((await fetch(`${base}/api/health`)).ok) break } catch { /* not listening yet: retry until timeout */ }
   if (waited > 10_000) throw new Error('server did not become healthy in time')
   await new Promise((r) => setTimeout(r, 100))
 }

@@ -20,6 +20,18 @@ import { changeVaultSecurity, disableVault, enableVault, lockVault, unlockVault,
 import { normalizeVaultOptions, vaultCostLabel, vaultOptionsSummary, vaultWorkUnits, VAULT_OPTION_LIMITS, type VaultCipher, type VaultHash, type VaultOptions } from '../storage/vaultKdf'
 
 
+/* Work factors for the vault's passphrase seal (`storage/vaultKdf.ts`).
+ *
+ * The controls are the four things a reader can actually change: the hash, the
+ * iteration count, how many parallel lanes stretch the passphrase, how much
+ * memory the extra fold touches, and the cipher. Post-quantum pins the widest
+ * pair (SHA-512 + AES-256) and is recorded in the authenticated header.
+ *
+ * Nothing typed here reaches the KDF raw: the iteration and memory fields keep
+ * a draft string while editing (so a half-typed "1" is not snapped to 100,000
+ * under the cursor) and `normalizeVaultOptions` clamps every value on blur and
+ * again when the settings are applied. The total-work budget is shown as a
+ * cost word so a reader can see what they are asking the device to do. */
 function VaultSecurity({ options, setOptions, locked = false, onApply, busy }: {
   options: VaultOptions
   setOptions: (next: VaultOptions) => void
@@ -181,8 +193,11 @@ function KeyVaultPanel() {
     </div>
   )
 }
-/** Pointer card replacing a removed duplicate helper-model picker. */
-
+/** The base URL a custom endpoint needs. An OpenAI-compatible server is almost
+ *  always at https://api.<company>.com/v1, so the company is asked for in
+ *  place, with the rest of the URL as text around it; a server that does not
+ *  fit that shape (localhost with a port, a gateway path) switches to a full
+ *  URL. */
 function BaseUrlField({ url, set, type }: { url: string; set: (v: string) => void; type: 'openai' | 'anthropic' }) {
   const company = apiCompanyOf(url)
   const [full, setFull] = useState(() => !!url.trim() && company === null)

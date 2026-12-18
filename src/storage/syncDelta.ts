@@ -464,7 +464,7 @@ export function applySyncDelta(local: SyncData, delta: SyncDelta): SyncData {
     }
   }
 
-  let workspaces: Record<string, unknown> = { ...(local.workspaces ?? {}) }
+  const workspaces: Record<string, unknown> = { ...(local.workspaces ?? {}) }
   for (const [id, ws] of Object.entries(delta.workspaces?.upsert ?? {})) {
     const prev = workspaces[id]
     if (!isObj(prev) || !isObj(ws)) { workspaces[id] = ws; continue }

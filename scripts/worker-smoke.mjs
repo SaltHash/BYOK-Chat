@@ -49,7 +49,7 @@ async function waitReady(timeoutMs = 120_000) {
     try {
       const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2000) })
       if (res.ok) return
-    } catch {}
+    } catch { /* not listening yet: retry until exit or timeout */ }
     if (child.exitCode !== null) throw new Error(`wrangler dev exited early (code ${child.exitCode})`)
     if (Date.now() - start > timeoutMs) throw new Error('wrangler dev did not become ready in time')
     await new Promise((r) => setTimeout(r, 250))

@@ -48,6 +48,8 @@ const splitExt = (name: string): [string, string] => {
  * called `Report.pdf` and `report.pdf` are just as ambiguous to a reader. Any
  * surrounding whitespace is trimmed for the final name, and an empty name
  * becomes `file`. The input array is never mutated. */
+// Control-byte sanitizer: replacing these bytes is intentional.
+// eslint-disable-next-line no-control-regex
 const cleanName = (s: unknown): string => String(s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim() || 'file'
 
 export function uniqueAttachmentNames<T extends NamedFile>(atts: T[]): T[] {

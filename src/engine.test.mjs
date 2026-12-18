@@ -232,8 +232,8 @@ test('streaming OpenAI tool-call fragments are accumulated before execution', as
   const original = globalThis.fetch
   globalThis.fetch = async () => new Response([
     'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"frag-1","extra_content":{"google":{"thought_signature":"sig-stream"}},"function":{"name":"cal"}}]}}]}',
-    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"c","arguments":"{\\\"expression\\\":"}}]}}]}',
-    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\\"3*3\\\"}"}}]}}]}',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"c","arguments":"{\\"expression\\":"}}]}}]}',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"3*3\\"}"}}]}}]}',
     'data: [DONE]', '',
   ].join('\n'), { headers: { 'content-type': 'text/event-stream' } })
   try {
