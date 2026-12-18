@@ -232,6 +232,7 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'widgets', anchor: 'hide-done', title: 'Checklist: hide completed', keywords: 'hide done completed todos checklist' },
 
   // Appearance
+  { tab: 'look', anchor: 'ui-layout', title: 'Interface layout (Classic / Folio)', keywords: 'interface layout ui classic folio alternative redesign sidebar tabs deck editorial' },
   { tab: 'look', anchor: 'appearance-mode', title: 'Appearance mode (system / light / dark)', keywords: 'system dark light mode theme follow os' },
   { tab: 'look', anchor: 'style-preset', title: 'Style preset', keywords: 'style preset feel modern sharp bubbly floating corners radius rounded shadows elevation' },
   { tab: 'look', anchor: 'density', title: 'Density', keywords: 'density compact comfortable spacious spacing layout' },

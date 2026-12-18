@@ -14,8 +14,19 @@
  */
 import { clamp as clampNum } from './clamp'
 
+export type UiLayout = 'classic' | 'folio'
 export type StylePreset = 'modern' | 'sharp' | 'bubbly' | 'floating'
 export type Density = 'compact' | 'comfortable' | 'spacious'
+
+export const UI_LAYOUT_IDS: UiLayout[] = ['classic', 'folio']
+
+export const UI_LAYOUTS: Record<UiLayout, { label: string; description: string }> = {
+  classic: { label: 'Classic', description: 'Docked sidebar, rounded prompt bubbles, and a floating bottom composer.' },
+  folio: { label: 'Folio', description: 'No sidebar: top thread tabs, a full-screen card deck, and numbered editorial turns.' },
+}
+
+export const normUiLayout = (v: unknown): UiLayout =>
+  v === 'folio' ? 'folio' : 'classic'
 /** Optional pixel overrides for the spacing areas a user can tune. */
 export type SpacingOverrides = {
   headerPad?: number

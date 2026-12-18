@@ -50,6 +50,7 @@ const ExplainPanel = retryable(() => import('./ExplainPanel').then((m) => ({ def
 const ProjectOverview = retryable(() => import('./ProjectOverview').then((m) => ({ default: m.ProjectOverview })))
 const Tutorial = retryable(() => import('./Extra').then((m) => ({ default: m.Tutorial })))
 const WorkspacePanel = retryable(() => import('./Workspace').then((m) => ({ default: m.WorkspacePanel })))
+const FolioEmptyShelf = retryable<{ openDeck: () => void }>(() => import('./FolioShell').then((m) => ({ default: m.FolioEmptyShelf })), { fallback: null })
 import { SourcesPanel, scrollToSource } from './Sources'
 import { claimForCitation, collectMessageSources, linkifyCitations, messageForCopy, parsePageExcerpt, parseSearchEvidence, stripCitations, type CiteSource } from '../citations'
 import { findWritingPath, extractWorkspaceIds, type WorkspaceCallLike } from '../workspace'
@@ -1693,7 +1694,7 @@ const Tile = ({ icon: I, t, d, on }: { icon: Ic; t: string; d: string; on: () =>
   </button>
 )
 
-export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void }) {
+export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void; folio?: boolean; openDeck?: () => void }) {
   /* Narrow slice: subscribe to the active chat reference instead of the full
      `chats` array so background streams and sidebar edits never re-render the
      open transcript. */
@@ -2119,15 +2120,19 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   // overlapping dots; every dot still jumps to a real message. The rail only
   // earns its place once the reader has sent a couple of messages, so a single
   // prompt and its reply do not sit behind a lone dot.
-  const { railDots, sentCount } = useMemo(() => {
+  const { railDots, folioTurns, sentCount } = useMemo(() => {
     const all = c?.msgs ?? []
-    const sentCount = all.reduce((n, m) => n + (m.r === 'user' ? 1 : 0), 0)
+    const userMsgs = all.filter((m) => m.r === 'user')
+    const sentCount = userMsgs.length
     const msgs = all.filter((m) => m.r === 'assistant')
     const max = 160
     const railDots = msgs.length <= max
       ? msgs
       : (() => { const step = Math.ceil(msgs.length / max); return msgs.filter((_, i) => i % step === 0 || i === msgs.length - 1) })()
-    return { railDots, sentCount }
+    const folioTurns = userMsgs.length <= max
+      ? userMsgs
+      : (() => { const step = Math.ceil(userMsgs.length / max); return userMsgs.filter((_, i) => i % step === 0 || i === userMsgs.length - 1) })()
+    return { railDots, folioTurns, sentCount }
   }, [c?.msgs])
   // The rail is one Tab stop, not one per reply: arrow keys (and Home/End)
   // move between dots once it has focus, following the roving pattern Seg
@@ -2152,13 +2157,15 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
 
   return (
     <main id="conversation" aria-label="Conversation" tabIndex={-1} className="chat-surface flex min-h-0 min-w-0 flex-1 flex-col bg-bg outline-none selection:bg-ac/25">
-      <Header
-        side={side}
-        toggle={toggle}
-        cfg={cfg}
-        pal={pal}
-        title={c?.title ?? (project ? project.name : pendingTemp ? 'Temporary chat' : 'New chat')}
-      />
+      {!folio && (
+        <Header
+          side={side}
+          toggle={toggle}
+          cfg={cfg}
+          pal={pal}
+          title={c?.title ?? (project ? project.name : pendingTemp ? 'Temporary chat' : 'New chat')}
+        />
+      )}
       {pinned && !project && (
         <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl bg-surf/60 px-3 py-1.5">
           <Pin size={13} className="shrink-0 text-ac" aria-hidden="true" />
@@ -2201,15 +2208,35 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
             </div>
           )}
           {c && sentCount >= 2 && (
-            <nav ref={railRef} aria-label="Message rail" onKeyDown={onRailKey} className="absolute inset-y-6 right-2 z-20 hidden w-6 opacity-0 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 md:block">
-              <div className="relative h-full w-full flex flex-col items-center justify-center gap-[6px] overflow-y-auto py-1">
-                {railDots.map((m, i) => (
-                  <button key={m.id} type="button" tabIndex={i === railActive ? 0 : -1} onFocus={() => setRailIdx(i)} aria-label={`Jump to ${m.r === 'user' ? 'your message' : 'reply'}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 60)}`} title={`${m.r === 'user' ? 'You' : (m.by || 'Assistant')}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 120)}`} onClick={() => reveal(m.id)} className="group grid size-6 shrink-0 -my-[7px] place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/60">
-                    <span aria-hidden="true" className={cx('size-[10px] rounded-full transition-[background-color,transform] group-hover:scale-[1.4] group-hover:bg-tx', m.r === 'user' ? 'bg-mu/55' : 'bg-mu/35')} />
+            folio ? (
+              <nav ref={railRef} aria-label="Turn index" onKeyDown={onRailKey} className="folio-index absolute inset-y-4 left-3 z-20 hidden w-9 flex-col items-start justify-center gap-1 overflow-y-auto py-2 lg:flex">
+                {folioTurns.map((m, i) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    tabIndex={i === 0 ? 0 : -1}
+                    onFocus={() => setRailIdx(i)}
+                    aria-label={`Jump to turn ${i + 1}: ${m.t.replace(/\s+/g, ' ').slice(0, 60)}`}
+                    title={`${String(i + 1).padStart(2, '0')} · ${m.t.replace(/\s+/g, ' ').slice(0, 120)}`}
+                    onClick={() => reveal(m.id)}
+                    className="group flex h-6 w-full items-center gap-1 rounded px-1 font-mono text-[10px] tabular-nums text-mu transition-colors hover:bg-surf hover:text-ac focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/60"
+                  >
+                    <span className="h-px w-1.5 bg-bor transition-all group-hover:w-2.5 group-hover:bg-ac" aria-hidden="true" />
+                    <span>{String(i + 1).padStart(2, '0')}</span>
                   </button>
                 ))}
-              </div>
-            </nav>
+              </nav>
+            ) : (
+              <nav ref={railRef} aria-label="Message rail" onKeyDown={onRailKey} className="absolute inset-y-6 right-2 z-20 hidden w-6 opacity-0 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 md:block">
+                <div className="relative h-full w-full flex flex-col items-center justify-center gap-[6px] overflow-y-auto py-1">
+                  {railDots.map((m, i) => (
+                    <button key={m.id} type="button" tabIndex={i === railActive ? 0 : -1} onFocus={() => setRailIdx(i)} aria-label={`Jump to ${m.r === 'user' ? 'your message' : 'reply'}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 60)}`} title={`${m.r === 'user' ? 'You' : (m.by || 'Assistant')}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 120)}`} onClick={() => reveal(m.id)} className="group grid size-6 shrink-0 -my-[7px] place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/60">
+                      <span aria-hidden="true" className={cx('size-[10px] rounded-full transition-[background-color,transform] group-hover:scale-[1.4] group-hover:bg-tx', m.r === 'user' ? 'bg-mu/55' : 'bg-mu/35')} />
+                    </button>
+                  ))}
+                </div>
+              </nav>
+            )
           )}
           {/* A temporary chat's own floor carries the faint dotted grid; no
               other chat does, so the two canvases never look alike. */}
@@ -2239,7 +2266,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
                       </Pill>
                     </div>
                   )}
-                  <div className="mx-auto flex flex-col" style={{ maxWidth: CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: 'var(--ui-msg-gap)' }}>
+                  <div className={cx('mx-auto flex flex-col', folio && 'folio-transcript')} style={{ maxWidth: folio ? Math.max(CHAT_WIDTH[s.prefs.chatWidth], 768) : CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: folio ? '14px' : 'var(--ui-msg-gap)' }}>
                     <PathSwitch anchor="" className="mx-auto" />
                     {c.msgs.slice(windowFrom).map((m, i) => renderRow(m, windowFrom + i))}
                   </div>
@@ -2252,7 +2279,47 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
                   )}
                 </>
               )
-            })() : (
+            })() : folio ? (
+              <div className="absolute inset-0 overflow-y-auto px-4 pb-10 pt-8 sm:pt-14">
+                {!s.eps.some(usable) ? (
+                  <div className="mx-auto max-w-2xl"><Tutorial cfg={cfg} /></div>
+                ) : (
+                  <div className="mx-auto flex max-w-3xl flex-col">
+                    <div className="mb-6 border-b border-bor pb-5">
+                      <div className="mb-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-ac">
+                        <span>{isTemp ? 'Temporary sheet' : 'Folio · New sheet'}</span>
+                      </div>
+                      <h1 className="text-balance font-display text-[2.1rem] font-semibold leading-[1.06] tracking-[-0.03em] text-tx sm:text-[2.75rem]">
+                        {flairLine(new Date(), { temporary: isTemp, seasonal: s.prefs.seasonal, seed: s.chatCount })}
+                      </h1>
+                      {isTemp && <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-mu">{TEMPORARY_NOTE}</p>}
+                    </div>
+                    <div ref={composerBoxRef} className="w-full">
+                      <Composer cfg={cfg} quote={draftQuote} onClearQuote={() => setDraftQuote('')} />
+                    </div>
+                    {(tiles.length > 0 || !s.eps.length) && (
+                      <div className="mt-5 flex flex-wrap gap-2 px-1">
+                        {!s.eps.length && (
+                          <button type="button" onClick={() => cfg('eps')} className="inline-flex items-center gap-1.5 rounded-full border border-bor bg-surf px-3 py-1.5 text-xs font-medium text-tx hover:border-ac/60">
+                            <Server size={12} className="text-ac" /> Add an endpoint
+                          </button>
+                        )}
+                        {tiles.map((k) => {
+                          const Icon = CI[k.in]
+                          return (
+                            <button key={k.id} type="button" onClick={() => s.patch({ draft: '/' + k.name + ' ' })} className="inline-flex items-center gap-1.5 rounded-full border border-bor bg-surf/70 px-3 py-1.5 text-xs text-tx transition-colors hover:border-ac/60 hover:bg-surf" title={k.desc}>
+                              <Icon size={12} className="text-ac" aria-hidden="true" />
+                              <span className="font-mono">/{k.name}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                    {openDeck && <FolioEmptyShelf openDeck={openDeck} />}
+                  </div>
+                )}
+              </div>
+            ) : (
               <div className="absolute inset-x-0 top-0 flex overflow-y-auto" style={{ bottom: `calc(50% + ${composerH / 2 + 24}px)` }}>
                 {!s.eps.some(usable) ? (
                   <div className="m-auto w-full"><Tutorial cfg={cfg} /></div>
@@ -2287,30 +2354,26 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           )}
           {/* An empty chat centers the input box, not this whole column:
               the heading above it is measured as headroom and subtracted again. */}
-          <div ref={composerRef} style={empty ? { top: `calc(50% - ${composerBoxH / 2 + Math.max(0, composerH - composerBoxH)}px)` } : undefined} className={cx('absolute inset-x-0 z-10 flex flex-col', empty ? undefined : 'bottom-0')}>
-            {!atEnd && c && c.msgs.length > 0 && (
-              <button type="button" onClick={() => { const b = box.current; if (b) b.scrollTop = b.scrollHeight; setAtEnd(true) }} className="absolute bottom-full left-1/2 z-0 mb-2 inline-flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-bor bg-surf px-3 py-1 text-xs text-tx shadow-md transition-colors hover:bg-hov focus-visible:ring-2 focus-visible:ring-ac">
-                <ChevronDown size={13} className="text-ac" />Jump to latest
-              </button>
-            )}
-            {/* The greeting (or the temporary-chat line) belongs to the
-                composer it introduces, not to the welcome tiles: it sits
-                directly above the box with a clear gap, at a size that reads
-                as the headline of the empty chat. A temporary chat also gets
-                one short line under it, because the headline alone never says
-                what actually happens to the conversation. */}
-            {empty && (
-              <>
-                <div className={cx('px-4 text-center text-balance font-display text-[1.75rem] font-medium leading-[1.15] tracking-[-0.02em] text-tx sm:text-[2rem]', isTemp ? 'mb-2' : 'mb-6')}>
-                  {flairLine(new Date(), { temporary: isTemp, seasonal: s.prefs.seasonal, seed: s.chatCount })}
-                </div>
-                {isTemp && <div className="mb-6 px-8 text-center text-xs leading-relaxed text-mu">{TEMPORARY_NOTE}</div>}
-              </>
-            )}
-            <div ref={composerBoxRef}>
-              <Composer cfg={cfg} quote={draftQuote} onClearQuote={() => setDraftQuote('')} />
+          {!(folio && empty) && (
+            <div ref={composerRef} style={!folio && empty ? { top: `calc(50% - ${composerBoxH / 2 + Math.max(0, composerH - composerBoxH)}px)` } : undefined} className={cx('absolute inset-x-0 z-10 flex flex-col', !folio && empty ? undefined : 'bottom-0')}>
+              {!atEnd && c && c.msgs.length > 0 && (
+                <button type="button" onClick={() => { const b = box.current; if (b) b.scrollTop = b.scrollHeight; setAtEnd(true) }} className="absolute bottom-full left-1/2 z-0 mb-2 inline-flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-bor bg-surf px-3 py-1 text-xs text-tx shadow-md transition-colors hover:bg-hov focus-visible:ring-2 focus-visible:ring-ac">
+                  <ChevronDown size={13} className="text-ac" />Jump to latest
+                </button>
+              )}
+              {empty && (
+                <>
+                  <div className={cx('px-4 text-center text-balance font-display text-[1.75rem] font-medium leading-[1.15] tracking-[-0.02em] text-tx sm:text-[2rem]', isTemp ? 'mb-2' : 'mb-6')}>
+                    {flairLine(new Date(), { temporary: isTemp, seasonal: s.prefs.seasonal, seed: s.chatCount })}
+                  </div>
+                  {isTemp && <div className="mb-6 px-8 text-center text-xs leading-relaxed text-mu">{TEMPORARY_NOTE}</div>}
+                </>
+              )}
+              <div ref={composerBoxRef}>
+                <Composer cfg={cfg} quote={draftQuote} onClearQuote={() => setDraftQuote('')} />
+              </div>
             </div>
-          </div>
+          )}
         </div>
         {workspaceMsg && workspace && workspacePanel && (
           <>

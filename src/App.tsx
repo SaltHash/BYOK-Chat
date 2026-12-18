@@ -22,6 +22,8 @@ const Settings = retryable<{ tab: string; setTab: (t: string) => void }>(() => i
 const Palette = retryable<{ close: () => void; cfg: (t: string) => void; toggleSide: () => void }>(() => import('./components/Palette').then((m) => ({ default: m.Palette })))
 const Widgets = retryable<{ width: number }>(() => import('./components/Widgets').then((m) => ({ default: m.Widgets })), { fallback: null })
 const ShareView = retryable<{ id: string }>(() => import('./components/ShareView').then((m) => ({ default: m.ShareView })), { loading: <div role="status" className="grid h-dvh place-items-center bg-bg text-sm text-mu">Loading shared chat…</div> })
+const FolioBar = retryable<{ deckOpen: boolean; toggleDeck: () => void; cfg: (t: string) => void; pal: () => void; title: string }>(() => import('./components/FolioShell').then((m) => ({ default: m.FolioBar })), { fallback: null })
+const FolioDeck = retryable<{ close: () => void; cfg: (t: string) => void }>(() => import('./components/FolioShell').then((m) => ({ default: m.FolioDeck })), { fallback: null })
 import { shareIdFromHash, shareHash, updateShare } from './share'
 import { chatHash, chatIdFromHash, historyAction } from './chatRoute'
 import { retryable } from './chunkLoad'
@@ -39,10 +41,19 @@ export default function App() {
   const [storageWarning, setStorageWarning] = useState(getStorageWarning)
   useEffect(() => subscribeStorageWarning(() => setStorageWarning(getStorageWarning())), [])
   const [side, setSide] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1024) >= 768)
+  const [deckOpen, setDeckOpen] = useState(false)
+  const folio = prefs.uiLayout === 'folio'
   const [cfg, setCfg] = useState('')
   const [pal, setPal] = useState(false)
   const [shareId, setShareId] = useState(() => (canUseDOM() ? shareIdFromHash(window.location.hash) : ''))
   const currentChat = useS((s) => s.chat)
+  const activeTitle = useS((s) => {
+    const c = s.chats.find((x) => x.id === s.chat)
+    if (c) return c.title
+    const p = s.activeProject ? s.projects.find((x) => x.id === s.activeProject) : undefined
+    if (p) return p.name
+    return s.chat === '' && s.newChatPending === 'temporary' ? 'Temporary chat' : 'New chat'
+  })
   const chatRoute = useRef(false)
   const routeReady = useRef(false)
   const prevChat = useRef(currentChat)
@@ -104,7 +115,7 @@ export default function App() {
   const resolvedMode = useResolvedMode(themeMode)
   useFontCss(themeFontsOf({ themeMode, themeDark, themeLight, customDarkTheme, customLightTheme, prefs }, resolvedMode))
   useStyleCss(prefs.stylePreset, prefs.density, prefs.uiSpacing)
-  useVisualPrefs(prefs.textScale, prefs.codeWrap, prefs.reduceTransparency, prefs.highContrast)
+  useVisualPrefs(prefs.textScale, prefs.codeWrap, prefs.reduceTransparency, prefs.highContrast, prefs.uiLayout)
   // Reduced transparency removes the modal blur entirely rather than dimming
   // it, so the overlay switch is the single source of the flat look.
   useThemeCss({
@@ -219,7 +230,7 @@ export default function App() {
       e.preventDefault()
       if (a === 'palette') setPal((v) => !v)
       else if (a === 'newChat') { s.newChat(); focusComposer() }
-      else if (a === 'sidebar') setSide((v) => !v)
+      else if (a === 'sidebar') { if (s.prefs.uiLayout === 'folio') setDeckOpen((v) => !v); else setSide((v) => !v) }
       else if (a === 'settings') setCfg((v) => (v ? '' : 'eps'))
       else if (a === 'focus') document.getElementById('composer')?.focus()
       else if (a === 'stop') s.stop()
@@ -243,28 +254,49 @@ export default function App() {
         href="#conversation"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:border focus:border-bor focus:bg-surf focus:px-3 focus:py-2 focus:text-sm focus:text-tx focus:shadow-lg"
       >Skip to conversation</a>
-      <div className="relative z-10 flex h-dvh overflow-hidden">
+      <div className={folio ? 'relative z-10 flex h-dvh flex-col overflow-hidden' : 'relative z-10 flex h-dvh overflow-hidden'}>
       {storageWarning && <div role="alert" className="fixed inset-x-3 top-3 z-50 flex flex-wrap items-center gap-2 rounded-xl border border-er bg-bg p-3 text-sm shadow-lg">
         <span className="min-w-0 flex-1">{storageWarning}</span>
         <Btn v="soft" onClick={() => setCfg('data#export')}>Export data</Btn>
         <Btn sm onClick={() => setStorageWarning('')}>Dismiss</Btn>
       </div>}
-      {side && <div className="fixed inset-0 z-10 md:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => setSide(false)} />}
-      <Sidebar open={side} toggle={() => setSide((v) => !v)} cfg={setCfg} width={clampSidebarWidth(prefs.sidebarWidth)} />
-      {side && <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={resize('sidebarWidth')} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize md:block" />}
-      {/* A render failure inside the conversation stays in the conversation:
-       *  the sidebar keeps working, and opening another chat resets it. */}
-      <ErrorBoundary compact fill resetKey={currentChat} title="This chat could not be shown">
-        <Chat side={side} toggle={() => setSide(true)} cfg={setCfg} pal={() => setPal(true)} />
-      </ErrorBoundary>
-      {rail && featOn({ features }, 'widgets') && Object.values(widgets).some(Boolean) && (
+      {folio ? (
         <>
-          <div className="fixed inset-0 z-10 lg:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => useS.getState().patch({ rail: false })} />
-          <div role="separator" aria-orientation="vertical" aria-label="Resize widget panel" onPointerDown={resize('widgetWidth', true)} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize lg:block" />
-          <Widgets width={clampWidgetWidth(prefs.widgetWidth)} />
+          <FolioBar deckOpen={deckOpen} toggleDeck={() => setDeckOpen((v) => !v)} cfg={setCfg} pal={() => setPal(true)} title={activeTitle} />
+          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            <ErrorBoundary compact fill resetKey={currentChat} title="This chat could not be shown">
+              <Chat side={false} toggle={() => setDeckOpen(true)} cfg={setCfg} pal={() => setPal(true)} folio openDeck={() => setDeckOpen(true)} />
+            </ErrorBoundary>
+            {rail && featOn({ features }, 'widgets') && Object.values(widgets).some(Boolean) && (
+              <>
+                <div className="fixed inset-0 z-10 lg:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => useS.getState().patch({ rail: false })} />
+                <div role="separator" aria-orientation="vertical" aria-label="Resize widget panel" onPointerDown={resize('widgetWidth', true)} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize lg:block" />
+                <Widgets width={clampWidgetWidth(prefs.widgetWidth)} />
+              </>
+            )}
+          </div>
+          {deckOpen && <FolioDeck close={() => setDeckOpen(false)} cfg={setCfg} />}
+        </>
+      ) : (
+        <>
+          {side && <div className="fixed inset-0 z-10 md:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => setSide(false)} />}
+          <Sidebar open={side} toggle={() => setSide((v) => !v)} cfg={setCfg} width={clampSidebarWidth(prefs.sidebarWidth)} />
+          {side && <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={resize('sidebarWidth')} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize md:block" />}
+          {/* A render failure inside the conversation stays in the conversation:
+           *  the sidebar keeps working, and opening another chat resets it. */}
+          <ErrorBoundary compact fill resetKey={currentChat} title="This chat could not be shown">
+            <Chat side={side} toggle={() => setSide(true)} cfg={setCfg} pal={() => setPal(true)} />
+          </ErrorBoundary>
+          {rail && featOn({ features }, 'widgets') && Object.values(widgets).some(Boolean) && (
+            <>
+              <div className="fixed inset-0 z-10 lg:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--scrim) 50%, transparent)' }} onClick={() => useS.getState().patch({ rail: false })} />
+              <div role="separator" aria-orientation="vertical" aria-label="Resize widget panel" onPointerDown={resize('widgetWidth', true)} className="shell-resizer hidden w-4 shrink-0 cursor-col-resize lg:block" />
+              <Widgets width={clampWidgetWidth(prefs.widgetWidth)} />
+            </>
+          )}
         </>
       )}
-      {pal && <Palette close={() => setPal(false)} cfg={setCfg} toggleSide={() => setSide((v) => !v)} />}
+      {pal && <Palette close={() => setPal(false)} cfg={setCfg} toggleSide={() => (folio ? setDeckOpen((v) => !v) : setSide((v) => !v))} />}
       {cfg && <Settings tab={cfg} setTab={setCfg} />}
       {!setupDone && <Welcome addEndpoint={() => { const s = useS.getState(); if (!s.eps.length) s.add('eps'); setCfg('eps') }} close={() => {}} />}
       </div>

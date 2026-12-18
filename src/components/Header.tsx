@@ -32,7 +32,7 @@ function ParamsBody({ p, set }: { p: Params; set: (x: Partial<Params>) => void }
 
 /** Playful but unmistakable marker for a chat that will disappear. Clicking it
  *  scrolls settings to the top of the temporary-chats section. */
-function TemporaryFlair({ cfg, expiresAt, tempHours }: { cfg: (t: string) => void; expiresAt?: number; tempHours: number }) {
+export function TemporaryFlair({ cfg, expiresAt, tempHours }: { cfg: (t: string) => void; expiresAt?: number; tempHours: number }) {
   const left = expiresAt != null ? Math.max(0, expiresAt - Date.now()) : null
   const detail = tempHours === 0
     ? 'Poofs when you leave'
@@ -57,15 +57,11 @@ function TemporaryFlair({ cfg, expiresAt, tempHours }: { cfg: (t: string) => voi
   )
 }
 
-export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void; title: string }) {
+export function ChatActionsMenu({ cfg, pal, compact = false }: { cfg: (t: string) => void; pal: () => void; compact?: boolean }) {
   const { params: p, patch, widgets, rail, features, advanced } = useS(useShallow((s) => ({ params: s.params, patch: s.patch, widgets: s.widgets, rail: s.rail, features: s.features, advanced: s.advanced })))
-  // Narrow boolean slices: the header re-renders only when these flip, not on
-  // every streamed chunk of the open chat.
   const hasChat = useS((s) => s.chats.some((c) => c.id === s.chat))
   const showLog = useS((s) => s.prefs.showLog)
   const curTemporary = useS((s) => { const c = s.chats.find((x) => x.id === s.chat); return c?.temporary === true || (s.chat === '' && s.newChatPending === 'temporary') })
-  const tempExpiresAt = useS((s) => { const c = s.chats.find((x) => x.id === s.chat); return c?.temporary ? c.expiresAt : undefined })
-  const tempHours = useS((s) => s.prefs.tempHours)
   const archived = useS((s) => s.chats.find((c) => c.id === s.chat)?.archived === true)
   const [shareChat, setShareChat] = useState<string | null>(null)
   const openShare = () => {
@@ -92,18 +88,12 @@ export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggl
   }
   const u = (x: Partial<Params>) => patch({ params: { ...p, ...x } })
   const anyW = featOn({ features }, 'widgets') && Object.values(widgets).some(Boolean)
-  // Model parameters are an advanced setting: hidden until the Advanced feature
-  // is enabled and the dedicated toggle (Settings → Advanced) is on.
   const adv = { ...DEFAULT_ADVANCED, ...advanced }
   const paramsOn = featOn({ features }, 'advanced') && adv.showModelParams
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-1" style={{ padding: 'var(--ui-header-pad-y) var(--ui-header-pad)' }}>
-      {!side && <Btn icon={PanelLeft} title="Show sidebar" onClick={toggle} />}
-      <h1 className="min-w-0 flex-1 truncate px-1 font-display text-[15px] font-semibold tracking-[-0.01em] sm:px-2">{title}</h1>
-      {curTemporary && <TemporaryFlair cfg={cfg} expiresAt={tempExpiresAt} tempHours={tempHours} />}
-      <ContextMeter cfg={cfg} />
+    <>
       <span>
-        <Pop right autoFocus w="w-64" trigger={() => <Btn icon={MoreVertical} title="Chat actions" aria-label="Chat actions"><span className="hidden sm:inline">Actions</span></Btn>}>
+        <Pop right autoFocus w="w-64" trigger={() => <Btn icon={MoreVertical} title="Chat actions" aria-label="Chat actions">{!compact && <span className="hidden sm:inline">Actions</span>}</Btn>}>
           {(close) => (
             <>
               <Item icon={Command} onClick={() => { close(); pal() }}>Command palette</Item>
@@ -126,6 +116,21 @@ export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggl
         </Pop>
       </span>
       {shareChat && <ShareDialog chatId={shareChat} close={() => setShareChat(null)} />}
+    </>
+  )
+}
+
+export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void; title: string }) {
+  const curTemporary = useS((s) => { const c = s.chats.find((x) => x.id === s.chat); return c?.temporary === true || (s.chat === '' && s.newChatPending === 'temporary') })
+  const tempExpiresAt = useS((s) => { const c = s.chats.find((x) => x.id === s.chat); return c?.temporary ? c.expiresAt : undefined })
+  const tempHours = useS((s) => s.prefs.tempHours)
+  return (
+    <header className="flex min-h-14 shrink-0 items-center gap-1" style={{ padding: 'var(--ui-header-pad-y) var(--ui-header-pad)' }}>
+      {!side && <Btn icon={PanelLeft} title="Show sidebar" onClick={toggle} />}
+      <h1 className="min-w-0 flex-1 truncate px-1 font-display text-[15px] font-semibold tracking-[-0.01em] sm:px-2">{title}</h1>
+      {curTemporary && <TemporaryFlair cfg={cfg} expiresAt={tempExpiresAt} tempHours={tempHours} />}
+      <ContextMeter cfg={cfg} />
+      <ChatActionsMenu cfg={cfg} pal={pal} />
     </header>
   )
 }

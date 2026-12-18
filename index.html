@@ -83,6 +83,7 @@
           const mode = storedMode === 'system' ? (prefersDark ? 'dark' : 'light') : storedMode
           const fo = state.prefs && typeof state.prefs === 'object' ? state.prefs.fontOverrides : null
           if (fo && typeof fo === 'object') bootFontOverrides = fo
+          if (state.prefs && state.prefs.uiLayout === 'folio') root.dataset.ui = 'folio'
           const stored = mode === 'light' ? state.themeLight : state.themeDark
           if (stored === 'custom') {
             const colors = mode === 'light' ? state.customLightColors : state.customDarkColors

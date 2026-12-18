@@ -105,12 +105,12 @@ export function UserText({ m, searchQuery, searchOpen }: { m: Msg; searchQuery?:
       </div>
     )
   return (
-    <div className="group/u flex flex-col items-end gap-1">
-      <div className={cx('max-w-full overflow-hidden rounded-[1.25rem] rounded-br-md border shadow-sm', cmdMsg ? 'min-w-40 border-ac/40 bg-ac/5' : 'border-bor/60 bg-[color-mix(in_srgb,var(--surf)_90%,var(--ac))]')}>
+    <div className="user-msg-wrap group/u flex flex-col items-end gap-1">
+      <div className={cx('user-msg-card max-w-full overflow-hidden rounded-[1.25rem] rounded-br-md border shadow-sm', cmdMsg ? 'min-w-40 border-ac/40 bg-ac/5' : 'border-bor/60 bg-[color-mix(in_srgb,var(--surf)_90%,var(--ac))]')}>
         {quoted && <SentQuoteBanner text={quoted.quote} />}
         {sentBanner && <SentMentionBanner kind={sentBanner} />}
         {(messageText || sentBanner) && (
-          <div ref={contentRef} className={cx((!userMarkdown || (hasMention && !sentBanner)) && 'whitespace-pre-wrap')} style={{ padding: 'calc(var(--ui-composer-pad) - 2px) calc(var(--ui-composer-pad) + 4px)' }}>
+          <div ref={contentRef} className={cx('user-msg-body', (!userMarkdown || (hasMention && !sentBanner)) && 'whitespace-pre-wrap')} style={{ padding: 'calc(var(--ui-composer-pad) - 2px) calc(var(--ui-composer-pad) + 4px)' }}>
             {sentBanner
               ? userMarkdown ? <Md t={messageText} /> : messageText
               : hasMention
@@ -123,7 +123,7 @@ export function UserText({ m, searchQuery, searchOpen }: { m: Msg; searchQuery?:
           </div>
         )}
       </div>
-      <span className="flex shrink-0 flex-wrap gap-0.5 transition-opacity opacity-100 md:opacity-0 md:group-hover/u:opacity-100 md:focus-within:opacity-100">
+      <span className="user-msg-actions flex shrink-0 flex-wrap gap-0.5 transition-opacity opacity-100 md:opacity-0 md:group-hover/u:opacity-100 md:focus-within:opacity-100">
         <Btn sm icon={copied ? Check : Copy} title="Copy" onClick={() => { void navigator.clipboard?.writeText(m.t).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200) }).catch(() => {}) }} />
         <PathSwitch anchor={m.id} />
         <Btn sm icon={GitBranch} title="Start a new path from here — this thread stays reachable from the path arrows" onClick={() => branch(m.id)} />

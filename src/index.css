@@ -931,3 +931,88 @@ span.sd-fade { display: inline-block; }
   background: color-mix(in srgb, var(--ac) 16%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ac) 30%, transparent);
 }
+
+/* Folio alternate interface (`data-ui=folio`): sidebar-free top tabs +
+   editorial Q&A turn sheets + architectural writing dock. Zero colour literals:
+   every surface, spine and ink follows the active theme tokens. */
+html[data-ui=folio] .folio-transcript {
+  counter-reset: folio-turn;
+}
+html[data-ui=folio] .folio-transcript [data-msg-role="user"] {
+  counter-increment: folio-turn;
+  max-width: 100%;
+  width: 100%;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+html[data-ui=folio] .folio-transcript [data-msg-role="user"]:first-of-type {
+  margin-top: 0;
+}
+html[data-ui=folio] .folio-transcript .user-msg-wrap {
+  position: relative;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+html[data-ui=folio] .folio-transcript .user-msg-card {
+  border: 0;
+  border-left: 3px solid var(--ac);
+  border-radius: 0.125rem 0.625rem 0.625rem 0.125rem;
+  background: color-mix(in srgb, var(--ac) 7%, var(--bg));
+  box-shadow: none;
+}
+html[data-ui=folio] .folio-transcript .user-msg-card::before {
+  content: "TURN " counter(folio-turn, decimal-leading-zero) "  ·  YOU";
+  display: block;
+  padding: 0.65rem 1.1rem 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--ac);
+}
+html[data-ui=folio] .folio-transcript .user-msg-body {
+  padding: 0.35rem 1.1rem 0.75rem !important;
+  font-family: var(--font-display, var(--font-body));
+  font-size: 1.06rem;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+}
+html[data-ui=folio] .folio-transcript .user-msg-actions {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.45rem;
+}
+html[data-ui=folio] .folio-transcript [data-msg-role="assistant"] {
+  border: 1px solid var(--bor);
+  border-radius: 0.75rem;
+  background: var(--surf);
+  padding: 1rem 1.25rem 0.9rem;
+  box-shadow: var(--sh-sm);
+}
+html[data-ui=folio] .composer-shell {
+  border-radius: 0.875rem;
+  border-color: var(--bor);
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--ac) 65%, var(--bor)), var(--sh-md);
+}
+html[data-ui=folio] .composer-shell:focus-within {
+  box-shadow: inset 0 2px 0 var(--ac), var(--sh-md);
+}
+html[data-ui=folio][data-flat] .folio-bar,
+html[data-ui=folio][data-flat] .folio-transcript [data-msg-role="assistant"],
+html[data-ui=folio][data-flat] .composer-shell {
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-ui=folio] .folio-tabs {
+  scrollbar-width: none;
+}
+html[data-ui=folio] .folio-tabs::-webkit-scrollbar {
+  display: none;
+}
+@media (max-width: 639px) {
+  html[data-ui=folio] .folio-transcript [data-msg-role="assistant"] {
+    padding: 0.85rem 0.95rem 0.8rem;
+  }
+}

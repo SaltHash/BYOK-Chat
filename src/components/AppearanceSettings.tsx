@@ -7,7 +7,7 @@ import {
 } from '../store'
 import { FAMILY_FONTS, FONT_CHOICES, fontStack, contrastRatio } from '../theme'
 import { useResolvedMode } from '../hooks'
-import { DENSITIES, DENSITY_IDS, SPACING_LIMITS, STYLE_PRESETS, STYLE_PRESET_IDS, hasSpacingOverrides, resolveSpacing } from '../style'
+import { DENSITIES, DENSITY_IDS, SPACING_LIMITS, STYLE_PRESETS, STYLE_PRESET_IDS, UI_LAYOUTS, UI_LAYOUT_IDS, hasSpacingOverrides, resolveSpacing } from '../style'
 import { Btn, Input, RangeSlider, SearchSelect, Seg, Toggle, cx } from './ui'
 import { Anchor, Panel, Section, SettingRow } from './settingsPrimitives'
 import { ColorPicker } from './ColorPicker'
@@ -110,6 +110,75 @@ export function AppearanceSettings() {
 
   return (
     <Panel id="look">
+      <Section title="Interface" hint="Switch between the classic sidebar workspace and Folio, a radically different sidebar-free editorial layout.">
+        <Anchor id="ui-layout">
+          <div className="grid gap-3 py-4 sm:grid-cols-2">
+            {UI_LAYOUT_IDS.map((id) => {
+              const active = (s.prefs.uiLayout ?? 'classic') === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => s.patch({ prefs: { ...s.prefs, uiLayout: id } })}
+                  className={cx(
+                    'space-y-2.5 rounded-xl border p-3 text-left transition-colors',
+                    active ? 'border-ac bg-surf/60 ring-1 ring-ac' : 'border-bor bg-surf/30 hover:bg-hov/60',
+                  )}
+                >
+                  {id === 'classic' ? (
+                    <span aria-hidden="true" className="flex h-20 overflow-hidden rounded-lg border border-bor/70 bg-bg">
+                      <span className="flex w-11 shrink-0 flex-col gap-1.5 border-r border-bor/70 bg-side p-1.5">
+                        <i className="h-2 w-full rounded bg-hov" />
+                        <i className="h-1.5 w-3/4 rounded bg-mu/30" />
+                        <i className="h-1.5 w-full rounded bg-ac/35" />
+                        <i className="h-1.5 w-2/3 rounded bg-mu/30" />
+                      </span>
+                      <span className="flex flex-1 flex-col justify-between p-2">
+                        <span className="space-y-1.5">
+                          <i className="ml-auto block h-2.5 w-1/2 rounded-full bg-hov" />
+                          <i className="block h-1.5 w-4/5 rounded bg-mu/35" />
+                          <i className="block h-1.5 w-3/5 rounded bg-mu/25" />
+                        </span>
+                        <i className="block h-4 w-full rounded-full border border-bor bg-surf" />
+                      </span>
+                    </span>
+                  ) : (
+                    <span aria-hidden="true" className="flex h-20 flex-col overflow-hidden rounded-lg border border-bor/70 bg-bg">
+                      <span className="flex h-4 shrink-0 items-center gap-1 border-b border-bor/70 bg-side px-1.5">
+                        <i className="h-2 w-4 rounded bg-ac/75" />
+                        <i className="h-2 w-8 rounded bg-bg ring-1 ring-bor" />
+                        <i className="h-2 w-6 rounded bg-mu/25" />
+                        <i className="ml-auto size-2 rounded-full bg-mu/35" />
+                      </span>
+                      <span className="flex flex-1 flex-col justify-between p-2">
+                        <span className="space-y-1">
+                          <span className="block border-l-2 border-ac bg-surf/80 px-1.5 py-0.5">
+                            <i className="block h-1.5 w-3/4 rounded-sm bg-tx/65" />
+                          </span>
+                          <span className="block rounded-sm border border-bor/60 bg-surf p-1">
+                            <i className="block h-1 w-4/5 rounded-sm bg-mu/40" />
+                          </span>
+                        </span>
+                        <i className="block h-3.5 w-full rounded-sm border-t-2 border-t-ac/70 border border-bor bg-surf" />
+                      </span>
+                    </span>
+                  )}
+                  <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+                    <span className="flex items-center gap-2">
+                      {UI_LAYOUTS[id].label}
+                      {id === 'folio' && <span className="rounded-full bg-ac/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-ac">New</span>}
+                    </span>
+                    {active && <Check size={14} className="shrink-0 text-ac" aria-hidden="true" />}
+                  </span>
+                  <span className="block text-xs leading-relaxed text-mu">{UI_LAYOUTS[id].description}</span>
+                </button>
+              )
+            })}
+          </div>
+        </Anchor>
+      </Section>
+
       <Section title="Theme">
         <Anchor id="appearance-mode">
           <SettingRow label={<span>Mode <span className="text-xs text-mu">· follows the system by default</span></span>}>

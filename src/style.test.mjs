@@ -1,12 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normStylePreset, normDensity, normSpacing, resolveSpacing, spacingVars } from './style.ts'
+import { normStylePreset, normDensity, normUiLayout, normSpacing, resolveSpacing, spacingVars } from './style.ts'
 
 test('unknown style values fall back instead of breaking the shell', () => {
   assert.equal(normStylePreset('neon'), 'modern')
   assert.equal(normStylePreset(undefined), 'modern')
   assert.equal(normDensity('wide'), 'comfortable')
   assert.equal(normDensity('compact'), 'compact')
+  assert.equal(normUiLayout('folio'), 'folio')
+  assert.equal(normUiLayout('classic'), 'classic')
+  assert.equal(normUiLayout('unknown'), 'classic')
+  assert.equal(normUiLayout(undefined), 'classic')
 })
 
 test('imported spacing overrides are clamped, rounded and stripped of junk', () => {

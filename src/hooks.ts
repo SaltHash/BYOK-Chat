@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { THEME_COLORS, THEME_COLOR_KEYS, themeKeyOf, themeCustomOf, themeFamilyOf, themeModeOf, resolveThemeMode, systemPrefersDark, type ThemeMode, type ResolvedMode } from './store'
 import { clampSidebarWidth, clampWidgetWidth, roundFrac } from './layout'
-import { normDensity, normStylePreset, spacingVars, type SpacingOverrides } from './style'
+import { normDensity, normStylePreset, normUiLayout, spacingVars, type SpacingOverrides } from './style'
 import { createFrameThrottle } from './throttle'
 import { useS } from './store'
 
@@ -123,7 +123,7 @@ export function useStyleCss(preset: unknown, density: unknown, spacing?: Spacing
  *  size in the app scales together), code-block soft-wrapping, the flat
  *  (reduced-transparency) switch and the high-contrast switch. Nothing here
  *  changes the layout itself. */
-export function useVisualPrefs(textScale: unknown, codeWrap: unknown, reduceTransparency: unknown, highContrast: unknown): void {
+export function useVisualPrefs(textScale: unknown, codeWrap: unknown, reduceTransparency: unknown, highContrast: unknown, uiLayout?: unknown): void {
   useEffect(() => {
     if (!canUseDOM()) return
     const root = document.documentElement
@@ -136,7 +136,9 @@ export function useVisualPrefs(textScale: unknown, codeWrap: unknown, reduceTran
     else delete root.dataset.flat
     if (highContrast === true) root.dataset.contrast = ''
     else delete root.dataset.contrast
-  }, [textScale, codeWrap, reduceTransparency, highContrast])
+    if (normUiLayout(uiLayout) === 'folio') root.dataset.ui = 'folio'
+    else delete root.dataset.ui
+  }, [textScale, codeWrap, reduceTransparency, highContrast, uiLayout])
 }
 
 /** Run a horizontal pointer drag. `onMove(clientX)` fires at most once per
