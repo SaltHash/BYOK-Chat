@@ -668,7 +668,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
       <QuestionPrompt chatId={s.chat} />
       <QueueEditor chatId={s.chat} />
       <div className="relative">
-      <div aria-hidden="true" className="composer-mask" />
+      <div aria-hidden="true" className={cx('composer-mask', s.prefs.glassComposer !== false && 'composer-mask-glass')} />
       <div ref={box} style={{ padding: 'var(--ui-composer-pad)', '--glass-blur': `${s.prefs.glassBlur ?? 10}px`, '--glass-opacity': `${s.prefs.glassOpacity ?? 88}%` } as CSSProperties} className={cx('composer-shell relative rounded-[1.375rem] transition-[border-color,box-shadow]', s.prefs.glassComposer !== false ? 'glass-composer border border-bor/60 shadow-sm' : 'border bg-surf')} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files) }}>
         {quote && <QuoteBanner text={quote} onDismiss={() => { onClearQuote?.(); ta.current?.focus() }} />}
         {banner && <MentionBanner kind={banner} onDismiss={dismissBanner} warning={banner === 'search' && !searchEnabled ? 'Web search is off.' : undefined} onEnable={banner === 'search' && !searchEnabled ? () => { s.patch({ features: { ...s.features, tools: true }, tools: { ...s.tools, search: true }, toolMode: 'full' }) } : undefined} />}

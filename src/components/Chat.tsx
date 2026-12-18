@@ -1905,7 +1905,6 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
   // above it (its paddingBottom tracks composerH) so the last rows sit clear
   // of the composer and its fade instead of ending half-faded with no
   // further scroll available. Growing the composer never moves the view.
-  const glass = s.prefs.glassComposer !== false
   const [wide, setWide] = useState(() => typeof matchMedia === 'function' && matchMedia('(min-width: 640px)').matches)
   useEffect(() => {
     const q = matchMedia('(min-width: 640px)')
@@ -2401,19 +2400,6 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               </div>
             )}
           </div>
-          {/* Without the glass composer, the transcript used to be masked at the
-              bottom. A mask puts the whole scroller behind a mask layer, and
-              every scroll frame re-composites it, so a long chat paid for the
-              fade on each pixel it moved. The same fade is a gradient strip on
-              its own layer: content still dissolves into the canvas just above
-              the composer, and the list stays a plain scroller. */}
-          {!glass && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 z-[5]"
-              style={{ bottom: composerH, height: 32, background: 'linear-gradient(to bottom, transparent, var(--bg))' }}
-            />
-          )}
                     {/* The workspace card sits in the corner of the transcript: it
               overlays nothing the reader needs first, and collapses to a
               single line when it would. While the files panel is open the

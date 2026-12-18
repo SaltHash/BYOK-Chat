@@ -537,17 +537,30 @@ html[data-mode="dark"] canvas.artifact-canvas { filter: brightness(0.92); }
    around its corners. */
 .composer-mask {
   position: absolute;
-  inset: -12px -10px;
+  inset: -32px -10px -12px;
   background: var(--bg);
   pointer-events: none;
+  /* Fade in over the transcript and finish inside the composer's top corners
+     (8px past its top edge), stay solid behind it, then feather below. */
   -webkit-mask-image:
-    linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent),
+    linear-gradient(to bottom, transparent 0, #000 40px, #000 calc(100% - 12px), transparent 100%),
     linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
   -webkit-mask-composite: source-in;
   mask-image:
-    linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent),
+    linear-gradient(to bottom, transparent 0, #000 40px, #000 calc(100% - 12px), transparent 100%),
     linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
   mask-composite: intersect;
+}
+/* Glass is translucent, so the mask must already be fully opaque at its top
+   edge and run solid to its bottom: no half-faded transcript shows through. */
+.composer-mask-glass {
+  inset: -32px -10px 0;
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent 0, #000 32px, #000 100%),
+    linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+  mask-image:
+    linear-gradient(to bottom, transparent 0, #000 32px, #000 100%),
+    linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
 }
 .glass-composer {
   background: linear-gradient(180deg,
