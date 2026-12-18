@@ -16,7 +16,7 @@ const TokenBreakdownDialog = retryable<{ chatId: string; close: () => void }>(()
 const fmtTokens = (n: number) => {
   if (!Number.isFinite(n) || n < 0) return '0'
   if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '')}M`
-  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e5 ? 0 : n >= 1e4 ? 1 : 0).replace(/\.0$/, '')}K`
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '')}K`
   return String(Math.round(n))
 }
 const fmtInt = (n: number) => Math.max(0, Math.round(Number(n) || 0)).toLocaleString()

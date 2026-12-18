@@ -84,6 +84,8 @@
   --ui-code-pad-y: 12px;
   --ui-code-head-pad-x: 16px;
   --ui-code-head-pad-y: 8px;
+  --ui-side-item-py: 8px;
+  --ui-side-item-gap: 0px;
   /* How far the Floating preset lifts the docked panels off the edges. */
   --ui-float-gap: 10px;
 }

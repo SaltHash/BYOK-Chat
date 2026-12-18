@@ -848,7 +848,7 @@ export function WorkspacePanel({ msg, live, workspace, selectedRevisionId, setSe
   // A file over the per-file cap is stored incomplete; make that visible before
   // the user downloads and runs a project that cannot build.
   const incomplete = !!selectedFile && !binary && (selectedFile.truncated === true || isTruncatedContent(selectedFile.content))
-  const copy = (s: string) => { navigator.clipboard?.writeText(s) }
+  const copy = (s: string) => { void navigator.clipboard?.writeText(s).catch(() => {}) }
   const downloadOne = (p: string, content: string) => saveBlob(base(p), new Blob([content], { type: 'text/plain;charset=utf-8' }))
   const downloadSelected = async () => {
     if (!selectedFile) return

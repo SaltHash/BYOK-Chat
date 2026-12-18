@@ -59,7 +59,7 @@ export function ProjectModal({ close, project }: { close: () => void; project?: 
     <Dialog title={editing ? 'Edit project' : 'New project'} icon={Folder} close={close} width="md"
       footer={<><Btn v="soft" onClick={close}>Cancel</Btn><Btn v="solid" onClick={save}>{editing ? 'Save' : 'Create project'}</Btn></>}>
         <Field label="Name">
-          <Input autoFocus value={name} set={setName} onKeyDown={(e) => { if (e.key === 'Enter') save() }} placeholder="New project" maxLength={40} />
+          <Input autoFocus value={name} set={setName} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) save() }} placeholder="New project" maxLength={40} />
         </Field>
         <Field label="Description">
           <Area rows={2} value={description} set={setDescription} placeholder="What this project covers: topics, keywords, the kind of work" maxLength={240} />

@@ -107,7 +107,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') { e.preventDefault(); setI((i + 1) % m) }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setI((i - 1 + m) % m) }
-              else if (e.key === 'Enter') run(i)
+              else if (e.key === 'Enter' && !e.nativeEvent.isComposing) run(i)
             }}
             className="flex-1"
           />

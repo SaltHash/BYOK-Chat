@@ -211,7 +211,7 @@ const TodoWidget = memo(({ handle }: WidgetProps) => {
   return (
     <WidgetCard handle={handle} icon={ListChecks} t="Checklist">
       <Input value={td} set={setTd} placeholder="Add a task, press Enter" tone="bg"
-        onKeyDown={(e) => { if (e.key === 'Enter' && td.trim()) { patch({ todos: [...todos, { id: uid(), t: td.trim(), done: false }] }); setTd('') } }} />
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && td.trim()) { patch({ todos: [...todos, { id: uid(), t: td.trim(), done: false }] }); setTd('') } }} />
       {shown.map((x) => (
         <div key={x.id} className="flex items-center gap-1 text-sm">
           <button type="button" aria-label={`${x.done ? 'Mark not done' : 'Mark done'}: ${x.t}`} aria-pressed={x.done} onClick={() => patch({ todos: todos.map((y) => (y.id === x.id ? { ...y, done: !y.done } : y)) })} className={cx('grid size-7 shrink-0 place-items-center rounded-md', x.done ? 'bg-ac text-acx' : 'bg-bg hover:bg-hov')}>{x.done && <Check size={13} />}</button>

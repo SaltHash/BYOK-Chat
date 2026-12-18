@@ -100,7 +100,8 @@ const chunks = (text: string, max = 1800): string[] => {
     // Prefer a sentence boundary near the limit, then a word boundary.
     const slice = rest.slice(0, max)
     const at = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '), slice.lastIndexOf('\n'))
-    const cut = at > max * 0.5 ? at + 1 : Math.max(slice.lastIndexOf(' '), max)
+    const space = slice.lastIndexOf(' ')
+    const cut = at > max * 0.5 ? at + 1 : space > max * 0.5 ? space : max
     out.push(rest.slice(0, cut).trim())
     rest = rest.slice(cut).trim()
   }

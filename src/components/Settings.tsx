@@ -1256,7 +1256,7 @@ const QUICK_SEARCH_CHIPS = ['theme', 'api key', 'tools', 'backup', 'shortcuts', 
 
 const QUICK_TASKS: { target: string; title: string; sub: string; tab: SettingsTabId }[] = [
   { target: 'eps#credentials', title: 'API keys & endpoints', sub: 'Connect or edit providers', tab: 'eps' },
-  { target: 'look#theme', title: 'Theme & typography', sub: 'Colors, mode and spacing', tab: 'look' },
+  { target: 'look#theme-picker', title: 'Theme & typography', sub: 'Colors, mode and spacing', tab: 'look' },
   { target: 'prompts#global-prompt', title: 'Global prompt & qualities', sub: 'Default tone and style', tab: 'prompts' },
   { target: 'tools#tool-access', title: 'Tool access & search', sub: 'Permissions, search and code', tab: 'tools' },
   { target: 'chats#temporary-chats', title: 'Replies & history', sub: 'Streaming, temp chats, docs', tab: 'chats' },

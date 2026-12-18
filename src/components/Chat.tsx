@@ -1144,7 +1144,9 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
   const streaming = last && (busy || !!liveChunks?.length)
   // Present-tense while the reply runs, so the attribution line never claims
   // the work is over before the model has answered.
-  const workingFor = useElapsedSince(m.at ?? Date.now(), runningNow)
+  const startedRef = useRef(Date.now())
+  const startedAt = m.at ?? startedRef.current
+  const workingFor = useElapsedSince(startedAt, runningNow)
   /* A reply can finish before it is ever painted — a fast endpoint, or one
    * whose whole answer arrived within a frame — so the live body above never
    * mounts and its word-by-word fade never runs; the text simply appears. The
@@ -1431,7 +1433,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
                 </div>
               )}
               <span className="sr-only" role="status">{announceDone ? 'Reply finished' : ''}</span>
-              {runningNow && <ActionIndicator calls={runningCalls} block={!!m.t || !!liveChunks?.length} startedAt={m.at ?? Date.now()} hidden={!active} />}
+              {runningNow && <ActionIndicator calls={runningCalls} block={!!m.t || !!liveChunks?.length} startedAt={startedAt} hidden={!active} />}
             </>
           )
         })()}
@@ -1626,7 +1628,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
           claim={srcClaim}
         />
       )}
-      {!afterHidden && (m.toolRounds ?? []).length > 0 && <MessageActions calls={(m.toolRounds ?? []).flatMap((round) => round.calls)} />}
+      {!afterHidden && last && (m.toolRounds ?? []).length > 0 && <MessageActions calls={(m.toolRounds ?? []).flatMap((round) => round.calls)} />}
       {!afterHidden && !m.err && (showSpeed || showTokens || showTime || !!replyCost) && (
         <div aria-label="Reply details" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mu opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           {showSpeed && <span title="Generation speed">{m.tps!.toLocaleString(undefined, { maximumFractionDigits: 1 })} tok/s</span>}
@@ -2186,7 +2188,7 @@ export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side
             <div className="absolute inset-x-3 top-3 z-30 mx-auto flex w-full max-w-xl items-center gap-3 rounded-2xl border border-bor bg-surf p-3 shadow-2xl">
               <Search size={20} className="ml-1 shrink-0 text-mu" aria-hidden="true" />
               <Input id="chat-find" value={findQ} set={setFindQ} placeholder="Find in conversation" aria-label="Find in conversation" size="lg" tone="none" onKeyDown={(e) => {
-                if (e.key === 'Enter') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1) }
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1) }
                 if (e.key === 'Escape') { e.preventDefault(); setFindOpen(false); focusComposer() }
               }} className="flex-1 placeholder:text-base" />
               <span aria-live="polite" className="shrink-0 text-sm text-mu">{findQ.trim() ? (findHits.length ? `${Math.min(findIdx + 1, findHits.length)}/${findHits.length}` : 'No matches') : ''}</span>

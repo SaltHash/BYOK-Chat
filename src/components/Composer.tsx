@@ -886,7 +886,8 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             onCompositionEnd={() => { composing.current = false; setIme(false); commitInput() }}
             onBlur={() => setActive(null)}
             onPaste={(e) => {
-              if (e.clipboardData.files.length) { e.preventDefault(); void add(e.clipboardData.files); return }
+              const pastedText = e.clipboardData.getData('text/plain')
+              if (e.clipboardData.files.length && !pastedText) { e.preventDefault(); void add(e.clipboardData.files); return }
               const text = e.clipboardData.getData('text/plain')
               if (!text) return
               e.preventDefault()

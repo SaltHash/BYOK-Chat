@@ -31,7 +31,7 @@ export function usesMaxCompletionTokens(base: string, model: string, publishedPa
     if (lower.includes('max_completion_tokens') && !lower.includes('max_tokens')) return true
     if (lower.includes('max_tokens')) return false
   }
-  return /api\.openai\.com/i.test(base) && /(?:^|\/)(?:o[134](?:-|$)|gpt-5(?:-|$))/i.test(model)
+  return /api\.openai\.com/i.test(base) && /(?:^|\/)(?:o[134](?:[.-]|$)|gpt-5(?:[.-]|$))/i.test(model)
 }
 
 const ANTHROPIC_CACHEABLE_BLOCKS = new Set(['text', 'image', 'document', 'tool_use', 'tool_result'])

@@ -299,7 +299,7 @@ const CALC_FUNCTIONS: Record<string, { arity: number | 'many'; fn: (...n: number
 }
 /* Typed maths symbols are normalised first, so a pasted formula with ×, ÷, a
  * minus sign or a root symbol still evaluates instead of failing outright. */
-const CALC_ALIASES: [RegExp, string][] = [[/×/g, '*'], [/÷/g, '/'], [/[−–—]/g, '-'], [/√/g, 'sqrt']]
+const CALC_ALIASES: [RegExp, string][] = [[/×/g, '*'], [/÷/g, '/'], [/[−–—]/g, '-'], [/√\s*(\d+(?:\.\d+)?)/g, 'sqrt($1)'], [/√/g, 'sqrt']]
 const normalizeCalc = (raw: string) => CALC_ALIASES.reduce((s, [re, to]) => s.replace(re, to), raw)
 /* Floating point noise is trimmed, so a result reads the way a calculator
  * shows it: 0.1 + 0.2 is 0.3, not 0.30000000000000004. */
@@ -405,22 +405,24 @@ function evalExpression(expr: string): number {
       return v
     }
   }
-  // Right-associative exponent.
-  const parseFactor = (): number => {
-    const base = parseUnary()
-    if (peek() === '**') {
-      take()
-      const exp = parseFactor()
-      if (!Number.isFinite(exp) || Math.abs(exp) > CALC_MAX_EXP) throw new CalcError('The exponent is too large to evaluate.')
-      return base ** exp
-    }
-    return base
-  }
+  // Exponentiation binds tighter than unary minus (-2^2 = -4), is
+  // right-associative (2^3^2 = 512), and its exponent may carry a sign (2^-3).
+  const parseFactor = (): number => parseUnary()
   const parseUnary = (): number => {
     const t = peek()
     if (t === '+') { take(); return parseUnary() }
     if (t === '-') { take(); return -parseUnary() }
-    return parsePrimary()
+    return parsePower()
+  }
+  const parsePower = (): number => {
+    const base = parsePrimary()
+    if (peek() === '**') {
+      take()
+      const exp = parseUnary()
+      if (!Number.isFinite(exp) || Math.abs(exp) > CALC_MAX_EXP) throw new CalcError('The exponent is too large to evaluate.')
+      return base ** exp
+    }
+    return base
   }
   const parsePrimary = (): number => {
     const t = take()

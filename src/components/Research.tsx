@@ -175,7 +175,7 @@ export function ResearchQuestionsCard({ msg }: { msg: Msg }) {
               id={`rq-${msg.id}-${q.id}`}
               value={answers[q.id] ?? ''}
               set={(v) => set(q.id, v)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (canSubmit) submit() } }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (canSubmit) submit() } }}
               maxLength={1500}
               placeholder="Type your answer, or pick one above"
               aria-label={q.question}

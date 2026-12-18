@@ -251,7 +251,7 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'chats', anchor: 'revert-send', title: 'Revert send button', keywords: 'revert send revert message edit message edit prompt resend replace prompt delete later messages undo send undo' },
   { tab: 'widgets', anchor: 'context-meter', title: 'Context meter', keywords: 'context meter tokens circle header appearance' },
   { tab: 'widgets', anchor: 'context-compact', title: 'Auto-compact context', keywords: 'context compaction compact summarize handoff threshold percent auto' },
-  { tab: 'look', anchor: 'context-limit', title: 'Context meter limit', keywords: 'context limit estimated meter tokens' },
+  { tab: 'widgets', anchor: 'context-limit', title: 'Context meter limit', keywords: 'context limit estimated meter tokens' },
   { tab: 'look', anchor: 'theme-picker', title: 'Theme family', keywords: 'theme ridge twilight gold verdigris plum rose family custom palette fonts coffee mountain brown' },
   { tab: 'look', anchor: 'saved-themes', title: 'Saved themes', keywords: 'saved themes custom palette named apply delete reuse light dark fonts contrast preset' },
   { tab: 'look', anchor: 'custom-colors', title: 'Theme studio', keywords: 'custom theme accent text background contrast picker fonts display body mono syntax error colors reset advanced create' },
@@ -297,7 +297,7 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'look', anchor: 'glass-blur', title: 'Composer blur', keywords: 'glass composer blur radius frosted' },
   { tab: 'look', anchor: 'glass-opacity', title: 'Composer opacity', keywords: 'glass composer opacity transparency percent' },
   { tab: 'look', anchor: 'reduce-transparency', title: 'Reduce transparency', keywords: 'reduce transparency flat opaque glass blur shadow gpu performance' },
-  { tab: 'look', anchor: 'title-model', title: 'Title generation model', keywords: 'title model chat names endpoint helper endpoints' },
+  { tab: 'chats', anchor: 'title-model', title: 'Title generation model', keywords: 'title model chat names endpoint helper endpoints' },
 
   // Voice
   { tab: 'voice', anchor: 'voice-dictation', title: 'Dictation', keywords: 'dictation microphone speech to text language' },

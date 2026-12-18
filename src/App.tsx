@@ -127,7 +127,7 @@ export default function App() {
     const purge = () => {
       const s = useS.getState(), now = Date.now()
       const expired = s.chats.filter(c =>
-        (c.temporary && ((s.prefs.tempHours === 0 && c.id !== s.chat) || (c.expiresAt != null && c.expiresAt <= now)))
+        (c.temporary && ((s.prefs.tempHours === 0 && c.id !== s.chat && !s.busyChats?.[c.id]) || (c.expiresAt != null && c.expiresAt <= now)))
         || (c.archived === true && isArchivedChatExpired(c.archivedAt, s.prefs.archiveDays, now)))
       if (expired.length) {
         const ids = new Set(expired.map(c => c.id)), chats = s.chats.filter(c => !ids.has(c.id))

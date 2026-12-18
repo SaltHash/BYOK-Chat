@@ -68,6 +68,11 @@ test('calculator handles functions, constants, implicit multiplication and lists
   near('10%3', 1)
   near('0.1+0.2', 0.3)
   near('√(9)×2', 6)
+  near('√9', 3)
+  near('-2^2', -4)
+  near('2^3^2', 512)
+  near('2^-1', 0.5)
+  near('(-2)^2', 4)
   // A list evaluates every entry, in order, and reports them together.
   assert.equal(evaluateArithmetic('[100+0.7*33, 15*sqrt(1-0.49), 1]'), '123.1, 10.7121426428, 1')
   assert.equal(evaluateArithmetic('2+2, 3+3'), '4, 6')

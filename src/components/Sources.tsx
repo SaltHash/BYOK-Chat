@@ -28,6 +28,7 @@ function Row({ msgId, source, flash, cited, claim }: { msgId: string; source: Ci
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [copied, setCopied] = useState<'link' | 'cite' | null>(null)
+  const safeUrl = /^https?:\/\//i.test(source.url) ? source.url : undefined
   const copy = (kind: 'link' | 'cite', text: string) => {
     void navigator.clipboard?.writeText(text).catch(() => {})
     setCopied(kind); setTimeout(() => setCopied(null), 1200)
@@ -53,7 +54,7 @@ function Row({ msgId, source, flash, cited, claim }: { msgId: string; source: Ci
       <div className="flex items-start gap-2.5">
         <span className={cx('grid size-6 shrink-0 place-items-center rounded-md font-mono text-xs font-semibold', cited ? 'bg-ac text-acx' : 'bg-hov text-mu')} title={cited ? `Cited as [${source.citeId}]` : 'Not cited in this reply'}>{source.citeId.replace(/^S/, '')}</span>
         <div className="min-w-0 flex-1">
-          <a href={source.url} target="_blank" rel="noopener noreferrer nofollow" className="text-sm font-medium text-tx underline decoration-ac/40 underline-offset-2 hover:decoration-ac">{source.title}</a>
+          <a href={safeUrl} target="_blank" rel="noopener noreferrer nofollow" className="text-sm font-medium text-tx underline decoration-ac/40 underline-offset-2 hover:decoration-ac">{source.title}</a>
           <div className="mt-0.5 truncate text-xs text-mu">{source.host}{source.engine ? ` · ${source.engine}` : ''}{source.query && source.query !== 'page reader' ? ` · “${source.query.slice(0, 60)}”` : ''}</div>
           <p className="mt-1.5 text-sm leading-6 text-mu">{truncateSnippet(source.snippet)}</p>
           {support && support.text && (
@@ -67,7 +68,7 @@ function Row({ msgId, source, flash, cited, claim }: { msgId: string; source: Ci
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5 pl-8">
-        <ABtn compact icon={ExternalLink} href={source.url} target="_blank" rel="noopener noreferrer nofollow">Open</ABtn>
+        <ABtn compact icon={ExternalLink} href={safeUrl} target="_blank" rel="noopener noreferrer nofollow">Open</ABtn>
         <Btn v="soft" compact icon={FileText} onClick={read} disabled={busy}>{busy ? 'Reading…' : excerpt != null ? 'Excerpt' : 'Read page'}</Btn>
         <Btn v="ghost" compact icon={Link2} onClick={() => copy('link', source.url)}>{copied === 'link' ? 'Copied' : 'Copy link'}</Btn>
         <Btn v="ghost" compact icon={copied === 'cite' ? Check : Copy} onClick={() => copy('cite', `[${source.citeId}](${source.url})`)}>{copied === 'cite' ? 'Copied' : 'Copy cite'}</Btn>

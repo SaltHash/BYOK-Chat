@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { buildStreamRequest } = await import('./streamRequest.ts')
+const { buildStreamRequest, usesMaxCompletionTokens } = await import('./streamRequest.ts')
 
 const ep = { id: 'e', name: 'E', type: 'openai', url: 'https://provider.example/v1', key: 'k', model: 'm', on: true }
 
@@ -26,6 +26,9 @@ test('OpenAI reasoning/GPT-5 models and published params use max_completion_toke
   const published = buildStreamRequest({ ...ep, modelParams: { m: ['max_completion_tokens'] } }, '', [{ role: 'user', content: 'hi' }], [], { max: 512 }).body
   assert.equal(published.max_completion_tokens, 512)
   assert.equal(published.max_tokens, undefined)
+
+  assert.equal(usesMaxCompletionTokens('https://api.openai.com/v1', 'gpt-5.1'), true)
+  assert.equal(usesMaxCompletionTokens('https://api.openai.com/v1', 'gpt-4.1'), false)
 })
 
 test('Anthropic defaults max_tokens sensibly and caches multi-turn history without mutating input', () => {

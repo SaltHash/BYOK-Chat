@@ -302,8 +302,8 @@ function EndpointWizard({ close }: { close: () => void }) {
   const canNext = at === 'provider' ? !!preset : at === 'connection' ? /^https?:\/\/\S+$/i.test(url.trim()) : true
   /* Enter takes the same step the Continue button would, so a keyboard user
      never has to leave the field they are typing in. */
-  const enter = (ev: { key: string; preventDefault: () => void }) => {
-    if (ev.key !== 'Enter') return
+  const enter = (ev: { key: string; preventDefault: () => void; nativeEvent?: { isComposing?: boolean } }) => {
+    if (ev.key !== 'Enter' || ev.nativeEvent?.isComposing) return
     ev.preventDefault()
     if (!canNext) return
     if (at === 'model') { if (canFinish) finish(); return }

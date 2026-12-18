@@ -720,7 +720,7 @@ export function GraphView({ spec, dark, width = 760, height = 430, expanded = fa
           no card of its own and frames itself. */}
       <div ref={shellRef} className={cx('relative overflow-hidden', compact && 'rounded-lg bg-surf/40 ring-1 ring-bor/70')}>
         <svg ref={svgRef} viewBox={`0 0 ${viewWidth} ${viewHeight}`} className="block w-full select-none outline-none focus-visible:ring-2 focus-visible:ring-ac/60" role="img" aria-label={aria} tabIndex={0}
-          onFocus={() => { if (!hover) { const cxm = mathX(view.x[0] + spanX / 2); const cym = 0; setHover({ x: cxm, y: cym, px: sx(cxm), py: sy(cym), snap: null }) } }}
+          onFocus={() => { if (!hover) { const cxm = view.x[0] + spanX / 2; const cym = clamp(0, view.y[0], view.y[1]); setHover({ x: cxm, y: cym, px: sx(cxm), py: sy(cym), snap: null }) } }}
           onKeyDown={(e) => {
             const step = spanX / (e.shiftKey ? 10 : 80)
             let nx = hover?.x ?? view.x[0] + spanX / 2
