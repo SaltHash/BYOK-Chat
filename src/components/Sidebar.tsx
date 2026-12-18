@@ -651,7 +651,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
             <button aria-label="New project" title="New project" onClick={() => setNewModal(true)} className="grid size-6 place-items-center rounded-md hover:text-tx"><FolderPlus size={14} /></button>
           </span>
         </div>
-        {!s.projects.length && <p className="px-2.5 py-1 text-xs text-mu">Add a project with a description. New chats about it file here automatically.</p>}
+        {!s.projects.length && <p className="px-2.5 py-1 text-xs text-mu">No projects yet.</p>}
         {s.projectSuggestions.slice(0, 2).map((sg) => (
           <div key={sg.id} className="rounded-xl border border-bor bg-surf/50 p-2.5 text-xs">
             <div className="truncate font-medium text-tx">{sg.name}</div>
@@ -696,7 +696,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         <div ref={registerZone('')} className="rounded-lg">
           <div className="px-2.5 pb-1 text-xs font-medium text-mu">Uncategorized</div>
           <div className="side-rows">{rows(free, '')}</div>
-          {!free.length && <p className="px-2.5 py-1 text-sm text-mu">{!s.chats.length ? 'No chats yet.' : k ? 'No chats match.' : 'Nothing here. New chats appear here unless they match a project.'}</p>}
+          {!free.length && <p className="px-2.5 py-1 text-xs text-mu">{!s.chats.length ? 'No chats yet.' : k ? 'No chats match.' : 'No uncategorized chats.'}</p>}
         </div>
         {!!marks.length && (
           <div>
