@@ -40,7 +40,7 @@ always-allow approvals (#79), boot/chunk loading (#80), backup retry (#82).
 
 - type: client-state-and-recovery.md
 - severity: P2 medium
-- status: verified
+- status: PR open
 - owner: Cobalt
 - area: `src/usage.ts` (`endpointNameOf`, `deriveUsage`), read by
   `src/usageStats.ts` (`buildUsageRecordsFrom`, `groupUsageRows`)
@@ -108,9 +108,11 @@ untouched.
   endpoint). `src/usageStats.test.mjs` — "token counts from a title or recall
   helper bill to the endpoint that ran them" (`endpointId`, `modelLabel`,
   non-null cost, and the `helper`/`helperLabel` classification).
-- Gates run as CI on the pull request (`npx tsc --noEmit`, `npm test`,
-  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
-  `npm run test:worker`); see the PR. This device has no shell.
+- gates run as CI on PR #131: the `checks` job passed (1m 19s) —
+  `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run bundle:budget`,
+  `npm run smoke:app`, `npm run test:worker`. The separate Cloudflare
+  `Workers Builds` check fails on deployment on other PRs too (e.g. #112),
+  so it is not this change.
 - Verified by Cobalt on 2026-12-19.
 
 **PR**
