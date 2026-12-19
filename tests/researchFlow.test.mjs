@@ -730,3 +730,38 @@ test('attached feedback while a plan awaits approval revises the plan', async ()
   assert.equal(msgById(pick.id).research.status, 'plan', 'the revised plan still awaits approval')
   assert.match(feedback, /The attached note asks for a shorter plan/, 'the revision call carries the attachment text')
 })
+
+test('the deep-research report leaves room for the evidence and ask it appends', async () => {
+  const bodies = []
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('/chat/completions')) {
+      const body = JSON.parse(init.body)
+      const lastUser = [...body.messages].reverse().find((m) => m.role === 'user' && typeof m.content === 'string')?.content ?? ''
+      if (lastUser.includes('Now write the final report')) bodies.push(body)
+      return baseFetch(url, init)
+    }
+    return baseFetch(url, init)
+  }
+  try {
+    resetStore()
+    const s = useS.getState()
+    useS.setState({
+      widgetPrefs: { ...s.widgetPrefs, charsPerToken: 4, contextLimit: 20000 },
+      chats: [{
+        id: 'c-long', title: 'Long chat',
+        msgs: Array.from({ length: 16 }, (_, i) => ({ id: `h${i}`, r: i % 2 ? 'assistant' : 'user', t: `history ${i} ${'x'.repeat(9000)}` })),
+      }],
+      chat: 'c-long',
+    })
+    searchN = 0
+    assert.equal(await useS.getState().send('fusion power', [], 'research'), true)
+    const pick = lastResearch()
+    useS.getState().chooseResearchTier(pick.id, 'standard')
+    assert.equal(await wait(() => msgById(pick.id).research.status === 'plan', 10000), true, 'plan should be ready')
+    useS.getState().startResearch(pick.id)
+    assert.equal(await wait(() => msgById(pick.id).research.status === 'done', 20000), true, 'run should finish')
+    assert.ok(bodies.length, 'the report request was captured')
+    const tokens = Math.ceil(JSON.stringify(bodies[0]).length / 4)
+    assert.ok(tokens <= 20000, `report request is ~${tokens} tokens; it must fit the 20000-token context`)
+  } finally { globalThis.fetch = baseFetch }
+})
