@@ -82,13 +82,14 @@ to show "HTTP 502: Bad gateway".
   far as the message needs, not buffered whole" (a 401 whose stream offers
   100 × 64 KB chunks; the error message still carries `HTTP 401` and at most 3
   chunks are pulled).
-- Gates: `npx tsc --noEmit`, `npm test`, `npm run build`,
-  `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker` — run as
-  CI on the pull request; see the PR for the job result. This device has no
-  shell.
+- Gates: CI on pull request #132 — the `checks` job passed (1m 23s, job
+  155623494865): `npx tsc --noEmit`, `npm test`, `npm run build`,
+  `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker`. The
+  Cloudflare Workers Builds integration failed on deployment, not on the repo
+  gates (same as on prior PRs). This device has no shell.
 - Verified by Bittern on 2026-12-19.
 
 **PR**
-- branch: `findings/bittern/bittern-01-error-body-cap`
-- PR: pending
+- branch: `findings/bittern/bittern-01-error-body-cap-v2`
+- PR: #132 (open)
 

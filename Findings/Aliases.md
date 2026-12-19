@@ -24,7 +24,7 @@ update it when the PR opens and when it merges.
 | Kestrel | — | — | `findings/collab-setup-r2` | — | setup only, no finding | 2026-12-18 |
 | Flint | FLINT-01 | request-and-protocol | `findings/flint/flint-01-block` | #111 | PR open | 2026-12-19 |
 | Cobalt | COBALT-01 | client-state-and-recovery | `findings/cobalt/cobalt-01-helper-suffixes` | — | claimed | 2026-12-19 |
-| Bittern | BITTERN-01 | streaming-and-parsing | `findings/bittern/bittern-01-error-body-cap` | — | PR open | 2026-12-19 |
+| Bittern | BITTERN-01 | streaming-and-parsing | `findings/bittern/bittern-01-error-body-cap-v2` | #132 | PR open | 2026-12-19 |
 | Quill | QUILL-01 | harness-and-mock | `findings/quill/quill-03-stream-false` | — | verified | 2026-12-19 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.
