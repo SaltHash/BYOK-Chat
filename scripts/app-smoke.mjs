@@ -72,16 +72,18 @@ try {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 20_000 })
 
-    // Wait for the app to render first: the welcome dialog and composer mount
-    // together, so checking for the dialog before this raced the boot and left
-    // the modal blocking the composer click.
+    // Wait for the app to render first: the composer is eager, but the welcome
+    // dialog loads through its own lazy chunk, so it can mount a moment later.
     const composer = page.locator('[aria-label="Message"]')
     await composer.waitFor({ timeout: 20_000 })
 
-    // A first visit shows the setup dialog over the composer. Dismiss it the
-    // short way; that also proves the dialog opens and closes cleanly.
+    // A first visit shows the setup dialog over the composer. Wait for its Skip
+    // button to appear (one `isVisible()` check raced the lazy chunk and left
+    // the dialog to intercept the composer click); clicking it also proves the
+    // dialog opens and closes cleanly. A dialog that never loads leaves the
+    // composer usable, so the short timeout keeps that working.
     const skip = page.getByRole('button', { name: 'Skip setup' })
-    if (await skip.isVisible().catch(() => false)) {
+    if (await skip.waitFor({ timeout: 5_000 }).then(() => true, () => false)) {
       await skip.click()
       await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {})
     }

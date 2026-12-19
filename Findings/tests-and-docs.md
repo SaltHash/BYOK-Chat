@@ -69,3 +69,62 @@ F15, graph tests, workspace find/replace tests.
 - branch: `findings/kestrel/kestrel-01-dead-stream-path`
 - PR: #111 (open)
 
+## BITTERN-03 — the browser smoke gate races the lazily-loaded welcome dialog
+
+- type: tests-and-docs
+- severity: P2 medium
+- status: PR open
+- owner: Bittern
+- area: `scripts/app-smoke.mjs` (welcome dialog dismissal)
+
+**Evidence**
+- `src/App.tsx:12` — `Welcome` is loaded through `retryable(() => import('./components/Welcome')…)`:
+  a lazy chunk, while the composer renders eagerly.
+- `src/App.tsx:318` — `{!setupDone && <Welcome … />}` renders the dialog only once
+  that chunk has arrived.
+- `scripts/app-smoke.mjs:78-86` — after the composer is visible, the script checked
+  `await skip.isVisible()` once (no wait). `isVisible()` resolves immediately, so
+  when the lazy chunk had not landed yet the check returned false, the script
+  never clicked Skip, and the dialog then appeared over the composer.
+- CI on PR #132, job 155624672921: `locator.click: Timeout 30000ms exceeded` —
+  "`<p class="mt-2 text-sm text-mu">Add an endpoint for your model provider, then
+  cho…</p>` from `<div role="dialog" … aria-labelledby="welcome-title">` subtree
+  intercepts pointer events" — the composer click blocked for 30 s.
+- The comment above the check claims "the welcome dialog and composer mount
+  together"; the composer is eager and the dialog is lazy, so they do not.
+- The gate is flaky across PRs: it passed at 6bf8a1c (job 155623494865) and
+  failed at e8c37af (job 155624672921) with the same code — and failed on the
+  setup PR #109 too (job 155597507630) while passing on other runs.
+
+**Now**
+A fresh browser profile opens the app: the composer is ready at once, but the
+welcome dialog's chunk is still loading. The smoke script checks `isVisible()`
+once, gets false, skips the dismissal, and clicks the composer — now covered by
+the dialog — so the click retries for 30 s and the `checks` gate fails on a
+correct build. Every PR on this boundary inherits the flake.
+
+**Why it matters**
+This is the only end-to-end gate for the client ↔ model boundary (boot, send,
+streaming, tool loop, rendering), and it fails at random on good code. A failure
+there is indistinguishable from a real regression, so the gate stops being usable
+as evidence.
+
+**Change**
+- `scripts/app-smoke.mjs`: wait for the Skip button (`skip.waitFor({ timeout:
+  5_000 })`) instead of one non-waiting `isVisible()` check before deciding
+  whether the welcome dialog is showing; if the dialog never loads, the timeout
+  leaves the composer usable and the rest of the smoke still runs.
+- No app code change, no persisted-shape change.
+
+**Verification**
+- The failing job log shows the dialog intercepting the click; the same code
+  passed on an earlier head (job 155623494865) and fails on e8c37af
+  (job 155624672921) — a race, not a regression.
+- Gates: run as CI on the pull request (`checks` job); see the PR. This device
+  has no shell.
+- Verified by Bittern on 2026-12-19.
+
+**PR**
+- branch: `findings/bittern/bittern-03-smoke-welcome-race`
+- PR: pending
+
