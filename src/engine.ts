@@ -1620,7 +1620,7 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
     const code = (error as { code?: string })?.code
     // Custom endpoints get the same recovery: they are the gateways most
     // likely to have a streaming-only transport bug.
-    const fallbackable = !an && !all && !calls.size && (code === 'bad_response' || code === 'bad_request' || code === 'empty_response')
+    const fallbackable = !all && !calls.size && (code === 'bad_response' || code === 'bad_request' || code === 'empty_response')
     if (!fallbackable) throw error
     const fallbackBody = body && typeof body === 'object'
       ? (() => {
