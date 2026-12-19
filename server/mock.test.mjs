@@ -166,3 +166,29 @@ test('a script whose reply contains a fenced code block is parsed and stripped w
   const second = await chat({ model: 'mock-script', messages: [{ role: 'user', content: `show the code\n\n${fence(echoed)}` }] })
   assert.equal(replyText(second), 'User said: show the code')
 })
+
+test('a new script sent later in the same chat starts at its first step', async () => {
+  const earlier = [
+    { role: 'user', content: 'first question' },
+    { role: 'assistant', content: 'first answer' },
+  ]
+  const late = { steps: [{ text: 'second answer' }] }
+  const plain = await chat({ model: 'mock-script', messages: [...earlier, { role: 'user', content: `second question\n\n${fence(late)}` }] })
+  assert.equal(replyText(plain), 'second answer')
+
+  const toolScript = { steps: [{ tool: 'calc', args: { expression: '2+2' } }, { text: 'tool answered' }] }
+  const question = { role: 'user', content: `calculate\n\n${fence(toolScript)}` }
+  const first = await chat({ model: 'mock-script', messages: [...earlier, question] })
+  const calls = toolCalls(first)
+  assert.deepEqual(calls.map((c) => c.name), ['calc'], 'step 0 calls the tool')
+  const continued = await chat({
+    model: 'mock-script',
+    messages: [
+      ...earlier,
+      question,
+      { role: 'assistant', tool_calls: [{ id: calls[0].id, type: 'function', function: { name: 'calc', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: calls[0].id, content: '4' },
+    ],
+  })
+  assert.equal(replyText(continued), 'tool answered', 'the follow-up turn still plays step 1')
+})
