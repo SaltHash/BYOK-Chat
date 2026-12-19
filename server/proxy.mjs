@@ -290,6 +290,9 @@ export async function proxyRoute(req, env = {}, opts = {}) {
   const headers = responseHeaders(res)
   headers.set('cache-control', 'no-store')
   headers.set('x-content-type-options', 'nosniff')
+  // A relayed provider answer is not a static host page: the marker lets the
+  // client tell an HTML challenge/200 page from a deployment with no proxy.
+  headers.set('x-byok-relay', '1')
   if (finalUrl !== target) headers.set('x-proxy-final-url', finalUrl.toString())
   const outBody = method === 'HEAD' ? null : webBodyOf(res, res.status)
   try {

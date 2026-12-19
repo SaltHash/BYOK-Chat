@@ -86,3 +86,31 @@ test('a provider HTML error relayed through a working proxy is not a missing pro
     (e) => e instanceof ProxyUnavailableError && /no request proxy/i.test(e.message),
   )
 })
+
+test('a relayed provider HTML 200 page stays a provider answer, not a missing proxy', async () => {
+  setLocation('http://localhost:5173/')
+  let direct = 0
+  globalThis.fetch = async () => {
+    direct++
+    if (direct === 1) throw new TypeError('Failed to fetch')
+    return new Response('<html>Sign in to the gateway</html>', {
+      status: 200,
+      headers: { 'content-type': 'text/html', 'x-byok-relay': '1' },
+    })
+  }
+  const res = await providerFetch('https://api.example.com/v1/chat/completions', { method: 'POST', body: '{}' })
+  assert.equal(res.status, 200)
+  assert.match(await res.text(), /Sign in to the gateway/)
+
+  // Without the relay marker, a 200 HTML static host shell is still no proxy.
+  direct = 0
+  globalThis.fetch = async () => {
+    direct++
+    if (direct === 1) throw new TypeError('Failed to fetch')
+    return new Response('<html>app shell</html>', { status: 200, headers: { 'content-type': 'text/html' } })
+  }
+  await assert.rejects(
+    providerFetch('https://api.example.com/v1/chat/completions', { method: 'POST', body: '{}' }),
+    (e) => e instanceof ProxyUnavailableError && /no request proxy/i.test(e.message),
+  )
+})

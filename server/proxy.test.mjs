@@ -85,6 +85,7 @@ test('forwards method, auth and body; strips browser-only headers both ways', as
   assert.equal(res.headers.get('content-type'), 'text/event-stream')
   assert.equal(res.headers.get('x-ratelimit-remaining'), '9')
   assert.equal(res.headers.get('cache-control'), 'no-store')
+  assert.equal(res.headers.get('x-byok-relay'), '1')
   assert.equal(res.headers.get('access-control-allow-origin'), null)
   assert.equal(res.headers.get('set-cookie'), null)
   assert.equal(await res.text(), 'data: {"ok":true}\n\n')

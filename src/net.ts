@@ -69,6 +69,10 @@ function reusableBody(body: BodyInit | null | undefined): boolean {
  * parse error. A provider's own HTML error (403 challenge, 5xx page) relayed
  * through a working proxy must reach the caller instead. */
 function proxyMissing(res: Response): boolean {
+  // The relay marks every upstream answer it produced. A provider's own HTML
+  // 200 page (a gateway sign-in or challenge) is a provider answer, not a
+  // static host shell, so the marker settles it before the HTML heuristic.
+  if (res.headers.get('x-byok-relay') === '1') return false
   // The relay always answers with JSON (or the provider's own content type).
   // An HTML/empty 404 is the host's asset layer, i.e. no backend at all.
   const type = (res.headers.get('content-type') || '').toLowerCase()
