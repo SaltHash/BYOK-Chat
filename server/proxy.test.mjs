@@ -167,3 +167,54 @@ test('the relay forwards Cloudflare AI Gateway headers while dropping edge heade
   assert.equal(seen.headers['cf-ray'], undefined, 'Cloudflare edge headers stay on the relay hop')
   assert.equal(seen.headers['cf-connecting-ip'], undefined)
 })
+
+test('a cross-origin redirect drops provider credentials; a same-origin redirect keeps them', async () => {
+  const redirects = [
+    ['https://redirect.example/v1/chat/completions', 307],
+    ['https://eu.api.llmtech.eu/v1/chat/completions', 307],
+  ]
+  for (const [location, status] of redirects) {
+    const seen = []
+    const fetchFn = async (url, init) => {
+      seen.push({ url: String(url), headers: init.headers })
+      return String(url) === CHAT
+        ? new Response(null, { status, headers: { location } })
+        : new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
+    }
+    const res = await proxyRoute(relayReq(CHAT, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer secret-key',
+        'api-key': 'secret-api-key',
+        'x-portkey-api-key': 'secret-portkey-key',
+        'x-custom': 'kept',
+      },
+      body: '{}',
+    }), {}, { fetchFn })
+    assert.equal(res.status, 200)
+    assert.equal(seen.length, 2)
+    assert.equal(seen[0].headers.authorization, 'Bearer secret-key')
+    assert.equal(seen[1].headers.authorization, undefined, 'Authorization does not follow a cross-origin redirect')
+    assert.equal(seen[1].headers['api-key'], undefined)
+    assert.equal(seen[1].headers['x-portkey-api-key'], undefined)
+    assert.equal(seen[1].headers['x-custom'], 'kept')
+    assert.equal(seen[1].headers['content-type'], 'application/json')
+  }
+  // Same-origin redirect from the same host is still the same trusted API.
+  const seen = []
+  const fetchFn = async (url, init) => {
+    seen.push({ url: String(url), headers: init.headers, method: init.method })
+    return String(url) === CHAT
+      ? new Response(null, { status: 307, headers: { location: '/v1/router/chat/completions' } })
+      : new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
+  }
+  const res = await proxyRoute(relayReq(CHAT, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer secret-key' },
+    body: '{}',
+  }), {}, { fetchFn })
+  assert.equal(res.status, 200)
+  assert.equal(seen[1].headers.authorization, 'Bearer secret-key')
+  assert.equal(seen[1].method, 'POST')
+})

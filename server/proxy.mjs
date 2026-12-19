@@ -191,18 +191,34 @@ function webBodyOf(res, status) {
   })
 }
 
+/* Credential headers a redirect to another origin must not carry along:
+ * a provider (or a compromised hop) can redirect to a host it controls, and a
+ * manual redirect loop otherwise re-sends the Authorization header to it.
+ * Standard fetch strips Authorization on cross-origin redirects for the same
+ * reason; the relay's custom auth schemes (api-key, x-api-key, …) are here
+ * too so BYOK credentials never leak to another origin. */
+const AUTH_HEADERS = /^(?:authorization|api-key|x-api-key|x-goog-api-key|x-portkey-api-key|cf-aig-authorization)$/i
+
 /** One upstream request, following redirects only through allowed hosts. */
 async function fetchUpstream(target, init, env, appHost, fetchFn) {
   let current = target
+  let headers = init.headers
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (!proxyTargetAllowed(current, env, appHost)) return { blocked: true, target: current }
-    const res = await fetchFn(current.toString(), { ...init, redirect: 'manual' })
+    const res = await fetchFn(current.toString(), { ...init, headers, redirect: 'manual' })
     if (res.status >= 300 && res.status < 400 && res.status !== 304) {
       const location = res.headers?.get?.('location')
       if (location) {
         try { await res.body?.cancel?.() } catch { /* already closed */ }
         let next
         try { next = new URL(location, current) } catch { return { res, finalUrl: current } }
+        if (next.origin !== current.origin) {
+          const kept = {}
+          for (const [name, value] of Object.entries(headers ?? {})) {
+            if (!AUTH_HEADERS.test(name)) kept[name] = value
+          }
+          headers = kept
+        }
         current = next
         continue
       }
