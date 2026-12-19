@@ -33,4 +33,61 @@ hardening (#13, #14), artifact containment (#5).
 
 ## Findings
 
-_(none filed yet)_
+## GOSHAWK-01 — Image-generation errors echo the endpoint key into the tool result
+
+- type: security-and-privacy.md
+- severity: P2 medium
+- status: unverified
+- owner: Goshawk
+- area: `src/imagegen.ts` (`errorDetail`, `generateImages`)
+
+**Evidence**
+- `src/imagegen.ts:137-148` (before the fix) — a non-OK image response throws
+  `Image generation failed (HTTP ${status}): ${errorDetail(text, ...)}`.
+- `src/imagegen.ts:79-88` (before the fix) — `errorDetail` returned the
+  provider's error sentence (JSON `error.message` or the raw body) unchanged;
+  `ep.key` and the merged auth/custom headers are in scope at the call.
+- `src/store.ts:3168-3179` — the `generate_image` tool handler calls
+  `generateImages`; `executeTool` catches the thrown message and stores it in
+  the reply's `toolRounds[].calls[].result` (and the engine sends that result
+  back to the model on the next round).
+- `src/store.ts:3375-3376` — the persisted message keeps those tool rounds;
+  sync and the lean chat copy can carry the result.
+- `src/imagegen.ts:131-133` (before the fix) — the network-error path also
+  interpolated `e.message` unchanged.
+- `src/imagegen.test.mjs` — only checked the plain provider message, never an
+  echo of the key.
+
+**Now**
+A provider that rejects the key and repeats it in the response body ("Invalid
+API key sk-…") puts the secret into the tool result, the chat message, the
+device-synced payload, and the next model request. The same applies to a
+custom `Authorization` / `X-API-Key` header value echoed by the provider. The
+image path never used the key redaction the search and reader paths got in
+round 1.
+
+**Why it matters**
+Bring-your-own-key chats are supposed to keep credentials in the browser; a
+stored chat that contains the key can be synced, exported, or read by a later
+model. A rejected-key message is common (the provider is literally quoting the
+credential), and image endpoints are user-configured, so any can reflect it.
+
+**Change**
+`src/imagegen.ts`: add a small `redactSecrets(text, key, headers)` helper that
+masks the endpoint key, the auth-bearing header values
+(authorization/api-key/token/secret) in their raw and Bearer/Basic forms, and
+token-shaped strings, then use it in `errorDetail` and the network-error
+message. No persisted-shape change.
+
+**Verification**
+- Reproduction / test added: `src/imagegen.test.mjs` — "image errors redact the
+  endpoint key and auth headers echoed by the provider" (provider body echoes
+  the key and a custom `X-API-Key`).
+- Gates: CI on this pull request (`npx tsc --noEmit`, `npm test`, `npm run
+  build`, `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker`)
+  — pending.
+- Verified by Goshawk on 2026-12-19.
+
+**PR**
+- branch: `findings/goshawk/goshawk-01-imagegen-redact`
+- PR: pending
