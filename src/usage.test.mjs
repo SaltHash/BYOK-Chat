@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 const {
   attemptLogsFromRows, chatAttemptLogs, lastReplyBy, lastLogMessage, allAttemptLogs, allAttemptAts,
-  deriveUsage, groupUsage, usageRange, SESSION_START, NO_LOGS,
+  deriveUsage, groupUsage, usageRange, SESSION_START, NO_LOGS, endpointNameOf,
 } = await import('./usage.ts')
 
 const log1 = [{ n: 'A', m: 'a-model', tin: 100, tout: 20, at: 1000 }]
@@ -67,5 +67,45 @@ test('deriveUsage sums whole-chat tokens across replies, cache included', () => 
     { read: 150, write: 0, uncached: 200 },
     'the reply breakdown stays scoped to the last reply',
   )
+})
+
+test('every helper suffix the store writes bills to its own endpoint and stays out of the meter', () => {
+  // The store writes these suffixes; each must strip back to the real endpoint.
+  for (const suffix of ['classifier', 'effort', 'title', 'recall', 'subagent', 'follow-up', 'retry']) {
+    assert.equal(endpointNameOf(`Alpha (${suffix})`), 'Alpha', suffix)
+  }
+  // An endpoint whose own name ends in parentheses is left alone.
+  assert.equal(endpointNameOf('My Gateway (beta)'), 'My Gateway (beta)')
+  assert.equal(endpointNameOf('Alpha'), 'Alpha')
+
+  const eps = [
+    { id: 'e1', name: 'Alpha', on: true, url: 'https://x', model: 'm1', modelContext: { m1: 128000 }, prices: { m1: { input: 2, output: 8 } } },
+  ]
+  // A reply that used tools: cumulative spend, final-round context frozen.
+  const reply = { n: 'Alpha', m: 'm1', tin: 30000, tout: 5000, contextTin: 20000, contextTout: 500, at: 1 }
+  // The auto-title call logs onto the same reply, after it.
+  const title = { n: 'Alpha (title)', m: 'm1', tin: 800, tout: 24, at: 2 }
+  // The memory-recall classifier logs before the reply.
+  const recall = { n: 'Alpha (recall)', m: 'm1', tin: 400, tout: 10, at: 0 }
+
+  const replyOnly = deriveUsage({ logs: [[reply]], lastBy: 'Alpha', eps, sel: null, manualLimit: 100000 })
+  const withHelpers = deriveUsage({ logs: [[recall, reply, title]], lastBy: 'Alpha', eps, sel: null, manualLimit: 100000 })
+
+  // The meter still describes the reply's final round, not the 800-token title
+  // prompt that was appended after it.
+  assert.equal(withHelpers.contextTin, replyOnly.contextTin)
+  assert.equal(withHelpers.contextTout, replyOnly.contextTout)
+  assert.equal(withHelpers.tok, replyOnly.tok)
+  assert.equal(withHelpers.limit, 128000, 'the reply model sets the limit')
+  // The header still names the model that answered.
+  assert.equal(withHelpers.modelLabel, replyOnly.modelLabel)
+  // Helper spend is real spend and stays in the totals.
+  assert.equal(withHelpers.tin, replyOnly.tin + 800 + 400)
+  assert.ok(withHelpers.replyCost > replyOnly.replyCost, 'helper tokens are priced against the same endpoint')
+
+  // Stats groups both helpers under the configured endpoint, never a phantom one.
+  const groups = groupUsage([[recall, reply, title]], [1], 'endpoint', { start: 0, end: Infinity })
+  assert.deepEqual(groups.map((g) => g.key), ['Alpha'])
+  assert.equal(groups[0].ok, 3)
 })
 

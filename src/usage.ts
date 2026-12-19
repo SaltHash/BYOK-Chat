@@ -17,9 +17,19 @@ export const NO_LOGS: Attempt[][] = []
 /** Start of the current page load, used by the "this session" usage period. */
 export const SESSION_START = Date.now()
 
-/* Endpoint names carry a `(classifier)` or `(effort)` suffix for helper calls;
- * report the spend against the endpoint the user configured. */
-export const endpointNameOf = (n: string) => n.replace(/ \((?:classifier|effort)\)$/, '')
+/* Endpoint names carry a suffix for a helper call that spent real tokens
+ * against that endpoint; report the spend against the endpoint the user
+ * configured. Every suffix the store writes must be listed here, or the helper
+ * becomes a phantom endpoint of its own: an unpriced row in Stats, and — for a
+ * suffix that lands after the reply in the same log — a context meter that
+ * shows the helper's prompt instead of the reply's final round.
+ *
+ * `subagent` and `follow-up` no longer get written (delegation was removed),
+ * but older logs and kept ledger rows still carry them. `retry` is a failed
+ * transport retry of the same endpoint, logged with the real name before it. */
+export const HELPER_NAME_SUFFIX = / \((?:classifier|effort|title|recall|subagent|follow-up|retry)\)$/
+
+export const endpointNameOf = (n: string) => String(n ?? '').replace(HELPER_NAME_SUFFIX, '')
 
 const endpointByName = (eps: Ep[], n: string) => eps.find((e) => e.name === endpointNameOf(n))
 
@@ -234,11 +244,13 @@ const contextLimit = (ep: Ep | undefined, model: string | undefined) => {
 export function deriveUsage({ logs, lastBy, eps, sel, manualLimit }: UsageSource): Usage {
   const last = logs.length ? logs[logs.length - 1] : undefined
   const entries = (last ?? []).filter(billable)
-  // Routing-classifier and auto-effort calls are logged as helper entries
-  // (`<name> (classifier)` / `<name> (effort)`). They are billable, but they
-  // are not the model that answered, so they must not set the context limit
-  // or the header label.
-  const main = entries.filter((t) => !/ \((?:classifier|effort)\)$/.test(t.n))
+  // Routing-classifier, auto-effort, auto-title and memory-recall calls are
+  // logged as helper entries on the reply they helped (`<name> (classifier)`,
+  // `<name> (title)`, …). They are billable, but they are not the model that
+  // answered, so they must not set the context limit or the header label —
+  // and a title call, which lands after the reply in the same log, must not
+  // replace the reply's final-round context with its own 24-token prompt.
+  const main = entries.filter((t) => !HELPER_NAME_SUFFIX.test(t.n))
   const first = main[0] ?? entries[0]
   const replyEp = first ? endpointByName(eps, first.n) : undefined
   const selEp = sel?.k === 'ep' ? eps.find((e) => e.id === sel.id) : undefined
