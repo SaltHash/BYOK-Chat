@@ -1692,3 +1692,25 @@ test('DeepSeek cache-miss prompt tokens stay uncached input, not cache writes', 
   assert.deepEqual(anthropic, { input: 100, output: 10, cacheRead: 60, cacheWrite: 5, total: 110 })
 })
 
+test('an Anthropic-compatible stream also falls back to a non-streaming reply when SSE yields nothing', async () => {
+  const originalFetch = globalThis.fetch
+  const bodies = []
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)))
+    if (bodies.length === 1) return new Response('data: [DONE]\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    return jsonResponse({
+      type: 'message',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'recovered from the Anthropic fallback' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 3, output_tokens: 4 },
+    })
+  }
+  try {
+    const result = await stream(anthropic, '', [{ role: 'user', content: 'hello' }], () => {}, new AbortController())
+    assert.equal(result.text, 'recovered from the Anthropic fallback')
+    assert.equal(result.tin, 3)
+    assert.equal(result.tout, 4)
+    assert.deepEqual(bodies.map((b) => b.stream), [true, false], 'the empty Anthropic stream is retried once without streaming')
+  } finally { globalThis.fetch = originalFetch }
+})

@@ -47,3 +47,14 @@ test('loading a skill is still offered when Tools is off; saving needs its switc
   const saving = requestOverhead({ tools: { create_skill: true }, skills }, { toolsOn: false, skillsOn: true })
   assert.ok(saving.toolCount > o.toolCount, 'the Save skills switch adds its tool')
 })
+
+test('a PDF attachment never requires the model to declare PDF input', () => {
+  const scanned = { name: 'scan.pdf', kind: 'pdf', size: '1 KB', mime: 'application/pdf', data: 'AAA' }
+  const textOnly = { ...ep, modelModalities: { m: ['text'] } }
+  const p = planRequest(state({ eps: [textOnly] }), { id: 'u1', r: 'user', t: 'read this', att: [scanned] }, {})
+  assert.equal(p.err, null, 'a scanned PDF is sent as a note, not as a file block')
+  assert.equal(p.cand.length, 1)
+  const image = { name: 'photo.png', kind: 'img', size: '1 KB', mime: 'image/png', data: 'AAA' }
+  const blocked = planRequest(state({ eps: [textOnly] }), { id: 'u1', r: 'user', t: 'look', att: [image] }, {})
+  assert.match(blocked.err?.t ?? '', /process images/, 'an image still needs an image-capable model')
+})

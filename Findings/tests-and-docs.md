@@ -40,7 +40,7 @@ F15, graph tests, workspace find/replace tests.
 
 - type: tests-and-docs.md
 - severity: P2 medium
-- status: verified
+- status: PR open
 - owner: Kestrel
 - area: `src/providerAdapter.ts` (request/stream half) + `src/providerAdapter.test.mjs`
 
@@ -67,7 +67,7 @@ F15, graph tests, workspace find/replace tests.
 
 **PR**
 - branch: `findings/kestrel/kestrel-01-dead-stream-path`
-- PR: #111 (open)
+- PR: #112 (open)
 
 ## BITTERN-03 — the browser smoke gate races the lazily-loaded welcome dialog
 

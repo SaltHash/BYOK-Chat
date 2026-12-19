@@ -15,7 +15,7 @@
  * without a provider.
  */
 import { jsonResult, readBodyText, requestIsLocal } from './http.mjs'
-import { MOCK_SCRIPT_HELP, assistantTurns, fillDeep, messageText, mockFill, mockScriptFromMessages, parseMockScript, stepForTurn, stripMockScript, toolResultIndex } from './mockScript.mjs'
+import { MOCK_SCRIPT_HELP, assistantTurns, fillDeep, messageText, mockFill, mockScriptFromMessages, mockScriptTurn, parseMockScript, stepForTurn, stripMockScript, toolResultIndex } from './mockScript.mjs'
 
 /* The app's proxy accepts 32 MB because chat bodies carry inline base64
  * images and long histories; the local mock is localhost-only, so it takes the
@@ -341,11 +341,12 @@ export async function apiMock(req, env = process.env) {
   /* A script replaces the demo reply. It arrives either on the request (for a
    * test that calls the route directly) or in the newest user message — which is
    * what makes one endpoint behave like whatever agent the prompt describes. */
-  const scriptSource = body?.mockScript ?? mockScriptFromMessages(messages)
+  const bodyScript = body?.mockScript
+  const scriptSource = bodyScript ?? mockScriptFromMessages(messages)
   if (scriptSource) {
     const parsed = parseMockScript(scriptSource)
     if (parsed.error) return reply(body, textReply(`### Mock script error\n\n${parsed.error}\n\n${MOCK_SCRIPT_HELP}`))
-    const turn = assistantTurns(messages)
+    const turn = bodyScript != null ? assistantTurns(messages) : mockScriptTurn(messages)
     const step = stepForTurn(parsed.script, turn)
     if (!step) {
       return reply(body, textReply(`### Mock script finished\n\nThis conversation is on assistant turn ${turn + 1}, and the script has ${parsed.script.steps.length} step${parsed.script.steps.length === 1 ? '' : 's'}. Send another message with a new \`\`\`mock block, or set \`"loop": true\` in the script.`))

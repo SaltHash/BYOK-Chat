@@ -125,3 +125,56 @@ Drop `usage.prompt_cache_miss_tokens` from `parseUsage`'s `cacheWrite` list (kee
 - branch: `findings/quill/quill-05-deepseek-usage`
 - PR: #134 (open)
 
+## GOSHAWK-02 — Anthropic-compatible streams never get the one-shot non-streaming fallback
+
+- type: streaming-and-parsing.md
+- severity: P2 medium
+- status: PR open
+- owner: Goshawk
+- area: `src/engine.ts` (`stream` catch / non-streaming fallback)
+
+**Evidence**
+- `src/engine.ts:1644` (before the fix) — `fallbackable = !an && !all && !calls.size && (...)`
+  explicitly excludes Anthropic (`an`).
+- `src/engine.ts:1500-1506` — the Anthropic branch of `ev()` already handles a
+  non-streaming `{ type: 'message', content: [...] }` body, including text and
+  tool_use blocks, and reads its usage.
+- `src/streamRequest.ts:103` — the Anthropic request body sets `stream: true`;
+  the fallback copies the body with `stream: false`, which the Messages API
+  accepts and answers as a JSON `message`.
+- `src/engine.test.mjs:1622-1635` and `:1404-1423` — the empty-SSE and
+  broken-SSE fallback tests only call `stream(openai, ...)`.
+
+**Now**
+When an Anthropic-compatible endpoint accepts a request but its SSE transport
+is broken or empty (the same gateway failure the OpenAI path recovers from),
+`stream()` throws `Empty response` at the first empty/malformed event and the
+`catch` rethrows because `fallbackable` is false for every Anthropic endpoint.
+The user gets a failed reply instead of the provider's non-streaming answer,
+even though `ev()` can parse that answer and the request builder emits a valid
+`stream: false` body for the retry.
+
+**Why it matters**
+Anthropic-compatible gateways are common (LiteLLM, AI/ML API, proxies); a
+gateway that garbles SSE while accepting the same Messages request loses the
+reply on every turn. The engine already has the recovery, tests it for
+OpenAI, and simply gates Anthropic out of it.
+
+**Change**
+`src/engine.ts`: drop `!an &&` from `fallbackable`, so the existing one-shot
+fallback (before any text or tool calls arrived) applies to Anthropic too.
+No persisted-shape change.
+
+**Verification**
+- Reproduction / test added: `src/engine.test.mjs` — "an Anthropic-compatible
+  stream also falls back to a non-streaming reply when SSE yields nothing"
+  (empty SSE then a JSON `message` body; asserts the recovered text, usage and
+  `stream: [true, false]`).
+- Gates: CI on this pull request (`npx tsc --noEmit`, `npm test`, `npm run
+  build`, `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker`)
+  — pending.
+- Verified by Goshawk on 2026-12-19.
+
+**PR**
+- branch: `findings/goshawk/goshawk-02-anthropic-fallback-v3`
+- PR: #126 (open)

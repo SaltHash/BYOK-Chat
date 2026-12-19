@@ -148,6 +148,18 @@ export function mockScriptFromMessages(messages) {
   return ''
 }
 
+/** The assistant turns since the user message that carried the newest script:
+ *  a new script sent later in the same chat starts at its own step 0, while a
+ *  tool-result continuation still counts the assistant call that asked for it. */
+export function mockScriptTurn(messages) {
+  for (let i = (messages?.length ?? 0) - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m?.role !== 'user') continue
+    if (mockScriptFence(messageText(m.content))) return assistantTurns(messages.slice(i + 1))
+  }
+  return assistantTurns(messages)
+}
+
 /** One tool entry, or null when it names nothing callable. */
 export function normalizeTool(t) {
   const def = typeof t === 'string' ? { name: t } : obj(t) ? t : null

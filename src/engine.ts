@@ -1479,6 +1479,11 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
      `max_tokens` (Anthropic) means the model was cut off by its output cap
      rather than finishing the reply. */
   let finish: string | null = null
+  // An Anthropic error event is a real answer from the provider (e.g. context
+  // window exceeded), not a broken transport: surface it instead of asking the
+  // same endpoint again without streaming. OpenAI gateways use an SSE error
+  // event for a broken stream, so that path keeps its one non-streaming retry.
+  let anthropicErrorEvent = false
   const calls = new Map<number, ToolCall>()
   // Provider `index` → the slot the call actually landed in. Needed for
   // providers that reuse an index for a second call, or omit it entirely.
@@ -1531,7 +1536,7 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
   }
 
   const ev = (j: any) => {
-    if (j.error) throw withCode(JSON.stringify(j.error).slice(0, 300), 'bad_response')
+    if (j.error) { if (an) anthropicErrorEvent = true; throw withCode(JSON.stringify(j.error).slice(0, 300), 'bad_response') }
     const snap = () => onToolDelta([...calls.values()].map((c) => ({ ...c })))
     const reported = costOf(j)
     if (reported > 0) cost = reported
@@ -1678,7 +1683,7 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
     const code = (error as { code?: string })?.code
     // Custom endpoints get the same recovery: they are the gateways most
     // likely to have a streaming-only transport bug.
-    const fallbackable = !an && !all && !calls.size && (code === 'bad_response' || code === 'bad_request' || code === 'empty_response')
+    const fallbackable = !anthropicErrorEvent && !all && !calls.size && (code === 'bad_response' || code === 'bad_request' || code === 'empty_response')
     if (!fallbackable) throw error
     const fallbackBody = body && typeof body === 'object'
       ? (() => {

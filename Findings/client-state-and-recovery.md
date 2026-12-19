@@ -115,7 +115,7 @@ untouched.
 
 **PR**
 - branch: `findings/cobalt/cobalt-01-helper-suffixes`
-- PR: pending
+- PR: #131 (open)
 
 ### BITTERN-02 — a non-streaming (JSON) reply body has no idle watchdog and Stop cannot cancel it
 
