@@ -27,6 +27,7 @@ update it when the PR opens and when it merges.
 | Kestrel | — | — | `findings/collab-setup-r2` | — | setup only, no finding | 2026-12-18 |
 | Flint | FLINT-01 | request-and-protocol | `findings/flint/flint-01-block` | #111 | PR open | 2026-12-19 |
 | Tern | TERN-01 | request-and-protocol | `findings/tern/tern-01-cf-aig-gateway-v2` | #114 | PR open | 2026-12-19 |
+| Tern | TERN-02 | security-and-privacy | `findings/tern/tern-02-redirect-auth-v2` | #121 | PR open | 2026-12-19 |
 | Kite | KITE-02 | request-and-protocol.md | `findings/kite/kite-02-pdf-capability` | — | claimed | 2026-12-19 |
 | Peregrine | PEREGRINE-01 | request-and-protocol | `findings/peregrine/peregrine-01-memory-recall-none` | — | claimed | 2026-12-19 |
 | Kite | KITE-01 | harness-and-mock | `findings/kite/kite-01-script-turn-reset` | — | claimed | 2026-12-19 |
