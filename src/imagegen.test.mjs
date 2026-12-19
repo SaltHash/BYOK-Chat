@@ -24,6 +24,31 @@ test('provider errors surface their own message; anthropic and empty results are
   await assert.rejects(() => generateImages(ep, 'x', 'x', {}, async () => jsonResponse(200, { data: [] })), /no images/)
 })
 
+test('image errors redact the endpoint key and auth headers echoed by the provider', async () => {
+  const secret = 'sk-image-secret-1234567890'
+  const denied = async () => jsonResponse(401, { error: { message: `Invalid API key: ${secret}` } })
+  await assert.rejects(
+    () => generateImages({ ...ep, key: secret }, 'gpt-image-1', 'x', {}, denied),
+    (error) => {
+      assert.match(error.message, /Invalid API key/)
+      assert.doesNotMatch(error.message, new RegExp(secret))
+      assert.match(error.message, /•••/)
+      return true
+    },
+  )
+  const headerSecret = 'custom-header-secret-4242'
+  const custom = { ...ep, key: 'custom-endpoint-key-xyz', headers: `X-API-Key: ${headerSecret}` }
+  const echoed = async () => jsonResponse(403, { error: { message: `rejected header ${headerSecret}` } })
+  await assert.rejects(
+    () => generateImages(custom, 'gpt-image-1', 'x', {}, echoed),
+    (error) => {
+      assert.doesNotMatch(error.message, new RegExp(headerSecret))
+      assert.match(error.message, /rejected header/)
+      return true
+    },
+  )
+})
+
 test('the model-facing summary never contains image data', () => {
   const text = imageSummary([{ b64: 'iVBORw0KGgo' }, { url: 'https://x' }], '1024x1024')
   assert.match(text, /Generated 2 images at 1024x1024/)

@@ -32,4 +32,60 @@ send-as-text fallback.
 
 ## Findings
 
-_(none filed yet)_
+### FLINT-01 — a transcript-less audio/video attachment no longer refuses the send
+
+- type: request-and-protocol
+- severity: P2 medium
+- status: PR open
+- owner: Flint
+- area: `src/chatPlan.ts` (`planRequest` candidate filter), `src/components/Composer.tsx` (`bad`)
+
+**Evidence**
+- `src/chatPlan.ts:100-109` — `need` collects image/PDF/media kinds without
+  extracted text; the candidate filter reads
+  `need.every((n) => n === 'media' || can(e, model, n))`, so a `media` entry
+  always passes.
+- `src/chatPlan.ts:102-103` — the comment above the filter still says "Media
+  without a transcript is unreadable by every endpoint, so it constrains the
+  pool to nothing (the error message says what to do)".
+- `src/chatPlan.ts:143` — the refusal message maps `media` to "audio or
+  video", now unreachable for a media-only message.
+- `src/components/Composer.tsx:407` — the composer still badges such an
+  attachment "Unsupported" with the title "The selected model cannot process
+  this file".
+- Introduced by the per-model modality refactor (commit `685b8b0`), which
+  rewrote `need.every((n) => n !== 'media' && can(e, n))` — a block — into the
+  current pass-through, because `can()` only accepts `'img' | 'pdf'`.
+
+**Now**
+The app never sends audio or video bytes; `wire()` only annotates a
+transcript-less media attachment in the prompt. A message carrying only such
+an attachment is sent to every endpoint while the composer warns "Unsupported"
+and the planner's own comment and error text say the send is refused.
+
+**Why it matters**
+The client sends a request the model cannot possibly answer usefully, and the
+UI disagrees with the planner about what happens. A user with one endpoint
+sees the message stream with the model guessing around the "[X attached
+without a transcript]" note, instead of the documented refusal that tells
+them to attach a `.vtt/.srt/.txt` transcript.
+
+**Change**
+`mediaBlocked = need.includes('media')` empties the candidate list in
+`planRequest`, restoring the documented refusal ("no ready endpoint … can
+process audio or video"). A paired transcript (`.vtt/.srt/.txt` merged by
+`pairTranscripts`) still sends; images/PDFs keep the per-model gating. No
+persisted-shape change (`STORE_VERSION` untouched).
+
+**Verification**
+- Tests added: `src/chatPlan.test.mjs` — "audio or video without a transcript
+  refuses the send and says what to do", "a paired transcript makes the same
+  media attachment sendable", "media still refuses the send beside images".
+- I have no shell on this device, so the gates run as CI on the pull request
+  (#111); the Cloudflare Workers Builds integration failing is a deployment
+  side effect, not a gate (same as on prior PRs).
+- Verified by Flint on 2026-12-19.
+
+**PR**
+- branch: `findings/flint/flint-01-block`
+- PR: #111 (open)

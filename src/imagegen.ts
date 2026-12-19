@@ -76,15 +76,37 @@ export const imageRefsFromRounds = (rounds?: { calls: { result?: string }[] }[] 
   return out
 }
 
+/** Auth-bearing header names whose values must never be echoed into a chat. */
+const AUTH_HEADER = /authorization|api[-_]?key|token|secret/i
+
+/** Mask the endpoint key, its auth-header form, and token-shaped strings from
+ *  a provider error body before that message reaches the chat or tool log. */
+const redactSecrets = (text: string, key?: string, headers: Record<string, string> = {}): string => {
+  let out = String(text ?? '')
+  const secrets: string[] = []
+  const add = (value: unknown) => {
+    const raw = String(value ?? '').trim()
+    if (raw.length < 4 || secrets.includes(raw)) return
+    secrets.push(raw)
+    const bare = raw.replace(/^(?:Bearer|Basic)\s+/i, '').trim()
+    if (bare.length >= 4 && !secrets.includes(bare)) secrets.push(bare)
+  }
+  add(key)
+  for (const [name, value] of Object.entries(headers)) if (AUTH_HEADER.test(name)) add(value)
+  for (const secret of secrets) out = out.split(secret).join('•••')
+  return out.replace(/\b(sk|gsk|pk|xai|AIza)[-\w]{12,}/g, '•••')
+}
+
 /** Reject obvious HTML error pages early so the user gets the provider's text. */
-const errorDetail = (bodyText: string, fallback: string): string => {
+const errorDetail = (bodyText: string, fallback: string, key?: string, headers: Record<string, string> = {}): string => {
+  let detail = ''
   try {
     const j = JSON.parse(bodyText)
     const msg = j?.error?.message ?? j?.error ?? j?.message ?? j?.detail
-    if (typeof msg === 'string' && msg.trim()) return msg.trim().slice(0, 400)
+    if (typeof msg === 'string' && msg.trim()) detail = msg.trim()
   } catch { /* plain text body */ }
-  const text = String(bodyText ?? '').replace(/\s+/g, ' ').trim()
-  return text ? text.slice(0, 400) : fallback
+  if (!detail) detail = String(bodyText ?? '').replace(/\s+/g, ' ').trim() || fallback
+  return redactSecrets(detail, key, headers).slice(0, 400)
 }
 
 export type GenerateOpts = { size?: string; count?: number; timeoutMs?: number }
@@ -130,7 +152,7 @@ export async function generateImages(
       })
     } catch (e: any) {
       if (e?.name === 'AbortError') throw Error(`The image request timed out after ${Math.round(timeoutMs / 1000)}s.`)
-      throw Error(`Could not reach the image endpoint (${String(e?.message ?? e)}).`)
+      throw Error(`Could not reach the image endpoint (${redactSecrets(String(e?.message ?? e), ep.key, sendHeaders)}).`)
     } finally {
       clearTimeout(timer)
     }
@@ -145,7 +167,7 @@ export async function generateImages(
     res = await call(fallback)
     text = await res.text().catch(() => '')
   }
-  if (!res.ok) throw Error(`Image generation failed (HTTP ${res.status}): ${errorDetail(text, res.statusText || 'request failed')}`)
+  if (!res.ok) throw Error(`Image generation failed (HTTP ${res.status}): ${errorDetail(text, res.statusText || 'request failed', ep.key, sendHeaders)}`)
   let data: any
   try { data = JSON.parse(text) } catch { throw Error('The image endpoint returned something that was not JSON.') }
   const items = Array.isArray(data?.data) ? data.data : []
