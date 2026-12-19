@@ -38,6 +38,27 @@ const attempt = (over = {}) => ({ n: 'Alpha', m: 'm1', tin: 100, tout: 20, at: a
 
 const chat = (msgs) => ({ id: 'c1', title: 'First chat', msgs })
 
+test('token counts from a title or recall helper bill to the endpoint that ran them', () => {
+  // The auto-title and memory-recall calls log under their own suffix. Stats
+  // must keep pricing them against the endpoint the user configured instead of
+  // filing them under "Unknown endpoint".
+  const records = buildUsageRecords([chat([
+    { id: 'a1', r: 'assistant', at: at(0), log: [
+      attempt({ at: at(0), tin: 400, tout: 10 }),
+      attempt({ at: at(0), n: 'Alpha (title)', m: 'm1', tin: 800, tout: 24 }),
+      attempt({ at: at(0), n: 'Alpha (recall)', m: 'm1', tin: 200, tout: 5 }),
+    ] },
+  ])], eps)
+  assert.deepEqual(records.map((r) => r.endpointName), ['Alpha', 'Alpha', 'Alpha'])
+  for (const r of records) {
+    assert.equal(r.endpointId, 'e1', 'a helper still resolves to its endpoint')
+    assert.equal(r.modelLabel, 'Alpha One')
+    assert.notEqual(r.cost, null, 'priced from the endpoint table, not left unknown')
+  }
+  assert.deepEqual(records.map((r) => r.kind), ['chat', 'helper', 'helper'])
+  assert.deepEqual(records.map((r) => r.helperLabel), [undefined, 'Title generation', 'Memory recall'])
+})
+
 test('records fall back to the owning message timestamp', () => {
   const chats = [chat([
     { id: 'a1', r: 'assistant', at: at(3), log: [{ n: 'Alpha', m: 'm1', tin: 10, tout: 1 }] },

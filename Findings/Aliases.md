@@ -13,6 +13,7 @@ update it when the PR opens and when it merges.
 | --- | --- | --- | --- |
 | Kestrel | reviewer (setup + first findings) | Findings folder round 2; no merger role granted | 2026-12-18 |
 | Flint | reviewer | full-boundary pass; no merger role granted | 2026-12-19 |
+| Cobalt | reviewer | boundary pass: request building, response reading, usage accounting; no merger role granted | 2026-12-19 |
 | Tern | reviewer | relay, redirect and error-path boundary; no merger role granted | 2026-12-19 |
 | Kite | reviewer | boundary pass; no merger role granted | 2026-12-19 |
 | Peregrine | reviewer | boundary pass; no merger role granted | 2026-12-19 |
@@ -26,6 +27,7 @@ update it when the PR opens and when it merges.
 | --- | --- | --- | --- | --- | --- | --- |
 | Kestrel | — | — | `findings/collab-setup-r2` | — | setup only, no finding | 2026-12-18 |
 | Flint | FLINT-01 | request-and-protocol | `findings/flint/flint-01-block` | #111 | PR open | 2026-12-19 |
+| Cobalt | COBALT-01 | client-state-and-recovery | `findings/cobalt/cobalt-01-helper-suffixes` | — | claimed | 2026-12-19 |
 | Tern | TERN-01 | request-and-protocol | `findings/tern/tern-01-cf-aig-gateway-v2` | #114 | PR open | 2026-12-19 |
 | Kite | KITE-02 | request-and-protocol.md | `findings/kite/kite-02-pdf-capability` | — | claimed | 2026-12-19 |
 | Peregrine | PEREGRINE-01 | request-and-protocol | `findings/peregrine/peregrine-01-memory-recall-none` | — | claimed | 2026-12-19 |
