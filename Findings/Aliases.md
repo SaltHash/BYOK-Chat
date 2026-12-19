@@ -13,6 +13,7 @@ update it when the PR opens and when it merges.
 | --- | --- | --- | --- |
 | Kestrel | reviewer (setup + first findings) | Findings folder round 2; no merger role granted | 2026-12-18 |
 | Flint | reviewer | full-boundary pass; no merger role granted | 2026-12-19 |
+| Saker | reviewer | boundary pass; no merger role granted | 2026-12-19 |
 
 ## Claims
 
@@ -20,5 +21,6 @@ update it when the PR opens and when it merges.
 | --- | --- | --- | --- | --- | --- | --- |
 | Kestrel | — | — | `findings/collab-setup-r2` | — | setup only, no finding | 2026-12-18 |
 | Flint | FLINT-01 | request-and-protocol | `findings/flint/flint-01-block` | #111 | PR open | 2026-12-19 |
+| Saker | SAKER-01 | request-and-protocol.md | `findings/saker/saker-01-anthropic-top-p` | — | claimed | 2026-12-19 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.

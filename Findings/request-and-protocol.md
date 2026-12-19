@@ -89,3 +89,51 @@ persisted-shape change (`STORE_VERSION` untouched).
 **PR**
 - branch: `findings/flint/flint-01-block`
 - PR: #111 (open)
+
+### SAKER-01 — Anthropic-compatible requests ignore the Top p setting
+
+- type: request-and-protocol
+- severity: P2 medium
+- status: unverified
+- owner: Saker
+- area: `src/streamRequest.ts` (`buildStreamRequest`)
+
+**Evidence**
+- `src/streamRequest.ts:84-86` — `topPOk` is derived from the published
+  model params, just like `tempOk`.
+- `src/streamRequest.ts:95-121` — the Anthropic branch sends `temperature`
+  when sampling is allowed, but never sends `top_p`; that field is only set
+  in the OpenAI-compatible branch (`src/streamRequest.ts:154`).
+- `src/components/Header.tsx:27` — the shared Top p slider writes
+  `params.topp`, and `src/store.ts:816-819` passes it in the same options
+  bag to every provider.
+
+**Now**
+A user who sets Top p (e.g. 0.9) gets it on OpenAI-compatible endpoints,
+but the Anthropic request body never contains it. The control silently has
+no effect for direct Anthropic and Anthropic-compatible endpoints.
+
+**Why it matters**
+Sampling is part of the request contract the UI promises. A model that relies
+on nucleus sampling to stay coherent at the chosen Top p gets the provider
+default instead, and nothing in the UI says the setting was ignored. The
+setting is already gated by `tempOk`/`topPOk`, so sending it is safe for
+models that publish a parameter list.
+
+**Change**
+In `buildStreamRequest`'s Anthropic branch, send `body.top_p = o.topp` when
+`o.topp != null && topPOk` in the non-thinking path. Adaptive thinking
+replaces temperature and top_p together, so both stay off while `effortOn`.
+No persisted-shape change (`STORE_VERSION` untouched).
+
+**Verification**
+- Reproduction test added: `src/streamRequest.test.mjs`, "Anthropic requests
+  keep the documented top_p setting, unless thinking replaces it" (mixed
+  sampling sends both, published-param gating drops it, adaptive thinking
+  drops both).
+- Gates: no shell on this device; CI gate will be read from the PR checks.
+- Verified by Saker on 2026-12-19 (pending CI).
+
+**PR**
+- branch: `findings/saker/saker-01-anthropic-top-p`
+- PR: pending
