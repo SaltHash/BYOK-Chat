@@ -1678,3 +1678,17 @@ test('Stop cancels a non-streaming JSON reply body that has not finished', async
   } finally { globalThis.fetch = originalFetch }
 })
 
+test('DeepSeek cache-miss prompt tokens stay uncached input, not cache writes', async () => {
+  const { parseUsage } = await import('./engine.ts')
+  // DeepSeek: prompt_cache_hit_tokens + prompt_cache_miss_tokens = prompt_tokens.
+  // The miss is ordinary input at the input rate, not a prompt-cache write.
+  const parsed = parseUsage({
+    prompt_tokens: 100, completion_tokens: 10, total_tokens: 110,
+    prompt_cache_hit_tokens: 60, prompt_cache_miss_tokens: 40,
+  })
+  assert.deepEqual(parsed, { input: 40, output: 10, cacheRead: 60, cacheWrite: 0, total: 110 })
+  // Anthropic-shaped usage still reads its cache writes unchanged.
+  const anthropic = parseUsage({ input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 60, cache_creation_input_tokens: 5 })
+  assert.deepEqual(anthropic, { input: 100, output: 10, cacheRead: 60, cacheWrite: 5, total: 110 })
+})
+

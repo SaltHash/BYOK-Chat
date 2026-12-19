@@ -93,3 +93,35 @@ to show "HTTP 502: Bad gateway".
 - branch: `findings/bittern/bittern-01-error-body-cap-v2`
 - PR: #132 (open)
 
+## QUILL-02 — DeepSeek cache-miss prompt tokens are counted as cache writes, zeroing uncached input
+
+- type: streaming-and-parsing
+- severity: P2 medium
+- status: verified
+- owner: Quill
+- area: `src/engine.ts` (`parseUsage`)
+
+**Evidence**
+- `src/engine.ts:218-221` — `cacheWrite` probes `usage.prompt_cache_miss_tokens` beside `cache_creation_input_tokens`, `prompt_tokens_details.cache_creation` and `cache_creation`.
+- DeepSeek reports `prompt_cache_hit_tokens` + `prompt_cache_miss_tokens` = `prompt_tokens`; the miss is ordinary prompt input at the input rate, not a write into a prompt cache.
+- `src/engine.ts:222-226` — `input = rawInput - (cacheRead + cacheWrite)`: with hit 60 + miss 40 out of `prompt_tokens` 100, the uncached input becomes 0 and the 40 miss tokens are recorded as cache writes.
+- `src/usage.ts:229-230`, `src/store.ts:1592-1593` — cost adds `write * (price.cacheWrite ?? price.input)`, so a configured cache-write price (normally dearer than input) is charged on ordinary input, and the ContextMeter, UsageStats and TokenBreakdown report "uncached input 0, cache write 40".
+
+**Now**
+A chat on a DeepSeek model (or any gateway reporting its usage shape) counts every uncached prompt token as a prompt-cache write: uncached input (`tin`) is 0 on every reply, prompt-cache writes appear on replies that never used one, a configured cache-write price is charged on ordinary input, and the stats composition shows the wrong categories.
+
+**Why it matters**
+Cache writes bill at a different rate and are unusual for these providers, so the token breakdown the user sees is wrong and a priced cache-write rate mis-bills ordinary input. The alias list assumed providers name cached prompt tokens the same way, and DeepSeek's `prompt_cache_miss_tokens` means the opposite of a cache write.
+
+**Change**
+Drop `usage.prompt_cache_miss_tokens` from `parseUsage`'s `cacheWrite` list (keep the Anthropic cache-creation probes) and document the DeepSeek shape in the comment above. `cacheRead` still takes `prompt_cache_hit_tokens`, so `input = prompt_tokens - hit` becomes the uncached input and `contextTin` stays the full prompt. No persisted-shape change (`STORE_VERSION` untouched).
+
+**Verification**
+- Test added: `src/engine.test.mjs` — "DeepSeek cache-miss prompt tokens stay uncached input, not cache writes" (a DeepSeek-shaped usage parses to input 40 / cacheRead 60 / cacheWrite 0 / total 110; an Anthropic-shaped usage keeps its cache writes).
+- Gates: CI on this pull request — the `checks` job result recorded below once it reports (no shell on the device).
+- Verified by Quill on 2026-12-19.
+
+**PR**
+- branch: `findings/quill/quill-04-deepseek-usage`
+- PR: pending
+

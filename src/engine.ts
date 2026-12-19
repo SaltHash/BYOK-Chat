@@ -204,6 +204,8 @@ const numOf = (...vs: unknown[]): number => {
  *   prompt_tokens_details: { cached_tokens } } (cached included in prompt).
  * Anthropic: { input_tokens, output_tokens, cache_creation_input_tokens,
  *   cache_read_input_tokens } (input_tokens excludes cache).
+ * DeepSeek: { prompt_tokens, prompt_cache_hit_tokens, prompt_cache_miss_tokens }
+ *   (hit + miss = prompt; the miss is ordinary uncached input).
  * OpenRouter and others mix these keys, so probe a set of aliases.
  * `input` is uncached prompt tokens; totals still include cache. */
 export function parseUsage(usage: any): UsageBreakdown {
@@ -215,8 +217,12 @@ export function parseUsage(usage: any): UsageBreakdown {
     usage.prompt_tokens_details?.cached_tokens, usage.prompt_tokens_details?.cache_read,
     usage.cached_tokens, usage.cache_read,
   )
+  // DeepSeek's `prompt_cache_miss_tokens` is the uncached part of
+  // `prompt_tokens` at the normal input rate, not a write into a prompt cache:
+  // counting it as `cacheWrite` subtracted it from `input` and reported zero
+  // uncached input (the prompt already carries it).
   const cacheWrite = numOf(
-    usage.cache_creation_input_tokens, usage.prompt_cache_miss_tokens,
+    usage.cache_creation_input_tokens,
     usage.prompt_tokens_details?.cache_creation, usage.cache_creation,
   )
   const cached = cacheRead + cacheWrite
