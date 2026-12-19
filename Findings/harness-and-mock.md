@@ -67,9 +67,9 @@ In `server/mock.mjs`, add `completionFrom(sseChunks)` (folds the same chunk list
 
 **Verification**
 - Reproduction / test added: `server/mock.test.mjs`, "a stream:false request gets one JSON completion instead of an SSE stream" (a scripted tool call returns `choices[0].message.content`, `finish_reason`, `tool_calls`, `usage`; the demo model answers the same; a `stream: true` request still returns chunks).
-- Gates (CI on this pull request, no shell on the device): `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker` — the `checks` job passed.
-- Verified by Quill on 2026-12-19 via the GitHub Actions run on this PR head.
+- Gates (CI on this pull request, no shell on the device): `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker` — the `checks` job passed (job 155624557260, 1m 37s; run https://github.com/SaltHash/BYOK-Chat/actions/runs/50437190634/job/155624557260). The only failing check is the Cloudflare Workers Builds deploy pipeline, not a repo gate.
+- Verified by Quill on 2026-12-19.
 
 **PR**
 - branch: `findings/quill/quill-03-stream-false`
-- PR: opened from this branch
+- PR: #133 (open)
