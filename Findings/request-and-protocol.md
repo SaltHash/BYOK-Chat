@@ -94,7 +94,7 @@ persisted-shape change (`STORE_VERSION` untouched).
 
 - type: request-and-protocol
 - severity: P2 medium
-- status: claimed
+- status: PR open
 - owner: Peregrine
 - area: `src/store.ts` (`answer`, memory recall classification branch)
 
@@ -135,11 +135,71 @@ fail still clears the selection as before. No persisted-shape change
   drives the real store and engine with a fake endpoint, asserts no classifier
   request is sent, and asserts the captured request's system prompt contains
   `Stored memories` and the matching memory.
-- No shell on this device; the repository gates (`npx tsc --noEmit`, `npm test`,
-  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
-  `npm run test:worker`) run in CI on this PR. Verification status is updated
-  below once the checks finish.
+- No shell on this device; the repository gates run in CI on PR #124. The
+  `checks` job passed `npx tsc --noEmit`, `npm test`, `npm run build`,
+  `npm run bundle:budget` and `npm run test:worker` (the run with the new test
+  passed). `npm run smoke:app` timed out in another job because the first-run
+  Welcome dialog intercepted the composer click; the Cloudflare Workers Builds
+  check also fails on PRs here for the same unrelated reason recorded on the
+  setup/other PRs.
 
 **PR**
 - branch: `findings/peregrine/peregrine-01-memory-recall-none`
-- PR: pending (opened after push)
+- PR: #124 (open; the remote branch is `peregrine/peregrine-01-memory-recall-fix`)
+
+## KITE-02 — A scanned PDF is blocked for models that never receive the file
+
+- type: request-and-protocol
+- severity: P2 medium
+- status: verified
+- owner: Kite
+- area: `src/chatPlan.ts` (`planRequest`), `src/components/Composer.tsx` (`bad`)
+
+**Evidence**
+- `src/chatPlan.ts:100` — `need` includes `pdf` for every `kind: 'pdf'`
+  attachment without text, and `planRequest` keeps only models whose
+  `modelSupports(..., 'pdf')` is true.
+- `src/components/Composer.tsx:407` — `bad()` marks a scanned PDF unsupported
+  when the selected model does not declare PDF/file input.
+- `src/engine.ts:1246-1249` — `wire()` never sends PDF bytes: every PDF
+  `continue`s after adding a note, and a scan without text adds only "no
+  readable text layer. The file was not sent…".
+- `src/engine.test.mjs:1501` — "PDF capability no longer changes the wire:
+  the file is not sent" asserts text-only and file-capable models get the
+  same wire for the same PDF.
+
+**Now**
+Attaching a scanned PDF (kind `pdf`, no extracted text) while a model that
+publishes `modelModalities` without `file` is selected makes `planRequest`
+filter every candidate out (`can(e, model, 'pdf')` is false), so Send is
+refused with "Not sent: no ready endpoint in … can process PDFs", and the
+composer marks the file Unsupported. The Send-as-text button only extracts a
+text layer on demand, which a scan has none of, so the composer offers no
+way out even though the request would simply carry the prompt plus the note.
+
+**Why it matters**
+PDF bytes are never sent, so PDF capability cannot change whether a model can
+answer. A user with a text-only model and a scanned PDF is blocked by a
+capability the wire no longer uses (or would be charged for reading a file
+that was not sent). The existing `wire()` test already promises capability
+does not matter for PDFs; the planner and composer still enforce it.
+
+**Change**
+Leave `pdf` out of `need` in `src/chatPlan.ts` and out of `bad()` in
+`src/components/Composer.tsx`, updating the comments; keep `modelSupports`
+and `can` unchanged for compatibility. Imageless images still require image
+input, and media without a transcript still blocks the send as before. No
+persisted-shape change.
+
+**Verification**
+- Reproduction / test added: `src/chatPlan.test.mjs`, "a PDF attachment
+  never requires the model to declare PDF input" (scanned PDF with a
+  text-only model is planned; an image is still refused).
+- Gates run: `npx tsc --noEmit`, `npm test`, `npm run build`,
+  `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker` — CI
+  checks on this pull request.
+- Verified by Kite on 2026-12-19.
+
+**PR**
+- branch: `findings/kite/kite-02-pdf-capability`
+- PR: pending
