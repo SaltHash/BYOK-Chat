@@ -2793,7 +2793,10 @@ export const useS = create<S>()(
                   break
                 } catch (x) { log.push({ n: classifier.name + ' (recall)', m: classifier.model, ms: Date.now() - t0, err: errText(classifier, (x as Error)?.message), errCode: getErrorCode(x) ?? errCodeOf(x), at: Date.now() }); memoryTrace = 'Classifier selection failed validation or the request failed; no entries were added.' }
               }
-              if (!recallPicked) selectedMemories = []
+              // Only a configured classifier flow that failed every model may
+              // empty the selection; with the helper set to None (no model
+              // call), the local ranking above is the decision and must stay.
+              if (ces.length && !recallPicked) selectedMemories = []
             }
           }
           if (selectedMemories.length) {
