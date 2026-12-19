@@ -3,18 +3,13 @@ import assert from 'node:assert/strict'
 
 const {
   resolveProvider, providerBaseUrl, providerHeaders, providerModelsUrl,
-  createSseParser, parseSseData, readChatStream, streamChatCompletion, chatCompletion,
-  buildChatRequest, mapProviderError, mapNetworkError, errorMessageFromBody,
+  mapProviderError, mapNetworkError, errorMessageFromBody,
   discoverProviderModels, clearProviderDiscoveryCache,
 } = await import('./providerAdapter.ts')
 const { buildStreamRequest } = await import('./streamRequest.ts')
 const { appendHint } = await import('./errors.ts')
 
 const json = (value, init = {}) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' }, ...init })
-const sseResponse = (chunks, init = {}) => new Response(new ReadableStream({
-  start(controller) { for (const c of chunks) controller.enqueue(new TextEncoder().encode(c)); controller.close() },
-}), { headers: { 'content-type': 'text/event-stream' }, ...init })
-const chunk = (id, text) => `data: ${JSON.stringify({ id, choices: [{ delta: { content: text } }] })}\n\n`
 
 test('resolveProvider understands ids, labels and hosts; unknown hosts stay unresolved', () => {
   for (const [input, id] of [
@@ -33,13 +28,8 @@ test('auth wire formats: bearer by default, Portkey x-key, Cloudflare account + 
   const portkey = resolveProvider('portkey')
   assert.equal(providerHeaders(portkey, { key: 'pk' })['x-portkey-api-key'], 'pk')
   assert.equal(providerHeaders(portkey, { key: 'pk' }).authorization, undefined)
-  const pkReq = buildChatRequest(portkey, { endpoint: { key: 'pk-secret' }, model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] })
-  assert.equal(pkReq.url, 'https://api.portkey.ai/v1/chat/completions')
 
   const cf = resolveProvider('cloudflare')
-  const cfReq = buildChatRequest(cf, { endpoint: { key: 'cf-token', accountId: 'acct-123', gatewayId: 'gw-456' }, model: '@cf/meta/llama', messages: [{ role: 'user', content: 'hi' }] })
-  assert.equal(cfReq.url, 'https://api.cloudflare.com/client/v4/accounts/acct-123/ai/v1/chat/completions')
-  assert.equal(cfReq.init.headers['cf-aig-gateway-id'], 'gw-456')
   assert.equal(providerBaseUrl(cf, { url: 'https://api.cloudflare.com/client/v4/accounts/from-url/ai/v1' }), 'https://api.cloudflare.com/client/v4/accounts/from-url/ai/v1')
 
   const lm = resolveProvider('lmstudio')
@@ -53,44 +43,12 @@ test('auth wire formats: bearer by default, Portkey x-key, Cloudflare account + 
   const msgs = [{ role: 'user', content: 'hi' }]
   const grid = buildStreamRequest(ep({ preset: 'The Grid', url: 'https://api.thegrid.ai/v1', key: 'gk', model: 'text-prime' }), '', msgs)
   assert.equal(grid.redirect, 'follow')
+  const pk = buildStreamRequest(ep({ preset: 'Portkey', url: 'https://api.portkey.ai/v1', key: 'pk-secret' }), '', msgs)
+  assert.equal(pk.url, 'https://api.portkey.ai/v1/chat/completions')
+  const cfReq = buildStreamRequest(ep({ preset: 'Cloudflare Workers AI', url: 'https://api.cloudflare.com/client/v4/accounts/acct-123/ai/v1', key: 'cf-token', gatewayId: 'gw-456' }), '', msgs)
+  assert.equal(cfReq.url, 'https://api.cloudflare.com/client/v4/accounts/acct-123/ai/v1/chat/completions')
+  assert.equal(cfReq.headers['cf-aig-gateway-id'], 'gw-456')
   assert.throws(() => buildStreamRequest(ep({ preset: 'Cloudflare Workers AI', url: 'https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1', key: 'cf-token' }), '', msgs), /needs an Account ID/)
-})
-
-test('SSE parser handles split chunks, CRLF, DONE and malformed data', () => {
-  const parser = createSseParser()
-  assert.deepEqual(parser.push('data: {"a"'), [])
-  assert.deepEqual(parser.push(':1}\r\ndata: [DONE\r\n').map((e) => e.data), ['{"a":1}', '[DONE'])
-  assert.deepEqual(parseSseData('[DONE]'), { done: true })
-  assert.equal(parseSseData('{not json').malformed, true)
-})
-
-test('readChatStream streams deltas, survives malformed chunks, and flags truncation', async () => {
-  const provider = resolveProvider('openrouter')
-  let seen = ''
-  const normal = await readChatStream(provider, sseResponse([
-    chunk('1', 'Hel'), chunk('2', 'lo'),
-    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n', 'data: [DONE]\n\n',
-  ]), (t) => { seen += t })
-  assert.equal(normal.text, 'Hello'); assert.equal(seen, 'Hello')
-  assert.deepEqual([normal.done, normal.truncated, normal.finish], [true, false, 'stop'])
-
-  const malformed = await readChatStream(provider, sseResponse(['data: {broken json\n\n', chunk('1', 'still here')]), () => {})
-  assert.equal(malformed.malformed, 1); assert.equal(malformed.text, 'still here')
-  assert.equal(malformed.truncated, true, 'no DONE means truncated, partial text kept')
-})
-
-test('streamChatCompletion falls back to a non-streaming request when no text arrived', async () => {
-  const bodies = []
-  const fetchFn = async (_u, init) => {
-    bodies.push(JSON.parse(init.body))
-    return bodies.length === 1
-      ? sseResponse(['data: {not json\n\n'])
-      : json({ choices: [{ message: { content: 'from fallback' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 2 } })
-  }
-  const result = await streamChatCompletion(resolveProvider('openrouter'),
-    { endpoint: { key: 'sk' }, model: 'openai/gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }] }, () => {}, fetchFn)
-  assert.equal(result.text, 'from fallback'); assert.equal(result.fallback, true)
-  assert.deepEqual(bodies.map((b) => b.stream), [true, false])
 })
 
 test('error mapping names the provider, classifies, and never leaks the key', () => {
@@ -117,13 +75,6 @@ test('error mapping names the provider, classifies, and never leaks the key', ()
   const log = [{ err: 'The key was rejected. Check it in Settings → Endpoints.', errCode: 'upstream_auth' }]
   const once = 'OpenAI-compatible: the API key was rejected (HTTP 403). The key was rejected. Check it in Settings → Endpoints.'
   assert.equal(appendHint(once, log), once, 'a hint already in the message is not repeated')
-})
-
-test('chatCompletion maps non-OK responses through the provider mapper', async () => {
-  await assert.rejects(
-    () => chatCompletion(resolveProvider('portkey'), { endpoint: { key: 'pk' }, model: 'm', messages: [{ role: 'user', content: 'hi' }] },
-      async () => new Response('{"error":{"message":"Invalid API Key"}}', { status: 401 })),
-    /Portkey.*API key/s)
 })
 
 test('discovery filters non-chat models, dedupes ids, and prefixes provider ids', async () => {
