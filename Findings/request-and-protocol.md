@@ -202,4 +202,4 @@ persisted-shape change.
 
 **PR**
 - branch: `findings/kite/kite-02-pdf-capability`
-- PR: pending
+- PR: #127 (open)

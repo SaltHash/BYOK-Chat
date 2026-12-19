@@ -146,3 +146,24 @@ test('maps upstream failures to a structured 502 without echoing them', async ()
   assert.equal(body.code, 'proxy_failed')
   assert.doesNotMatch(body.error, /secret-key/)
 })
+
+test('the relay forwards Cloudflare AI Gateway headers while dropping edge headers', async () => {
+  let seen = null
+  const fetchFn = async (_url, init) => { seen = init; return new Response('ok', { status: 200 }) }
+  const res = await proxyRoute(relayReq(CHAT, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer cf-token',
+      'cf-aig-gateway-id': 'gw-456',
+      'cf-ray': 'ray-1',
+      'cf-connecting-ip': '203.0.113.7',
+    },
+    body: '{}',
+  }), { PROXY_ALLOWED_HOSTS: 'api.llmtech.eu' }, { fetchFn })
+  assert.equal(res.status, 200)
+  assert.equal(seen.headers['cf-aig-gateway-id'], 'gw-456', 'the provider-selected gateway id reaches Cloudflare')
+  assert.equal(seen.headers.authorization, 'Bearer cf-token')
+  assert.equal(seen.headers['cf-ray'], undefined, 'Cloudflare edge headers stay on the relay hop')
+  assert.equal(seen.headers['cf-connecting-ip'], undefined)
+})

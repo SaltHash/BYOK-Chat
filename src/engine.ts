@@ -1137,6 +1137,27 @@ export async function ocrImage(ep: Ep, model: string, att: Att): Promise<string>
 
 /* wire format */
 export type Wire = { role: 'user' | 'assistant'; content: any }
+/** Flatten an OpenAI-compatible `content` value to plain text. A few
+ *  OpenAI-compatible gateways send `delta.content` or `message.content` as an
+ *  array of parts (`{"type":"text","text":…}`) even for plain chat; appending
+ *  that array directly wrote "[object Object]" into the reply. The mock's
+ *  `messageText` and wire()'s own user-message builder already flatten the
+ *  same shape, so the stream reader does too. */
+const contentTextOf = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) {
+    return value.map((part) => {
+      if (typeof part === 'string') return part
+      if (part && typeof part === 'object') {
+        const p = part as Record<string, unknown>
+        if (typeof p.text === 'string') return p.text
+        if (typeof p.content === 'string') return p.content
+      }
+      return ''
+    }).join('')
+  }
+  return ''
+}
 /** Anthropic has a native is_error flag; OpenAI-compatible providers only see
  * the content, so a failed tool must announce itself or a model can read the
  * error text as if it were a successful observation. */
@@ -1604,7 +1625,7 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
       }
       if (Array.isArray(got) && got.length) snap()
 
-      add(choice?.delta?.content ?? choice?.message?.content)
+      add(contentTextOf(choice?.delta?.content ?? choice?.message?.content))
     }
   }
   try {

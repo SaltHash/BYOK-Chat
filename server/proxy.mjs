@@ -47,7 +47,7 @@ const proxyLimit = new Map()
  * forwarded upstream. Everything else (authorization, api-key, x-api-key,
  * anthropic-*, user-supplied extras) is passed through unchanged. */
 const DROP_REQUEST = /^(?:host|connection|keep-alive|proxy-authenticate|proxy-authorization|te|trailer|transfer-encoding|upgrade|content-length|origin|referer|cookie|accept-encoding|priority|cdn-loop)$/i
-const DROP_REQUEST_PREFIX = /^(?:sec-|cf-|x-forwarded-|x-real-ip|x-proxy)/i
+const DROP_REQUEST_PREFIX = /^(?:sec-|cf-(?!aig-)|x-forwarded-|x-real-ip|x-proxy)/i
 
 /* Response headers that belong to the upstream hop, to the browser's CORS
  * layer, or to a cookie jar this proxy deliberately does not have. */
