@@ -89,3 +89,57 @@ persisted-shape change (`STORE_VERSION` untouched).
 **PR**
 - branch: `findings/flint/flint-01-block`
 - PR: #111 (open)
+
+### PEREGRINE-01 — classifier memory recall with the helper set to None throws away the locally ranked memories
+
+- type: request-and-protocol
+- severity: P2 medium
+- status: claimed
+- owner: Peregrine
+- area: `src/store.ts` (`answer`, memory recall classification branch)
+
+**Evidence**
+- `src/store.ts:2762-2799` — with `memoryPrefs.method === 'classifier'` and no
+  cached decision, `recallClassifiersOf` returns `[]` when the recall helper is
+  set to None. The `if (!ces.length)` branch ranks the memories on this device
+  and sets the trace `"The recall helper is set to None, so N of M entries were
+  ranked on this device."`, but the loop over `ces` never runs, so
+  `recallPicked` stays false and the next line,
+  `if (!recallPicked) selectedMemories = []`, clears that ranking.
+- The cleared list is then the one tested by `if (selectedMemories.length)`, so
+  no `Stored memories` block reaches the system prompt while the process log
+  still says entries were ranked on this device.
+
+**Now**
+Choosing classifier recall with the helper set to None (the documented
+"falls back to local ranking" case) sends no stored memories at all. The
+visible trace claims `N of M entries were ranked on this device`, while the
+prompt carries only the memory policy line and no recalled block.
+
+**Why it matters**
+The user selected the helper to be None, so the product promises on-device
+ranking. Every new chat loses its recalled memory context, and the process log
+hides the loss by reporting ranked entries that were then discarded. This is
+both a model-context regression and a misleading receipt.
+
+**Change**
+Make the failure clearing conditional on a configured classifier flow:
+`if (ces.length && !recallPicked) selectedMemories = []`. With no helper
+(`ces` empty), the local ranking stands; a configured flow whose models all
+fail still clears the selection as before. No persisted-shape change
+(`STORE_VERSION` untouched).
+
+**Verification**
+- Reproduction test added: `tests/memoryRecallNone.test.mjs` — "a classifier
+  recall with the helper set to None keeps the locally ranked memories". It
+  drives the real store and engine with a fake endpoint, asserts no classifier
+  request is sent, and asserts the captured request's system prompt contains
+  `Stored memories` and the matching memory.
+- No shell on this device; the repository gates (`npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker`) run in CI on this PR. Verification status is updated
+  below once the checks finish.
+
+**PR**
+- branch: `findings/peregrine/peregrine-01-memory-recall-none`
+- PR: pending (opened after push)
