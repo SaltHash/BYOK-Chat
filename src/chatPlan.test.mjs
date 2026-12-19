@@ -47,3 +47,28 @@ test('loading a skill is still offered when Tools is off; saving needs its switc
   const saving = requestOverhead({ tools: { create_skill: true }, skills }, { toolsOn: false, skillsOn: true })
   assert.ok(saving.toolCount > o.toolCount, 'the Save skills switch adds its tool')
 })
+
+
+test('audio or video without a transcript refuses the send and says what to do', () => {
+  const p = planRequest(state(), { id: 'u', r: 'user', t: 'listen', att: [{ name: 'clip.mp3', kind: 'media', size: '1 MB' }] }, {})
+  assert.ok(p.err, 'a transcript-less media attachment must block the send')
+  assert.match(p.err.t, /audio or video/)
+  assert.equal(p.cand.length, 0)
+})
+
+test('a paired transcript makes the same media attachment sendable', () => {
+  const p = planRequest(state(), { id: 'u', r: 'user', t: 'listen', att: [{ name: 'clip.mp3', kind: 'media', size: '1 MB', text: 'transcript' }] }, {})
+  assert.equal(p.err, null)
+  assert.ok(p.cand.length)
+})
+
+test('media still refuses the send beside images that no model can take', () => {
+  const p = planRequest(state(), { id: 'u', r: 'user', t: 'look and listen', att: [
+    { name: 'clip.mp3', kind: 'media', size: '1 MB' },
+    { name: 'photo.png', kind: 'img', size: '1 KB', data: 'AAA' },
+  ] }, {})
+  assert.ok(p.err)
+  assert.match(p.err.t, /audio or video/)
+  assert.match(p.err.t, /images/)
+  assert.equal(p.cand.length, 0)
+})
