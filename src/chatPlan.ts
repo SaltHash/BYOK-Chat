@@ -95,9 +95,10 @@ export function planRequest(s: PlanState, um: Msg, defaultFeatures: Record<Featu
   else if (sel) { pl = sel as Pl; pool = playlistEntries(s, pl); tgt = 'playlist ' + pl.name }
   else { pool = s.eps; tgt = 'your endpoints' }
   // Attachments with extracted text (txt, PDF text layer, Office docs,
-  // transcripts, OCR) travel inline and need no native capability — only
-  // imageless binaries (images/PDFs/media without text) constrain the pool.
-  const need = [...new Set((um.att ?? []).filter((a) => (a.kind === 'img' || a.kind === 'pdf' || (a as { kind: string }).kind === 'media') && !a.text).map((a) => a.kind as 'img' | 'pdf' | 'media'))]
+  // transcripts, OCR) travel inline and need no native capability — PDF bytes
+  // are never sent, and a scan without text only adds a note — so only
+  // imageless images and media without a transcript constrain the pool.
+  const need = [...new Set((um.att ?? []).filter((a) => (a.kind === 'img' || (a as { kind: string }).kind === 'media') && !a.text).map((a) => a.kind as 'img' | 'media'))]
   const ready = pool.filter(usable)
   // Media without a transcript is unreadable by every endpoint, so it
   // constrains the pool to nothing (the error message says what to do).

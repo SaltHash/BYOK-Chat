@@ -404,7 +404,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
   // The model a send would use: the picked model when the endpoint is selected
   // with one, otherwise the endpoint's default. Capability is per model.
   const activeModel = ep ? (s.sel?.k === 'ep' && s.sel.model ? s.sel.model : ep.model) : ''
-  const bad = (a: Att) => !!ep && !a.text && (a.kind === 'media' || ((a.kind === 'img' || a.kind === 'pdf') && !can(ep, activeModel, a.kind)))
+  const bad = (a: Att) => !!ep && !a.text && (a.kind === 'media' || (a.kind === 'img' && !can(ep, activeModel, a.kind)))
   const pick = (accept: string) => { if (fi.current) { fi.current.accept = accept; fi.current.click() } }
   const add = async (l: FileList | File[] | null) => {
     if (!l) return
