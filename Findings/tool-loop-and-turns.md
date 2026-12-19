@@ -36,7 +36,7 @@ F20, F21, F22, F29, F30, F7, F38, F39.
 
 - type: tool-loop-and-turns
 - severity: P2 medium
-- status: unverified
+- status: PR open
 - owner: Saker
 - area: `src/store.ts` (`runResearch` → `wireRounds`)
 
@@ -81,4 +81,4 @@ persisted-shape change (`STORE_VERSION` untouched).
 
 **PR**
 - branch: `findings/saker/saker-02-research-context-v2`
-- PR: pending
+- PR: #129 (open)

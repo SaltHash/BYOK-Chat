@@ -147,6 +147,60 @@ fail still clears the selection as before. No persisted-shape change
 - branch: `findings/peregrine/peregrine-01-memory-recall-none`
 - PR: #124 (open; the remote branch is `peregrine/peregrine-01-memory-recall-fix`)
 
+### TERN-01 — The relay strips Cloudflare's AI Gateway header
+
+- type: request-and-protocol
+- severity: P2 medium
+- status: PR open
+- owner: Tern
+- area: `server/proxy.mjs` (`DROP_REQUEST_PREFIX`, `forwardRequestHeaders`)
+
+**Evidence**
+- `server/proxy.mjs:50` — `DROP_REQUEST_PREFIX` drops every header whose name
+  starts with `cf-`.
+- `src/providerRegistry.ts:215-230` — Cloudflare Workers AI is marked
+  `cors: 'blocked'` (so the browser always uses `/api/proxy`) and contributes
+  `gatewayHeader: { header: 'cf-aig-gateway-id', field: 'gatewayId' }`.
+- `src/providerRegistry.ts:487-493` — `providerHeaders` sets that header from
+  the endpoint's gateway id; `src/streamRequest.ts:124-125` puts it on the
+  request. `server/proxy.mjs:162-169` then filters it out before Cloudflare
+  sees it.
+
+**Now**
+A Cloudflare Workers AI request through the same-origin relay loses its
+`cf-aig-gateway-id` header. The user's optional AI Gateway routing id is
+silently dropped; the request reaches the account's plain Workers AI endpoint
+instead of the chosen gateway. Other provider headers that start with `cf-`
+would be dropped too.
+
+**Why it matters**
+Cloudflare Workers AI has blocked browser CORS, so every browser request from
+the app goes through this relay. The gateway setting is therefore unusable
+from the app even though the chat path builds and sends the header correctly.
+The relay's promise is to pass the provider request through unchanged apart
+from browser-only hop headers.
+
+**Change**
+Narrow the prefix filter to `cf-(?!aig-)` so Cloudflare edge headers
+(`cf-connecting-ip`, `cf-ray`, …) are still stripped while AI Gateway
+selectors such as `cf-aig-gateway-id` reach Cloudflare. No persisted-shape
+change (`STORE_VERSION` untouched).
+
+**Verification**
+- Test added: `server/proxy.test.mjs`, "the relay forwards Cloudflare AI
+  Gateway headers while dropping edge headers" (asserts `cf-aig-gateway-id`
+  arrives and `cf-ray`/`cf-connecting-ip` do not).
+- Gates run as CI on pull request #114: job `checks` passed (1m 23s) —
+  `npx tsc --noEmit`, `npm test`, `npm run build`,
+  `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker`.
+  The Cloudflare Workers Builds integration failed on deployment, not on the
+  repo gates (same as on prior PRs).
+- Verified by Tern on 2026-12-19.
+
+**PR**
+- branch: `findings/tern/tern-01-cf-aig-gateway-v2`
+- PR: #114 (open)
+
 ## KITE-02 — A scanned PDF is blocked for models that never receive the file
 
 - type: request-and-protocol

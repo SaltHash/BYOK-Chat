@@ -37,7 +37,7 @@ hardening (#13, #14), artifact containment (#5).
 
 - type: security-and-privacy.md
 - severity: P2 medium
-- status: unverified
+- status: PR open
 - owner: Goshawk
 - area: `src/imagegen.ts` (`errorDetail`, `generateImages`)
 
@@ -89,5 +89,59 @@ message. No persisted-shape change.
 - Verified by Goshawk on 2026-12-19.
 
 **PR**
-- branch: `findings/goshawk/goshawk-01-imagegen-redact`
-- PR: pending
+- branch: `findings/goshawk/goshawk-01-imagegen-redact-v2`
+- PR: #119 (open)
+
+### TERN-02 — A cross-origin redirect forwards the provider key to the new host
+
+- type: security-and-privacy
+- severity: P1 high
+- status: PR open
+- owner: Tern
+- area: `server/proxy.mjs` (`fetchUpstream`)
+
+**Evidence**
+- `server/proxy.mjs:194-213` — `fetchUpstream` follows redirects with a manual
+  loop and calls `fetchFn(current.toString(), { ...init, redirect: 'manual' })`
+  on every hop, keeping the original `init.headers`.
+- `src/providerRegistry.ts:487-493` and `src/endpointAuth.ts:36-47` — the
+  provider key is in `authorization`, `api-key`, `x-api-key`, `x-goog-api-key`
+  or `x-portkey-api-key` headers; the relay forwards them to the provider.
+- `server/proxy.mjs:108-127` — when no allowlist is configured, any public
+  redirect host is allowed, so a provider (or a compromised hop) can redirect
+  to a host it controls and receive the key.
+
+**Now**
+A provider that answers `307`/`302` with `Location: https://other.example/…`
+makes the relay send the user's API key to `other.example`. Standard browser
+fetch strips `Authorization` on a cross-origin redirect; the relay's manual
+loop does not, and also re-sends the custom endpoint auth headers. The
+provider can be malicious or merely redirect through a CDN that logs headers.
+
+**Why it matters**
+This is a BYOK client: the key is the user's credential for their entire
+provider account. A redirect to a different origin should not hand that key
+to a third host. On a deployment without `PROXY_ALLOWED_HOSTS`, any public
+redirect target is followed.
+
+**Change**
+Track the headers per hop and, when a followed redirect changes `origin`,
+drop the known credential headers (`authorization`, `api-key`, `x-api-key`,
+`x-goog-api-key`, `x-portkey-api-key`, `cf-aig-authorization`). Same-origin
+redirects keep them. No persisted-shape change (`STORE_VERSION` untouched).
+
+**Verification**
+- Tests added: `server/proxy.test.mjs`, "a cross-origin redirect drops
+  provider credentials; a same-origin redirect keeps them" (asserts
+  `Authorization`, `api-key` and `x-portkey-api-key` are dropped on a
+  cross-origin hop and kept on a same-origin hop).
+- Gates run as CI on pull request #121: job `checks` passed (1m 33s) —
+  `npx tsc --noEmit`, `npm test`, `npm run build`,
+  `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker`.
+  The Cloudflare Workers Builds integration failed on deployment, not on the
+  repo gates (same as on prior PRs).
+- Verified by Tern on 2026-12-19.
+
+**PR**
+- branch: `findings/tern/tern-02-redirect-auth-v2`
+- PR: #121 (open)
