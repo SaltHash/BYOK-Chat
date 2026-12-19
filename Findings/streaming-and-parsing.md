@@ -122,6 +122,6 @@ Drop `usage.prompt_cache_miss_tokens` from `parseUsage`'s `cacheWrite` list (kee
 - Verified by Quill on 2026-12-19.
 
 **PR**
-- branch: `findings/quill/quill-04-deepseek-usage`
+- branch: `findings/quill/quill-05-deepseek-usage`
 - PR: pending
 
