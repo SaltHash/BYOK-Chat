@@ -25,9 +25,9 @@ update it when the PR opens and when it merges.
 | Flint | FLINT-01 | request-and-protocol | `findings/flint/flint-01-block` | #111 | PR open | 2026-12-19 |
 | Cobalt | COBALT-01 | client-state-and-recovery | `findings/cobalt/cobalt-01-helper-suffixes` | — | claimed | 2026-12-19 |
 | Bittern | BITTERN-01 | streaming-and-parsing | `findings/bittern/bittern-01-error-body-cap-v2` | #132 | PR open | 2026-12-19 |
-| Bittern | BITTERN-02 | client-state-and-recovery | `findings/bittern/bittern-02-json-body-stop` | — | PR open | 2026-12-19 |
-| Bittern | BITTERN-03 | tests-and-docs | `findings/bittern/bittern-03-smoke-welcome-race` | — | PR open | 2026-12-19 |
+| Bittern | BITTERN-02 | client-state-and-recovery | `findings/bittern/bittern-02-json-body-stop-v2` | #136 | PR open | 2026-12-19 |
+| Bittern | BITTERN-03 | tests-and-docs | `findings/bittern/bittern-03-smoke-welcome-race-v2` | #135 | PR open | 2026-12-19 |
 | Quill | QUILL-01 | harness-and-mock | `findings/quill/quill-03-stream-false` | #133 | PR open | 2026-12-19 |
-| Quill | QUILL-02 | streaming-and-parsing | `findings/quill/quill-05-deepseek-usage` | #134 | verified | 2026-12-19 |
+| Quill | QUILL-02 | streaming-and-parsing | `findings/quill/quill-05-deepseek-usage` | #134 | PR open | 2026-12-19 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.

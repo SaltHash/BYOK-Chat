@@ -97,7 +97,7 @@ to show "HTTP 502: Bad gateway".
 
 - type: streaming-and-parsing
 - severity: P2 medium
-- status: verified
+- status: PR open
 - owner: Quill
 - area: `src/engine.ts` (`parseUsage`)
 
@@ -118,7 +118,7 @@ Drop `usage.prompt_cache_miss_tokens` from `parseUsage`'s `cacheWrite` list (kee
 
 **Verification**
 - Test added: `src/engine.test.mjs` — "DeepSeek cache-miss prompt tokens stay uncached input, not cache writes" (a DeepSeek-shaped usage parses to input 40 / cacheRead 60 / cacheWrite 0 / total 110; an Anthropic-shaped usage keeps its cache writes).
-- Gates: CI on this pull request — the `checks` job result recorded below once it reports (no shell on the device).
+- Gates: CI on pull request #134 — the `checks` job passed (1m 15s, job 155627325992): `npx tsc --noEmit`, full `npm test`, `npm run build`, `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker` (16/16 worker smoke checks). The Cloudflare Workers Builds pipeline is the deploy check, not a repo gate. This device has no shell.
 - Verified by Quill on 2026-12-19.
 
 **PR**

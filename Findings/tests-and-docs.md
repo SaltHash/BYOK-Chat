@@ -120,11 +120,11 @@ as evidence.
 - The failing job log shows the dialog intercepting the click; the same code
   passed on an earlier head (job 155623494865) and fails on e8c37af
   (job 155624672921) — a race, not a regression.
-- Gates: run as CI on the pull request (`checks` job); see the PR. This device
-  has no shell.
+- Gates: CI on pull request #135 (commit e319855) — `checks` job; see the PR
+  for the job result. This device has no shell.
 - Verified by Bittern on 2026-12-19.
 
 **PR**
-- branch: `findings/bittern/bittern-03-smoke-welcome-race`
-- PR: pending
+- branch: `findings/bittern/bittern-03-smoke-welcome-race-v2`
+- PR: #135 (open)
 

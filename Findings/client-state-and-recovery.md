@@ -164,10 +164,13 @@ streaming to a JSON reply are the common case for this path.
 - Test added: `src/engine.test.mjs` — "Stop cancels a non-streaming JSON reply
   body that has not finished" (an `application/json` response whose body never
   enqueues; aborting the reply's controller rejects with code `stopped`).
-- Gates: run as CI on the pull request (`checks` job); see the PR. This device
-  has no shell.
+- Gates: CI on pull request #136 (commit a767958) — in the `checks` job (job
+  155625890193, 1m 34s) type-check, `npm test`, build and the bundle budget
+  passed; the job stopped at `smoke:app` with the welcome-dialog flake filed as
+  BITTERN-03 (`locator.click: Timeout 30000ms exceeded`, the dialog intercepts
+  the composer click — see the job log). This device has no shell.
 - Verified by Bittern on 2026-12-19.
 
 **PR**
-- branch: `findings/bittern/bittern-02-json-body-stop`
-- PR: pending
+- branch: `findings/bittern/bittern-02-json-body-stop-v2`
+- PR: #136 (open)
