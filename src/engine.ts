@@ -1325,6 +1325,29 @@ const idleRead = <T>(r: ReadableStreamDefaultReader<T>, signal?: AbortSignal) =>
   )
 })
 
+/* A provider error body is read only for the short sentence it carries, but
+ * `response.text()` buffers the whole thing first: a gateway (or anything
+ * between us and it) can answer a 401 with megabytes of HTML, which the browser
+ * would hold in memory to produce a 2,000-character message. Read through the
+ * stream and stop at the cap, cancelling the rest, so an error path can never
+ * be made to buffer an arbitrary body. */
+const readErrorSnippet = async (response: Response, cap: number): Promise<string> => {
+  const reader = response.body?.getReader?.()
+  if (!reader) return String(await response.text().catch(() => '') || '').slice(0, cap)
+  const decoder = new TextDecoder()
+  let out = ''
+  try {
+    while (out.length <= cap) {
+      const { done, value } = await reader.read()
+      if (done) break
+      out += decoder.decode(value, { stream: true })
+    }
+  } finally {
+    void reader.cancel().catch(() => {})
+  }
+  return out.slice(0, cap)
+}
+
 /* A refusal from this app's own request relay carries a marker header. It is a
  * transport answer, not a provider answer, so it must not be mapped to
  * "invalid API key" or "model not found". Returns null for real provider
@@ -1367,7 +1390,7 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
     return withCode('Network or CORS error contacting ' + host, 'cors', { retryable: true })
   }
   const throwResponseError = async (response: Response): Promise<never> => {
-    const snippet = (await response.text().catch(() => '')).slice(0, 2000) || response.statusText
+    const snippet = (await readErrorSnippet(response, 2000).catch(() => '')) || response.statusText
     // A refusal from this app's relay is not a provider answer: report it as a
     // transport problem instead of mapping e.g. 403 to "check your API key".
     const relayError = relayErrorMessage(response, snippet)

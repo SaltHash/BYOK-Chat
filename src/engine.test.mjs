@@ -1633,3 +1633,29 @@ test('an empty SSE reply falls back to a non-streaming request before reporting 
     assert.deepEqual(bodies.map((b) => b.stream), [true, false], 'the empty stream is retried once without streaming')
   } finally { globalThis.fetch = originalFetch }
 })
+
+test('a provider error body is read only as far as the message needs, not buffered whole', async () => {
+  const originalFetch = globalThis.fetch
+  const chunk = 'x'.repeat(64 * 1024)
+  let pulled = 0
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    pull(controller) {
+      if (pulled >= 100) { controller.close(); return }
+      pulled++
+      controller.enqueue(new TextEncoder().encode(chunk))
+    },
+  }), { status: 401, statusText: 'Unauthorized', headers: { 'content-type': 'text/html' } })
+  try {
+    await assert.rejects(
+      () => stream(openai, '', [{ role: 'user', content: 'hello' }], () => {}, new AbortController()),
+      (x) => {
+        // The snippet still surfaces, but the whole 6.4 MB body was never read.
+        assert.match(String(x.message), /HTTP 401/)
+        assert.ok(pulled <= 3, `the error body is read only to the 2,000-character cap, pulled ${pulled} of 100 chunks`)
+        return true
+      },
+    )
+    assert.ok(pulled <= 3, `expected a bounded read, pulled ${pulled} chunks`)
+  } finally { globalThis.fetch = originalFetch }
+})
+

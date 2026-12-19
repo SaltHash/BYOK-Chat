@@ -14,6 +14,7 @@ update it when the PR opens and when it merges.
 | Kestrel | reviewer (setup + first findings) | Findings folder round 2; no merger role granted | 2026-12-18 |
 | Flint | reviewer | full-boundary pass; no merger role granted | 2026-12-19 |
 | Cobalt | reviewer | boundary pass: request building, response reading, usage accounting; no merger role granted | 2026-12-19 |
+| Bittern | reviewer | response reading: error bodies and stream limits; no merger role granted | 2026-12-19 |
 
 ## Claims
 
@@ -22,5 +23,6 @@ update it when the PR opens and when it merges.
 | Kestrel | — | — | `findings/collab-setup-r2` | — | setup only, no finding | 2026-12-18 |
 | Flint | FLINT-01 | request-and-protocol | `findings/flint/flint-01-block` | #111 | PR open | 2026-12-19 |
 | Cobalt | COBALT-01 | client-state-and-recovery | `findings/cobalt/cobalt-01-helper-suffixes` | — | claimed | 2026-12-19 |
+| Bittern | BITTERN-01 | streaming-and-parsing | `findings/bittern/bittern-01-error-body-cap` | — | PR open | 2026-12-19 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.

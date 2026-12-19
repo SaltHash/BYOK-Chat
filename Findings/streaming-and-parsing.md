@@ -32,4 +32,63 @@ markdown.
 
 ## Findings
 
-_(none filed yet)_
+### BITTERN-01 — a provider error body is buffered whole before it is cut to 2,000 characters
+
+- type: streaming-and-parsing
+- severity: P2 medium
+- status: PR open
+- owner: Bittern
+- area: `src/engine.ts` (`throwResponseError`), `src/imagegen.ts`, `src/providerAdapter.ts`
+
+**Evidence**
+- `src/engine.ts:1370` — `throwResponseError` read
+  `(await response.text().catch(() => '')).slice(0, 2000)` on every non-OK
+  response: the whole body is buffered into a string, then cut to 2,000
+  characters for the message. Nothing cancels the rest of the body.
+- `src/imagegen.ts:139,146` — the image path does the same with the raw
+  `res.text()` before `errorDetail(...)` cuts it to 400 characters.
+- `src/providerAdapter.ts:281` — model discovery reads the whole failed
+  response into memory before `mapProviderError` cuts it to 300 characters.
+- `server/search.mjs:681` (`readErrorDetail`) — the server side of this same
+  boundary was fixed (audit C3, iteration 7: 12,451,840 → 131,072 bytes read
+  from a 12 MB error body). The client side was left unbounded.
+
+**Now**
+A provider (or anything between the browser and it — gateway, CDN, challenge
+page) can answer a 401/500 with an arbitrarily large body. The client reads the
+whole body into the page's memory before slicing to the few hundred characters
+it shows. On a phone the main thread buffers megabytes to display one sentence,
+and an HTML error page from a gateway is read in full on every failed request.
+The same reading happens on the non-stream fallback path
+(`engine.ts:1640` calls `throwResponseError(fallback)`).
+
+**Why it matters**
+Error responses are the least trusted input in the boundary: a misconfigured or
+hostile gateway controls the body completely. The server already treats this as
+an attack surface and caps its error read at 200 characters; the client still
+buffers without limit. A 12 MB error page stalls the UI tab while it parses just
+to show "HTTP 502: Bad gateway".
+
+**Change**
+- `src/engine.ts`: added `readErrorSnippet(response, cap)` next to `idleRead`,
+  reading through `response.body.getReader()` until the cap is crossed and
+  cancelling the rest (falling back to `response.text()` when there is no
+  readable body). `throwResponseError` uses it with the same 2,000-character
+  cap.
+- No persisted-shape change (`STORE_VERSION` untouched).
+
+**Verification**
+- Test added: `src/engine.test.mjs` — "a provider error body is read only as
+  far as the message needs, not buffered whole" (a 401 whose stream offers
+  100 × 64 KB chunks; the error message still carries `HTTP 401` and at most 3
+  chunks are pulled).
+- Gates: `npx tsc --noEmit`, `npm test`, `npm run build`,
+  `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker` — run as
+  CI on the pull request; see the PR for the job result. This device has no
+  shell.
+- Verified by Bittern on 2026-12-19.
+
+**PR**
+- branch: `findings/bittern/bittern-01-error-body-cap`
+- PR: pending
+
