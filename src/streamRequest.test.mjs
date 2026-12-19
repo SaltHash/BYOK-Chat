@@ -57,3 +57,27 @@ test('Anthropic defaults max_tokens sensibly and caches multi-turn history witho
   assert.equal(multi.messages[1].content[0].cache_control, undefined, 'thinking blocks are skipped for cache_control')
   assert.equal(msgs[1].content[1].cache_control, undefined, 'caller message array is not mutated')
 })
+
+test('Anthropic requests keep the documented top_p setting, unless thinking replaces it', () => {
+  const anEp = {
+    ...ep,
+    type: 'anthropic',
+    url: 'https://api.anthropic.com/v1',
+    model: 'claude-sonnet-4-5',
+    modelEfforts: { 'claude-sonnet-4-5': ['low', 'medium', 'high'] },
+    modelEffortSource: { 'claude-sonnet-4-5': 'auto' },
+  }
+  // The Top p control is shared by both provider shapes; the Anthropic
+  // request used to drop it while the OpenAI-compatible request sent it.
+  const sampling = buildStreamRequest(anEp, '', [{ role: 'user', content: 'hi' }], [], { temp: 0.4, topp: 0.85 }).body
+  assert.equal(sampling.temperature, 0.4)
+  assert.equal(sampling.top_p, 0.85)
+  // A published parameter list that omits top_p still gates it off.
+  const gated = buildStreamRequest({ ...anEp, modelParams: { 'claude-sonnet-4-5': ['temperature'] } }, '', [{ role: 'user', content: 'hi' }], [], { topp: 0.85 }).body
+  assert.equal(gated.top_p, undefined)
+  assert.equal(gated.temperature, undefined)
+  // Adaptive thinking rejects temperature/top_p together, so both stay off.
+  const thinking = buildStreamRequest(anEp, '', [{ role: 'user', content: 'hi' }], [], { temp: 0.4, topp: 0.85, effort: 'high' }).body
+  assert.equal(thinking.temperature, undefined)
+  assert.equal(thinking.top_p, undefined)
+})

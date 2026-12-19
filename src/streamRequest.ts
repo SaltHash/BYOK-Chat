@@ -118,7 +118,10 @@ export function buildStreamRequest(
     if (effortOn) {
       body.thinking = { type: 'adaptive' }
       body.output_config = { effort: o.effort }
-    } else if (o.temp != null && tempOk) body.temperature = o.temp
+    } else {
+      if (o.temp != null && tempOk) body.temperature = o.temp
+      if (o.topp != null && topPOk) body.top_p = o.topp
+    }
   } else {
     u = base + (provider?.chatPath ?? '/chat/completions')
     if (provider) Object.assign(h, providerHeaders(provider, e))

@@ -20,6 +20,7 @@ update it when the PR opens and when it merges.
 | Kite | reviewer | boundary pass; no merger role granted | 2026-12-19 |
 | Peregrine | reviewer | boundary pass; no merger role granted | 2026-12-19 |
 | Goshawk | reviewer | boundary pass; no merger role granted | 2026-12-19 |
+| Saker | reviewer | boundary pass; no merger role granted | 2026-12-19 |
 
 ## Claims
 
@@ -42,5 +43,6 @@ update it when the PR opens and when it merges.
 | Bittern | BITTERN-03 | tests-and-docs | `findings/bittern/bittern-03-smoke-welcome-race-v2` | #135 | PR open | 2026-12-19 |
 | Quill | QUILL-01 | harness-and-mock | `findings/quill/quill-03-stream-false` | #133 | PR open | 2026-12-19 |
 | Quill | QUILL-02 | streaming-and-parsing | `findings/quill/quill-05-deepseek-usage` | #134 | PR open | 2026-12-19 |
+| Saker | SAKER-01 | request-and-protocol | `findings/saker/saker-01-anthropic-top-p` | #120 | PR open | 2026-12-19 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.
