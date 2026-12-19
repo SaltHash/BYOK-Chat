@@ -21,6 +21,6 @@ update it when the PR opens and when it merges.
 | --- | --- | --- | --- | --- | --- | --- |
 | Kestrel | — | — | `findings/collab-setup-r2` | — | setup only, no finding | 2026-12-18 |
 | Flint | FLINT-01 | request-and-protocol | `findings/flint/flint-01-block` | #111 | PR open | 2026-12-19 |
-| Cobalt | COBALT-01 | client-state-and-recovery | `findings/cobalt/cobalt-01-helper-suffixes` | — | claimed | 2026-12-19 |
+| Cobalt | COBALT-01 | client-state-and-recovery | `findings/cobalt/cobalt-01-helper-suffixes` | #131 | PR open | 2026-12-19 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.
