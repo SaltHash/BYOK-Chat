@@ -170,9 +170,10 @@ No persisted-shape change.
   stream also falls back to a non-streaming reply when SSE yields nothing"
   (empty SSE then a JSON `message` body; asserts the recovered text, usage and
   `stream: [true, false]`).
-- Gates: CI on this pull request (`npx tsc --noEmit`, `npm test`, `npm run
-  build`, `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker`)
-  — pending.
+- Gates: CI on pull request #126 — `checks` job passed (job 155618477000,
+  1m 49s); the merged main gate also passed (`npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker` — job 155691363085, 1m 7s). This device has no shell.
 - Verified by Goshawk on 2026-12-19.
 
 **PR**

@@ -83,9 +83,10 @@ message. No persisted-shape change.
 - Reproduction / test added: `src/imagegen.test.mjs` — "image errors redact the
   endpoint key and auth headers echoed by the provider" (provider body echoes
   the key and a custom `X-API-Key`).
-- Gates: CI on this pull request (`npx tsc --noEmit`, `npm test`, `npm run
-  build`, `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker`)
-  — pending.
+- Gates: CI on pull request #119 — `checks` job passed (job 155601740725,
+  1m 23s); the merged main gate also passed (`npx tsc --noEmit`, `npm test`,
+  `npm run build`, `npm run bundle:budget`, `npm run smoke:app`,
+  `npm run test:worker` — job 155691363085, 1m 7s). This device has no shell.
 - Verified by Goshawk on 2026-12-19.
 
 **PR**
