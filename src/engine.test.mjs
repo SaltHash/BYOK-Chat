@@ -1633,3 +1633,26 @@ test('an empty SSE reply falls back to a non-streaming request before reporting 
     assert.deepEqual(bodies.map((b) => b.stream), [true, false], 'the empty stream is retried once without streaming')
   } finally { globalThis.fetch = originalFetch }
 })
+
+test('an OpenAI-compatible content array of parts is flattened, not stringified', async () => {
+  const original = globalThis.fetch
+  // Some OpenAI-compatible gateways return message/delta content as an array
+  // of typed parts even for plain chat; appending it directly wrote
+  // "[object Object]" into the reply.
+  const parts = [{ type: 'text', text: 'Hello ' }, { type: 'text', text: 'from parts' }]
+  try {
+    // Non-stream fallback (content-type json): the message carries the parts.
+    globalThis.fetch = async () => jsonResponse({ choices: [{ message: { content: parts } }], usage: { prompt_tokens: 3, completion_tokens: 2 } })
+    const fromJson = await stream(openai, '', [{ role: 'user', content: 'hi' }], () => {}, new AbortController())
+    assert.equal(fromJson.text, 'Hello from parts')
+    assert.doesNotMatch(fromJson.text, /\[object/)
+    // Streaming: a delta whose content is a parts array.
+    globalThis.fetch = async () => new Response(
+      [`data: ${JSON.stringify({ choices: [{ delta: { content: parts } }] })}`, 'data: [DONE]', ''].join('\n'),
+      { headers: { 'content-type': 'text/event-stream' } },
+    )
+    const fromStream = await stream(openai, '', [{ role: 'user', content: 'hi' }], () => {}, new AbortController())
+    assert.equal(fromStream.text, 'Hello from parts')
+    assert.doesNotMatch(fromStream.text, /\[object/)
+  } finally { globalThis.fetch = original }
+})
