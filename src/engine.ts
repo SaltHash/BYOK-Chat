@@ -1348,6 +1348,32 @@ const readErrorSnippet = async (response: Response, cap: number): Promise<string
   return out.slice(0, cap)
 }
 
+/* A non-streaming (JSON) reply body is read with the same idle watchdog and
+ * the reply's abort signal as an SSE body. `res.json()` has neither: the
+ * header controller is detached once the headers arrive, so a provider that
+ * stalls after answering its headers left the reply spinning forever and Stop
+ * could not cancel it. */
+const readJsonBody = async (response: Response, signal: AbortSignal): Promise<unknown> => {
+  if (!response.body) return response.json()
+  const r = response.body.getReader(), d = new TextDecoder()
+  let text = ''
+  try {
+    for (;;) {
+      const { done, value } = await idleRead(r, signal).catch((x: any) => {
+        if (x?.name === 'AbortError') throw withCode('Stopped', 'stopped')
+        if (x?.code) throw x
+        throw withCode('Connection lost mid-reply', 'network', { retryable: true })
+      })
+      if (done) break
+      text += d.decode(value, { stream: true })
+    }
+    text += d.decode()
+  } finally {
+    void r.cancel().catch(() => {})
+  }
+  return JSON.parse(text)
+}
+
 /* A refusal from this app's own request relay carries a marker header. It is a
  * transport answer, not a provider answer, so it must not be mapped to
  * "invalid API key" or "model not found". Returns null for real provider
@@ -1573,7 +1599,10 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
   try {
     if ((res.headers.get('content-type') || '').includes('json')) {
       let j: any
-      try { j = await res.json() } catch { throw withCode(`The provider returned invalid JSON (HTTP ${res.status}).`, 'bad_response', { status: res.status, retryable: true }) }
+      try { j = await readJsonBody(res, ac.signal) } catch (x: any) {
+        if (x?.code) throw x
+        throw withCode(`The provider returned invalid JSON (HTTP ${res.status}).`, 'bad_response', { status: res.status, retryable: true })
+      }
       ev(j)
       if (calls.size) onToolDelta([...calls.values()].map((c) => ({ ...c })))
     } else {
@@ -1662,7 +1691,8 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
     }
     if (!fallback.ok) await throwResponseError(fallback)
     let json: any
-    try { json = await fallback.json() } catch {
+    try { json = await readJsonBody(fallback, ac.signal) } catch (x: any) {
+      if (x?.code) throw x
       throw withCode(`The provider returned a non-JSON fallback response (HTTP ${fallback.status}).`, 'bad_response', { status: fallback.status, retryable: true })
     }
     ev(json)

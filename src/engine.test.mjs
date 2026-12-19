@@ -1659,3 +1659,22 @@ test('a provider error body is read only as far as the message needs, not buffer
   } finally { globalThis.fetch = originalFetch }
 })
 
+test('Stop cancels a non-streaming JSON reply body that has not finished', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    start() { /* never enqueues: the body stalls after its headers arrived */ },
+  }), { status: 200, headers: { 'content-type': 'application/json' } })
+  const ctl = new AbortController()
+  try {
+    const reply = stream(openai, '', [{ role: 'user', content: 'hi' }], () => {}, ctl)
+    // Let the response resolve and the JSON body read begin.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    ctl.abort()
+    const outcome = await Promise.race([
+      reply.then(() => 'resolved', (x) => (x?.code === 'stopped' ? 'stopped' : `rejected:${x?.code ?? x?.message}`)),
+      new Promise((resolve) => setTimeout(() => resolve('hung'), 200)),
+    ])
+    assert.equal(outcome, 'stopped', 'Stop must cancel a JSON reply body that is still waiting for data')
+  } finally { globalThis.fetch = originalFetch }
+})
+

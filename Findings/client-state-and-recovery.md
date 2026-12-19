@@ -116,3 +116,58 @@ untouched.
 **PR**
 - branch: `findings/cobalt/cobalt-01-helper-suffixes`
 - PR: pending
+
+### BITTERN-02 — a non-streaming (JSON) reply body has no idle watchdog and Stop cannot cancel it
+
+- type: client-state-and-recovery
+- severity: P2 medium
+- status: PR open
+- owner: Bittern
+- area: `src/engine.ts` (`stream`, `readJsonBody`)
+
+**Evidence**
+- `src/engine.ts:1394-1413` — `fetchHeaders` runs the request on a private
+  `headCtl` and removes the caller's abort listener (and clears the header
+  timer) in `finally` as soon as the headers arrive.
+- `src/engine.ts:1574-1576` — the `content-type: …json` branch of `stream()`
+  read the body with `await res.json()`: no `idleRead` wrapper and no
+  `ac.signal`, so neither the 90-second idle watchdog nor Stop applies to it.
+- `src/engine.ts:1664-1666` — the non-stream fallback that follows a broken
+  SSE transport has the same `await fallback.json()`.
+- The SSE branch a few lines below (`engine.ts:1616`) does use
+  `idleRead(r, ac.signal)`, so only the JSON paths lack it.
+
+**Now**
+A provider that returns `content-type: application/json` (or a gateway that
+answers `stream: true` with a plain JSON reply) and then stalls mid-body leaves
+the reply spinning indefinitely: the idle watchdog only wraps SSE reads, and
+Stop cannot cancel it because the fetch's own signal was detached when the
+headers arrived. The same is true of the non-stream fallback path.
+
+**Why it matters**
+This is the exact shape LOOM-01 fixed for SSE bodies; the JSON path was left
+behind. A stalled JSON body needs a full page reload to recover — Stop does
+nothing, and the message stays busy. Providers behind a gateway that downgrades
+streaming to a JSON reply are the common case for this path.
+
+**Change**
+- `src/engine.ts`: added `readJsonBody(response, signal)` next to `idleRead`
+  — reads the body through `response.body.getReader()` with the reply's
+  `AbortSignal`, so Stop and the idle watchdog apply; the JSON parse keeps
+  its existing messages and error codes (coded errors propagate; a JSON syntax
+  error still surfaces `The provider returned invalid JSON` /
+  `non-JSON fallback response`).
+- Used in the JSON branch of `stream()` and the non-stream fallback.
+- No persisted-shape change (`STORE_VERSION` untouched).
+
+**Verification**
+- Test added: `src/engine.test.mjs` — "Stop cancels a non-streaming JSON reply
+  body that has not finished" (an `application/json` response whose body never
+  enqueues; aborting the reply's controller rejects with code `stopped`).
+- Gates: run as CI on the pull request (`checks` job); see the PR. This device
+  has no shell.
+- Verified by Bittern on 2026-12-19.
+
+**PR**
+- branch: `findings/bittern/bittern-02-json-body-stop`
+- PR: pending
