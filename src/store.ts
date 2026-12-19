@@ -2232,10 +2232,10 @@ export const useS = create<S>()(
         const getResearch = () => researchMsg(chatId, mid)?.research
         const prefs = normSearch(get().search)
         const searchOpts = searchOptsOf(prefs)
-        const cpt = Math.min(10, Math.max(1, Number(get().widgetPrefs?.charsPerToken) || 4))
-        const configuredCtx = Math.max(2000, Number(get().widgetPrefs?.contextLimit) || 128000)
-        const candidateCtx = p.cand.map((e) => Number(e.modelContext?.[e.model]) || 0).filter((n) => n > 0)
-        const ctxLimit = candidateCtx.length ? Math.min(configuredCtx, Math.min(...candidateCtx)) : configuredCtx
+        const researchBudget = contextBudget(get(), p.cand)
+        const cpt = researchBudget.cpt
+        const ctxLimit = Math.max(2000, researchBudget.limit)
+        const reserve = researchBudget.reserve
         const baseSteps = resume ? (getResearch()?.steps ?? []) : []
         const baseRounds = resume ? (researchMsg(chatId, mid)?.toolRounds ?? []) : []
         // Only searches and reads that returned something count against the
@@ -2308,13 +2308,20 @@ export const useS = create<S>()(
             // leave the model with nothing to search or write from.
             const hc = get().chats.find((c) => c.id === chatId)?.compact
             const base = withCompaction(histFor(), hc)
-            const hist = trimHistory(base, { limit: ctxLimit, sys: system, charsPerToken: cpt, keepStart: base[0] && isHandoff(base[0]) ? 1 : 0 }).msgs
             // A mid-run focus is a user turn placed just before the live tool
             // round. It must not follow that round: `wire` only resends tool
             // calls/results for the trailing assistant message, so a user turn
             // after it would hide the gathered evidence from the model.
             const focus = String(getResearch()?.steer ?? '').trim()
-            return wire(cand, [...hist, ...(focus ? [{ id: `${mid}-steer`, r: 'user' as const, t: researchSteerNote(focus) }] : []), built, ...tail])
+            const steer: Msg[] = focus ? [{ id: `${mid}-steer`, r: 'user' as const, t: researchSteerNote(focus) }] : []
+            // The evidence rounds, the mid-run focus and the report ask are
+            // appended after the trimmed history, so the trim must leave room
+            // for them as well as for the reply reserve; otherwise a long chat
+            // fills the window and the report prompt pushes the request over it.
+            const appended = wire(cand, [...steer, built, ...tail])
+            const extraTokens = estimateTokens(JSON.stringify(appended), cpt)
+            const hist = trimHistory(base, { limit: ctxLimit, reserve: reserve + extraTokens, sys: system, charsPerToken: cpt, keepStart: base[0] && isHandoff(base[0]) ? 1 : 0 }).msgs
+            return wire(cand, [...hist, ...steer, built, ...tail])
           }
           try {
             r.ctl = new AbortController()
