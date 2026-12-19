@@ -40,7 +40,7 @@ always-allow approvals (#79), boot/chunk loading (#80), backup retry (#82).
 
 - type: client-state-and-recovery.md
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Cobalt
 - area: `src/usage.ts` (`endpointNameOf`, `deriveUsage`), read by
   `src/usageStats.ts` (`buildUsageRecordsFrom`, `groupUsageRows`)
@@ -117,13 +117,13 @@ untouched.
 
 **PR**
 - branch: `findings/cobalt/cobalt-01-helper-suffixes`
-- PR: #131 (open)
+- PR: #131 (merged)
 
 ### BITTERN-02 — a non-streaming (JSON) reply body has no idle watchdog and Stop cannot cancel it
 
 - type: client-state-and-recovery
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Bittern
 - area: `src/engine.ts` (`stream`, `readJsonBody`)
 
@@ -175,13 +175,13 @@ streaming to a JSON reply are the common case for this path.
 
 **PR**
 - branch: `findings/bittern/bittern-02-json-body-stop-v2`
-- PR: #136 (open)
+- PR: #136 (merged)
 
 ## SAKER-03 — A relayed provider HTML 200 page is still reported as "no request proxy"
 
 - type: client-state-and-recovery
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Saker
 - area: `src/net.ts` (`proxyMissing`), `server/proxy.mjs` (`proxyRoute`)
 
@@ -223,8 +223,8 @@ persisted-shape change (`STORE_VERSION` untouched).
   returned, unmarked 200 shell is still refused); `server/proxy.test.mjs`
   asserts the relay marker on an upstream answer.
 - Gates: no shell on this device; CI gate will be read on the PR checks.
-- Verified by Saker on 2026-12-19 (pending CI).
+- Verified by Saker on 2026-12-19.
 
 **PR**
 - branch: `findings/saker/saker-03-relayed-html`
-- PR: #130 (open)
+- PR: #130 (merged)

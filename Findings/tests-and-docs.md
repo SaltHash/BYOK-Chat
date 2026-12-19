@@ -40,7 +40,7 @@ F15, graph tests, workspace find/replace tests.
 
 - type: tests-and-docs.md
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Kestrel
 - area: `src/providerAdapter.ts` (request/stream half) + `src/providerAdapter.test.mjs`
 
@@ -67,13 +67,13 @@ F15, graph tests, workspace find/replace tests.
 
 **PR**
 - branch: `findings/kestrel/kestrel-01-dead-stream-path`
-- PR: #112 (open)
+- PR: #112 (merged)
 
 ## BITTERN-03 — the browser smoke gate races the lazily-loaded welcome dialog
 
 - type: tests-and-docs
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Bittern
 - area: `scripts/app-smoke.mjs` (welcome dialog dismissal)
 
@@ -126,5 +126,5 @@ as evidence.
 
 **PR**
 - branch: `findings/bittern/bittern-03-smoke-welcome-race-v2`
-- PR: #135 (open)
+- PR: #135 (merged)
 

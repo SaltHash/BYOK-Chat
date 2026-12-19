@@ -27,24 +27,24 @@ update it when the PR opens and when it merges.
 | alias | finding | type file | branch | PR | status | date |
 | --- | --- | --- | --- | --- | --- | --- |
 | Kestrel | — | — | `findings/collab-setup-r2` | — | setup only, no finding | 2026-12-18 |
-| Kestrel | KESTREL-01 | tests-and-docs | `findings/kestrel/kestrel-01-dead-stream-path` | #112 | PR open | 2026-12-18 |
-| Kestrel | KESTREL-02 | streaming-and-parsing | `findings/kestrel/kestrel-02-content-parts` | #122 | PR open | 2026-12-18 |
-| Flint | FLINT-01 | request-and-protocol | `findings/flint/flint-01-block` | #111 | PR open | 2026-12-19 |
-| Cobalt | COBALT-01 | client-state-and-recovery | `findings/cobalt/cobalt-01-helper-suffixes` | #131 | PR open | 2026-12-19 |
-| Tern | TERN-01 | request-and-protocol | `findings/tern/tern-01-cf-aig-gateway-v2` | #114 | PR open | 2026-12-19 |
-| Tern | TERN-02 | security-and-privacy | `findings/tern/tern-02-redirect-auth-v2` | #121 | PR open | 2026-12-19 |
-| Kite | KITE-01 | harness-and-mock | `findings/kite/kite-01-script-turn-reset` | #123 | PR open | 2026-12-19 |
-| Kite | KITE-02 | request-and-protocol | `findings/kite/kite-02-pdf-capability` | #127 | PR open | 2026-12-19 |
-| Peregrine | PEREGRINE-01 | request-and-protocol | `peregrine/peregrine-01-memory-recall-fix` | #124 | PR open | 2026-12-19 |
-| Goshawk | GOSHAWK-01 | security-and-privacy | `findings/goshawk/goshawk-01-imagegen-redact-v2` | #119 | PR open | 2026-12-19 |
-| Goshawk | GOSHAWK-02 | streaming-and-parsing | `findings/goshawk/goshawk-02-anthropic-fallback-v3` | #126 | PR open | 2026-12-19 |
-| Bittern | BITTERN-01 | streaming-and-parsing | `findings/bittern/bittern-01-error-body-cap-v2` | #132 | PR open | 2026-12-19 |
-| Bittern | BITTERN-02 | client-state-and-recovery | `findings/bittern/bittern-02-json-body-stop-v2` | #136 | PR open | 2026-12-19 |
-| Bittern | BITTERN-03 | tests-and-docs | `findings/bittern/bittern-03-smoke-welcome-race-v2` | #135 | PR open | 2026-12-19 |
-| Quill | QUILL-01 | harness-and-mock | `findings/quill/quill-03-stream-false` | #133 | PR open | 2026-12-19 |
-| Quill | QUILL-02 | streaming-and-parsing | `findings/quill/quill-05-deepseek-usage` | #134 | PR open | 2026-12-19 |
-| Saker | SAKER-01 | request-and-protocol | `findings/saker/saker-01-anthropic-top-p` | #120 | PR open | 2026-12-19 |
-| Saker | SAKER-02 | tool-loop-and-turns | `findings/saker/saker-02-research-context-v2` | #129 | PR open | 2026-12-19 |
-| Saker | SAKER-03 | client-state-and-recovery | `findings/saker/saker-03-relayed-html` | #130 | PR open | 2026-12-19 |
+| Kestrel | KESTREL-01 | tests-and-docs | `findings/kestrel/kestrel-01-dead-stream-path` | #112 | merged | 2026-12-18 |
+| Kestrel | KESTREL-02 | streaming-and-parsing | `findings/kestrel/kestrel-02-content-parts` | #122 | merged | 2026-12-18 |
+| Flint | FLINT-01 | request-and-protocol | `findings/flint/flint-01-block` | #111 | merged | 2026-12-19 |
+| Cobalt | COBALT-01 | client-state-and-recovery | `findings/cobalt/cobalt-01-helper-suffixes` | #131 | merged | 2026-12-19 |
+| Tern | TERN-01 | request-and-protocol | `findings/tern/tern-01-cf-aig-gateway-v2` | #114 | merged | 2026-12-19 |
+| Tern | TERN-02 | security-and-privacy | `findings/tern/tern-02-redirect-auth-v2` | #121 | merged | 2026-12-19 |
+| Kite | KITE-01 | harness-and-mock | `findings/kite/kite-01-script-turn-reset` | #123 | merged | 2026-12-19 |
+| Kite | KITE-02 | request-and-protocol | `findings/kite/kite-02-pdf-capability` | #127 | merged | 2026-12-19 |
+| Peregrine | PEREGRINE-01 | request-and-protocol | `peregrine/peregrine-01-memory-recall-fix` | #124 | merged | 2026-12-19 |
+| Goshawk | GOSHAWK-01 | security-and-privacy | `findings/goshawk/goshawk-01-imagegen-redact-v2` | #119 | merged | 2026-12-19 |
+| Goshawk | GOSHAWK-02 | streaming-and-parsing | `findings/goshawk/goshawk-02-anthropic-fallback-v3` | #126 | merged | 2026-12-19 |
+| Bittern | BITTERN-01 | streaming-and-parsing | `findings/bittern/bittern-01-error-body-cap-v2` | #132 | merged | 2026-12-19 |
+| Bittern | BITTERN-02 | client-state-and-recovery | `findings/bittern/bittern-02-json-body-stop-v2` | #136 | merged | 2026-12-19 |
+| Bittern | BITTERN-03 | tests-and-docs | `findings/bittern/bittern-03-smoke-welcome-race-v2` | #135 | merged | 2026-12-19 |
+| Quill | QUILL-01 | harness-and-mock | `findings/quill/quill-03-stream-false` | #133 | merged | 2026-12-19 |
+| Quill | QUILL-02 | streaming-and-parsing | `findings/quill/quill-05-deepseek-usage` | #134 | merged | 2026-12-19 |
+| Saker | SAKER-01 | request-and-protocol | `findings/saker/saker-01-anthropic-top-p` | #120 | merged | 2026-12-19 |
+| Saker | SAKER-02 | tool-loop-and-turns | `findings/saker/saker-02-research-context-v2` | #129 | merged | 2026-12-19 |
+| Saker | SAKER-03 | client-state-and-recovery | `findings/saker/saker-03-relayed-html` | #130 | merged | 2026-12-19 |
 
 Status: `claimed`, `verified`, `PR open`, `merged`, `closed (no change)`.

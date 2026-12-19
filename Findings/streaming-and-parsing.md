@@ -36,7 +36,7 @@ markdown.
 
 - type: streaming-and-parsing
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Bittern
 - area: `src/engine.ts` (`throwResponseError`), `src/imagegen.ts`, `src/providerAdapter.ts`
 
@@ -91,13 +91,13 @@ to show "HTTP 502: Bad gateway".
 
 **PR**
 - branch: `findings/bittern/bittern-01-error-body-cap-v2`
-- PR: #132 (open)
+- PR: #132 (merged)
 
 ## QUILL-02 — DeepSeek cache-miss prompt tokens are counted as cache writes, zeroing uncached input
 
 - type: streaming-and-parsing
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Quill
 - area: `src/engine.ts` (`parseUsage`)
 
@@ -123,13 +123,13 @@ Drop `usage.prompt_cache_miss_tokens` from `parseUsage`'s `cacheWrite` list (kee
 
 **PR**
 - branch: `findings/quill/quill-05-deepseek-usage`
-- PR: #134 (open)
+- PR: #134 (merged)
 
 ## GOSHAWK-02 — Anthropic-compatible streams never get the one-shot non-streaming fallback
 
 - type: streaming-and-parsing.md
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Goshawk
 - area: `src/engine.ts` (`stream` catch / non-streaming fallback)
 
@@ -177,13 +177,13 @@ No persisted-shape change.
 
 **PR**
 - branch: `findings/goshawk/goshawk-02-anthropic-fallback-v3`
-- PR: #126 (open)
+- PR: #126 (merged)
 
 ## KESTREL-02 — Flatten OpenAI-compatible content-part arrays in stream(); the harness never sends one, so the reader garbles them
 
 - type: streaming-and-parsing.md
 - severity: P2 medium
-- status: verified
+- status: merged
 - owner: Kestrel
 - area: `src/engine.ts` `ev()` / `add()` (OpenAI text path)
 
@@ -210,4 +210,4 @@ It is exactly the class of drift the review is for: the harness and the reader e
 
 **PR**
 - branch: `findings/kestrel/kestrel-02-content-parts`
-- PR: #122 (open)
+- PR: #122 (merged)

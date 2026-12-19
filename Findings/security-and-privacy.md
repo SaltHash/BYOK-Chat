@@ -37,7 +37,7 @@ hardening (#13, #14), artifact containment (#5).
 
 - type: security-and-privacy.md
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Goshawk
 - area: `src/imagegen.ts` (`errorDetail`, `generateImages`)
 
@@ -90,13 +90,13 @@ message. No persisted-shape change.
 
 **PR**
 - branch: `findings/goshawk/goshawk-01-imagegen-redact-v2`
-- PR: #119 (open)
+- PR: #119 (merged)
 
 ### TERN-02 — A cross-origin redirect forwards the provider key to the new host
 
 - type: security-and-privacy
 - severity: P1 high
-- status: PR open
+- status: merged
 - owner: Tern
 - area: `server/proxy.mjs` (`fetchUpstream`)
 
@@ -144,4 +144,4 @@ redirects keep them. No persisted-shape change (`STORE_VERSION` untouched).
 
 **PR**
 - branch: `findings/tern/tern-02-redirect-auth-v2`
-- PR: #121 (open)
+- PR: #121 (merged)

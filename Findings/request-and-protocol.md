@@ -36,7 +36,7 @@ send-as-text fallback.
 
 - type: request-and-protocol
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Flint
 - area: `src/chatPlan.ts` (`planRequest` candidate filter), `src/components/Composer.tsx` (`bad`)
 
@@ -88,13 +88,13 @@ persisted-shape change (`STORE_VERSION` untouched).
 
 **PR**
 - branch: `findings/flint/flint-01-block`
-- PR: #111 (open)
+- PR: #111 (merged)
 
 ### PEREGRINE-01 — classifier memory recall with the helper set to None throws away the locally ranked memories
 
 - type: request-and-protocol
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Peregrine
 - area: `src/store.ts` (`answer`, memory recall classification branch)
 
@@ -145,13 +145,13 @@ fail still clears the selection as before. No persisted-shape change
 
 **PR**
 - branch: `findings/peregrine/peregrine-01-memory-recall-none`
-- PR: #124 (open; the remote branch is `peregrine/peregrine-01-memory-recall-fix`)
+- PR: #124 (merged; the remote branch is `peregrine/peregrine-01-memory-recall-fix`)
 
 ### TERN-01 — The relay strips Cloudflare's AI Gateway header
 
 - type: request-and-protocol
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Tern
 - area: `server/proxy.mjs` (`DROP_REQUEST_PREFIX`, `forwardRequestHeaders`)
 
@@ -199,13 +199,13 @@ change (`STORE_VERSION` untouched).
 
 **PR**
 - branch: `findings/tern/tern-01-cf-aig-gateway-v2`
-- PR: #114 (open)
+- PR: #114 (merged)
 
 ## KITE-02 — A scanned PDF is blocked for models that never receive the file
 
 - type: request-and-protocol
 - severity: P2 medium
-- status: verified
+- status: merged
 - owner: Kite
 - area: `src/chatPlan.ts` (`planRequest`), `src/components/Composer.tsx` (`bad`)
 
@@ -256,13 +256,13 @@ persisted-shape change.
 
 **PR**
 - branch: `findings/kite/kite-02-pdf-capability`
-- PR: #127 (open)
+- PR: #127 (merged)
 
 ### SAKER-01 — Anthropic-compatible requests ignore the Top p setting
 
 - type: request-and-protocol
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Saker
 - area: `src/streamRequest.ts` (`buildStreamRequest`)
 
@@ -300,8 +300,8 @@ No persisted-shape change (`STORE_VERSION` untouched).
   sampling sends both, published-param gating drops it, adaptive thinking
   drops both).
 - Gates: no shell on this device; CI gate will be read from the PR checks.
-- Verified by Saker on 2026-12-19 (pending CI).
+- Verified by Saker on 2026-12-19.
 
 **PR**
 - branch: `findings/saker/saker-01-anthropic-top-p`
-- PR: #120 (open)
+- PR: #120 (merged)

@@ -47,16 +47,18 @@ test('token counts from a title or recall helper bill to the endpoint that ran t
       attempt({ at: at(0), tin: 400, tout: 10 }),
       attempt({ at: at(0), n: 'Alpha (title)', m: 'm1', tin: 800, tout: 24 }),
       attempt({ at: at(0), n: 'Alpha (recall)', m: 'm1', tin: 200, tout: 5 }),
+      // A transient retry logs the same endpoint with the suffix and no usage.
+      attempt({ at: at(0), n: 'Alpha (retry)', m: 'm1', tin: undefined, tout: undefined }),
     ] },
   ])], eps)
-  assert.deepEqual(records.map((r) => r.endpointName), ['Alpha', 'Alpha', 'Alpha'])
+  assert.deepEqual(records.map((r) => r.endpointName), ['Alpha', 'Alpha', 'Alpha', 'Alpha'])
   for (const r of records) {
     assert.equal(r.endpointId, 'e1', 'a helper still resolves to its endpoint')
     assert.equal(r.modelLabel, 'Alpha One')
     assert.notEqual(r.cost, null, 'priced from the endpoint table, not left unknown')
   }
-  assert.deepEqual(records.map((r) => r.kind), ['chat', 'helper', 'helper'])
-  assert.deepEqual(records.map((r) => r.helperLabel), [undefined, 'Title generation', 'Memory recall'])
+  assert.deepEqual(records.map((r) => r.kind), ['chat', 'helper', 'helper', 'helper'])
+  assert.deepEqual(records.map((r) => r.helperLabel), [undefined, 'Title generation', 'Memory recall', 'Retry'])
 })
 
 test('records fall back to the owning message timestamp', () => {

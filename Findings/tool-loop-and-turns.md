@@ -36,7 +36,7 @@ F20, F21, F22, F29, F30, F7, F38, F39.
 
 - type: tool-loop-and-turns
 - severity: P2 medium
-- status: PR open
+- status: merged
 - owner: Saker
 - area: `src/store.ts` (`runResearch` → `wireRounds`)
 
@@ -77,8 +77,8 @@ persisted-shape change (`STORE_VERSION` untouched).
   report leaves room for the evidence and ask it appends" (a long chat with a
   20,000-token window; the captured report request must fit).
 - Gates: no shell on this device; CI gate will be read on the PR checks.
-- Verified by Saker on 2026-12-19 (pending CI).
+- Verified by Saker on 2026-12-19.
 
 **PR**
 - branch: `findings/saker/saker-02-research-context-v2`
-- PR: #129 (open)
+- PR: #129 (merged)

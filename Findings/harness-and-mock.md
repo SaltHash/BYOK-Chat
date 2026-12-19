@@ -46,7 +46,7 @@ fences parsed line by line.
 
 - type: harness-and-mock
 - severity: P2 medium
-- status: verified
+- status: merged
 - owner: Quill
 - area: `server/mock.mjs` (`apiMock`, `textReply`, `completionFrom`, `reply`)
 
@@ -72,13 +72,13 @@ In `server/mock.mjs`, add `completionFrom(sseChunks)` (folds the same chunk list
 
 **PR**
 - branch: `findings/quill/quill-03-stream-false`
-- PR: #133 (open)
+- PR: #133 (merged)
 
 ## KITE-01 — A script sent in a later user message skips its first step
 
 - type: harness-and-mock
 - severity: P2 medium
-- status: verified
+- status: merged
 - owner: Kite
 - area: `server/mock.mjs` (`apiMock`), `server/mockScript.mjs` (`mockScriptTurn`)
 
@@ -125,4 +125,4 @@ shape change.
 
 **PR**
 - branch: `findings/kite/kite-01-script-turn-reset`
-- PR: #123 (open)
+- PR: #123 (merged)
