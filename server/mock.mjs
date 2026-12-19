@@ -52,7 +52,60 @@ const LISTED_MODELS = ['mock-demo', 'mock-script']
 const DEFAULT_MODEL = 'mock-demo'
 
 /** A plain streamed-text reply, used for the mock's own explanations. */
-const textReply = (text) => ({ status: 200, headers: SSE_HEADERS, body: null, sseChunks: streamText(text) })
+const textReply = (text) => streamText(text)
+
+/** Fold a chunk list into the one `chat.completion` a `stream: false` request
+ *  expects. An OpenAI-compatible server answers that request with one JSON
+ *  object, not an event stream; the app's one-shot non-stream fallback parses
+ *  exactly this shape. Folding the same chunks keeps both shapes in lockstep. */
+function completionFrom(sseChunks) {
+  let text = ''
+  let finish = 'stop'
+  const calls = new Map()
+  let usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
+  for (const entry of sseChunks) {
+    const raw = typeof entry === 'string' ? entry : entry?.text
+    for (const line of String(raw ?? '').split('\n')) {
+      if (!line.startsWith('data:')) continue
+      const value = line.slice(5).trim()
+      if (!value || value === '[DONE]') continue
+      let j
+      try { j = JSON.parse(value) } catch { continue }
+      if (j?.usage) usage = j.usage
+      const choice = j?.choices?.[0]
+      if (!choice) continue
+      if (choice.finish_reason) finish = String(choice.finish_reason)
+      const delta = choice.delta ?? choice.message ?? {}
+      if (typeof delta.content === 'string') text += delta.content
+      for (const t of delta.tool_calls ?? []) {
+        const i = Number.isInteger(t.index) ? t.index : calls.size
+        const call = calls.get(i) ?? { id: '', type: 'function', function: { name: '', arguments: '' } }
+        if (t.id) call.id = t.id
+        if (t.function?.name) call.function.name += t.function.name
+        if (t.function?.arguments) call.function.arguments += t.function.arguments
+        calls.set(i, call)
+      }
+    }
+  }
+  const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, call]) => call)
+  return {
+    id: 'mock',
+    object: 'chat.completion',
+    model: 'mock',
+    choices: [{
+      index: 0,
+      message: { role: 'assistant', content: text || null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) },
+      finish_reason: finish,
+    }],
+    usage,
+  }
+}
+
+/** Answer in the shape the request asked for: SSE chunks while streaming, one
+ *  JSON completion when `stream` is explicitly false. */
+const reply = (body, sseChunks) => body?.stream === false
+  ? jsonResult(200, completionFrom(sseChunks))
+  : { status: 200, headers: SSE_HEADERS, body: null, sseChunks }
 
 /** The newest user message as text (a multimodal content array is flattened). */
 function lastUserText(messages) {
@@ -282,12 +335,7 @@ export async function apiMock(req, env = process.env) {
    * chat turn — so its phases are answered here rather than from a script. */
   const phase = researchPhase(system, user)
   if (phase) {
-    return {
-      status: 200,
-      headers: SSE_HEADERS,
-      body: null,
-      sseChunks: researchChunks(phase, { topic: cleanTopic(system, prompt), toolNames, evidence: evidenceRounds(messages) }),
-    }
+    return reply(body, researchChunks(phase, { topic: cleanTopic(system, prompt), toolNames, evidence: evidenceRounds(messages) }))
   }
 
   /* A script replaces the demo reply. It arrives either on the request (for a
@@ -296,11 +344,11 @@ export async function apiMock(req, env = process.env) {
   const scriptSource = body?.mockScript ?? mockScriptFromMessages(messages)
   if (scriptSource) {
     const parsed = parseMockScript(scriptSource)
-    if (parsed.error) return textReply(`### Mock script error\n\n${parsed.error}\n\n${MOCK_SCRIPT_HELP}`)
+    if (parsed.error) return reply(body, textReply(`### Mock script error\n\n${parsed.error}\n\n${MOCK_SCRIPT_HELP}`))
     const turn = assistantTurns(messages)
     const step = stepForTurn(parsed.script, turn)
     if (!step) {
-      return textReply(`### Mock script finished\n\nThis conversation is on assistant turn ${turn + 1}, and the script has ${parsed.script.steps.length} step${parsed.script.steps.length === 1 ? '' : 's'}. Send another message with a new \`\`\`mock block, or set \`"loop": true\` in the script.`)
+      return reply(body, textReply(`### Mock script finished\n\nThis conversation is on assistant turn ${turn + 1}, and the script has ${parsed.script.steps.length} step${parsed.script.steps.length === 1 ? '' : 's'}. Send another message with a new \`\`\`mock block, or set \`"loop": true\` in the script.`))
     }
     if (step.error) return jsonResult(step.error.status, { error: { message: step.error.message, type: 'mock_error' } })
     const ctx = {
@@ -314,8 +362,8 @@ export async function apiMock(req, env = process.env) {
       tokensIn,
       toolResult: toolResultIndex(messages),
     }
-    return { status: 200, headers: SSE_HEADERS, body: null, sseChunks: scriptChunks(step, ctx) }
+    return reply(body, scriptChunks(step, ctx))
   }
 
-  return { status: 200, headers: SSE_HEADERS, body: null, sseChunks: demoChunks(messages, toolNames, tokensIn) }
+  return reply(body, demoChunks(messages, toolNames, tokensIn))
 }

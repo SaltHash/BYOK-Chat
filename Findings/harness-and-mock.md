@@ -42,4 +42,34 @@ fences parsed line by line.
 
 ## Findings
 
-_(none filed yet)_
+## QUILL-01 — A `stream: false` request still gets an SSE stream, so the non-stream fallback can never pass against the mock
+
+- type: harness-and-mock
+- severity: P2 medium
+- status: verified
+- owner: Quill
+- area: `server/mock.mjs` (`apiMock`, `textReply`, `completionFrom`, `reply`)
+
+**Evidence**
+- `server/mock.mjs:261-321` — `apiMock` never reads `body.stream`; every path (research, script, demo, the mock's own help/error replies) returned `{ status: 200, headers: SSE_HEADERS, body: null, sseChunks }` with `SSE_HEADERS` = `text/event-stream; charset=utf-8` (`server/mock.mjs:46-50`).
+- `src/engine.ts:1623-1646` — the app's one-shot non-stream fallback sends `{ ...body, stream: false }`, then parses the answer with `fallback.json()` (`await fallback.json()`, catching to `The provider returned a non-JSON fallback response (HTTP …)`).
+- `src/providerAdapter.ts:446-459` — the same reader's `nonStreamingFallback` calls `chatCompletion`, which does `res.json()`.
+- `server/mock.mjs:317,320` — a `stream: true` request alone gets chunks, so the streaming path never noticed the missing JSON shape.
+
+**Now**
+A request with `stream: false` — the fallback the app itself sends when a provider's SSE transport is broken, or any direct non-streaming call — gets `text/event-stream` with `data: …` chunks instead of the single JSON `chat.completion` object OpenAI documents. `fallback.json()` on that SSE body throws, so the client's documented recovery path cannot succeed against the harness, and a test of it fails with a transport error ("non-JSON fallback response (HTTP 200)") that a real provider would never produce for `stream: false`.
+
+**Why it matters**
+The mock is the contract fixture for the client. `stream: false` is the one-shot recovery for a provider whose streaming transport is rejected or garbled, and its whole JSON shape — `choices[0].message.content`, `finish_reason`, `tool_calls`, `usage` — is never exercised end to end. A regression in that parse is invisible to every test, because the mock answers it with the stream shape instead.
+
+**Change**
+In `server/mock.mjs`, add `completionFrom(sseChunks)` (folds the same chunk list into one `chat.completion` with text, tool calls, finish reason and usage) and a `reply(body, sseChunks)` helper that answers `jsonResult(200, completionFrom(sseChunks))` when `body?.stream === false`. `textReply` now returns its chunk list, and the four chunk-list returns in `apiMock` go through `reply`, so both shapes stay derived from the same chunks. No persisted shape change.
+
+**Verification**
+- Reproduction / test added: `server/mock.test.mjs`, "a stream:false request gets one JSON completion instead of an SSE stream" (a scripted tool call returns `choices[0].message.content`, `finish_reason`, `tool_calls`, `usage`; the demo model answers the same; a `stream: true` request still returns chunks).
+- Gates (CI on this pull request, no shell on the device): `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run bundle:budget`, `npm run smoke:app`, `npm run test:worker` — the `checks` job passed.
+- Verified by Quill on 2026-12-19 via the GitHub Actions run on this PR head.
+
+**PR**
+- branch: `findings/quill/quill-03-stream-false`
+- PR: opened from this branch

@@ -166,3 +166,26 @@ test('a script whose reply contains a fenced code block is parsed and stripped w
   const second = await chat({ model: 'mock-script', messages: [{ role: 'user', content: `show the code\n\n${fence(echoed)}` }] })
   assert.equal(replyText(second), 'User said: show the code')
 })
+
+test('a stream:false request gets one JSON completion instead of an SSE stream', async () => {
+  const script = { steps: [{ text: 'The answer is 4.', usage: { in: 11, out: 7 }, tools: [{ name: 'calc', args: { expression: '2+2' } }] }] }
+  const result = await chat({ model: 'mock-script', stream: false, messages: [{ role: 'user', content: fence(script) }] })
+  assert.equal(result.sseChunks, undefined, 'a non-streaming answer is not a chunk list')
+  assert.match(result.headers['content-type'], /application\/json/)
+  assert.equal(result.body.object, 'chat.completion')
+  assert.equal(result.body.usage.prompt_tokens, 11)
+  assert.equal(result.body.usage.completion_tokens, 7)
+  const choice = result.body.choices[0]
+  assert.equal(choice.message.role, 'assistant')
+  assert.equal(choice.message.content, 'The answer is 4.')
+  assert.equal(choice.finish_reason, 'tool_calls')
+  assert.deepEqual(choice.message.tool_calls.map((c) => [c.id, c.function.name, JSON.parse(c.function.arguments)]), [['call_mock_1_1', 'calc', { expression: '2+2' }]])
+  // The demo model answers the same shape, and its text arrives as one message.
+  const demo = await chat({ model: 'mock-demo', stream: false, messages: [{ role: 'user', content: 'hi' }] })
+  assert.equal(demo.body.choices[0].finish_reason, 'stop')
+  assert.match(demo.body.choices[0].message.content, /Local demo stream/)
+  // A streaming request is unchanged: the same script still arrives as chunks.
+  const streamed = await chat({ model: 'mock-script', stream: true, messages: [{ role: 'user', content: fence(script) }] })
+  assert.equal(streamed.body, null)
+  assert.ok(Array.isArray(streamed.sseChunks))
+})
