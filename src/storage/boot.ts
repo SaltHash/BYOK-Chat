@@ -36,26 +36,46 @@ export async function dropAttachmentBytes(msgs: Array<{ id: string; att?: Array<
   await Promise.all(msgs.flatMap((m) => (m.att ?? []).map((a, i) => blobDel(blobIdFor(m.id, i, a.name)).catch(() => {}))))
 }
 
-export async function restoreAttachmentBytes(chats: Array<{ msgs: Array<{ id: string; att?: Array<{ name: string; kind: string; data?: string; text?: string }> }> }>): Promise<number> {
-  let restored = 0
+type TreeMsg = { id: string; att?: Array<{ name: string; kind: string; data?: string; text?: string }>; fork?: { paths?: TreeMsg[][] } }
+type TreeChat = { msgs: TreeMsg[]; fork?: { paths?: TreeMsg[][] } }
+
+/** Every message in the given chats, including inactive branch paths at any
+ *  depth. Saved copies strip attachment bytes from all of them, so restore and
+ *  cleanup must reach the whole tree, not just the live path. */
+function treeMessages(chats: TreeChat[]): TreeMsg[] {
+  const out: TreeMsg[] = []
+  const seen = new Set<unknown>()
+  const walk = (m: TreeMsg | null | undefined) => {
+    if (!m || typeof m !== 'object' || seen.has(m)) return
+    seen.add(m)
+    out.push(m)
+    for (const path of m.fork?.paths ?? []) for (const x of path) walk(x)
+  }
   for (const c of chats) {
-    for (const m of c.msgs) {
-      if (!m.att?.length) continue
-      for (let i = 0; i < m.att.length; i++) {
-        const a = m.att[i]
-        // Blobs carry both binary (img/pdf) and extracted text (txt, docs,
-        // transcripts, OCR): restore whichever side the pruned localStorage
-        // copy dropped.
-        if (a.data ?? a.text) continue
-        try {
-          const v = await blobGet(blobIdFor(m.id, i, a.name))
-          if (v) {
-            if (a.kind === 'img' || a.kind === 'pdf') a.data = v
-            else a.text = v
-            restored++
-          }
-        } catch { /* ignore */ }
-      }
+    for (const path of c.fork?.paths ?? []) for (const m of path) walk(m)
+    for (const m of c.msgs) walk(m)
+  }
+  return out
+}
+
+export async function restoreAttachmentBytes(chats: TreeChat[]): Promise<number> {
+  let restored = 0
+  for (const m of treeMessages(chats)) {
+    if (!m.att?.length) continue
+    for (let i = 0; i < m.att.length; i++) {
+      const a = m.att[i]
+      // Blobs carry both binary (img/pdf) and extracted text (txt, docs,
+      // transcripts, OCR): restore whichever side the pruned localStorage
+      // copy dropped.
+      if (a.data ?? a.text) continue
+      try {
+        const v = await blobGet(blobIdFor(m.id, i, a.name))
+        if (v) {
+          if (a.kind === 'img' || a.kind === 'pdf') a.data = v
+          else a.text = v
+          restored++
+        }
+      } catch { /* ignore */ }
     }
   }
   return restored
@@ -451,8 +471,16 @@ export async function beginDurableErase(): Promise<void> {
 }
 
 export async function compactDurable(chats: Parameters<typeof compactChatsForDurable>[0]): Promise<{ freedChars: number; droppedChats: number }> {
-  const before = JSON.stringify(chats).length
   const { chats: pruned, droppedChats } = compactChatsForDurable(chats)
-  await durablePutChats(pruned)
-  return { freedChars: Math.max(0, before - JSON.stringify(pruned).length), droppedChats }
+  // Same shaping as the debounced mirror: live chats still carry attachment
+  // base64, full/system prompts and tool payloads that durable storage exists
+  // to exclude. Writing them here replaced a small mirror with megabytes.
+  const shaped = (pruned as Parameters<typeof pruneChatForPersist>[0][]).map((chat) => pruneChatForPersist(chat))
+  const before = await durableGetChats<unknown[]>().catch(() => null)
+  const beforeChars = Array.isArray(before) ? JSON.stringify(before).length : 0
+  await durablePutChats(shaped)
+  const aliveSet = new Set<unknown>(pruned)
+  const dropped = (chats as TreeChat[]).filter((c) => !aliveSet.has(c))
+  if (dropped.length) await dropAttachmentBytes(treeMessages(dropped)).catch(() => {})
+  return { freedChars: Math.max(0, beforeChars - JSON.stringify(shaped).length), droppedChats }
 }
