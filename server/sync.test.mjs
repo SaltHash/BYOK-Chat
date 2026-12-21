@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { handleSyncPush, handleSyncPull, parseToken, SYNC_MAX_CHAT_OPS, SYNC_MAX_MESSAGES_PER_PUSH } from './sync.mjs'
 import { memStore, neonStore, sha256Hex, syncBackend, redact, neonSyncEnabled, SYNC_WRITE_CONCURRENCY } from './syncStore.mjs'
 
@@ -94,6 +95,35 @@ test('the in-memory backend refuses new rows at the cap and never evicts a live 
   // Free the flood rows so later tests in this file have room.
   for (let i = 0; i < 600; i++) await backend.del(idFor(i))
   await backend.del(legitId)
+})
+
+test('an existing slot cannot grow the in-memory store past its byte cap', () => {
+  // Each test file shares the module-level memory store, so run this in a
+  // child with a small cap and a fresh process for a deterministic byte count.
+  const script = `
+    import { memStore } from './server/syncStore.mjs'
+    const backend = memStore({ maxBytes: 1200, maxRows: 10 })
+    const id = 'cap-test-slot-01'
+    const secretHash = 'h'
+    await backend.putFull({ id, secretHash, payload: { encrypted: 'x' }, storeVersion: 18, exportVersion: 4, seq: 1, baseSeq: 1, keepChats: true, chatStore: true })
+    const before = await backend.get(id)
+    let refused = false
+    try { await backend.putMessages(id, [{ chatId: 'c1', id: 'm1', body: { encrypted: 'y'.repeat(4000) }, ord: 0, at: 1 }], 2) }
+    catch (e) { refused = e.code === 'store_full' && e.status === 503 }
+    if (!refused) throw Error('oversized update was accepted')
+    const after = await backend.get(id)
+    if (after.messages.size !== 0) throw Error('failed update mutated the stored row')
+    if (JSON.stringify(after.payload) !== JSON.stringify(before.payload)) throw Error('failed update changed the payload')
+    let deltaRefused = false
+    try { await backend.putDelta(id, 2, { big: 'x'.repeat(4000) }) }
+    catch (e) { deltaRefused = e.code === 'store_full' && e.status === 503 }
+    if (!deltaRefused) throw Error('oversized delta was accepted')
+    await backend.putMessages(id, [{ chatId: 'c1', id: 'm1', body: { encrypted: 'y' }, ord: 0, at: 1 }], 2)
+    console.log('ok')
+  `
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout.trim(), 'ok')
 })
 
 test('syncBackend uses memory without DATABASE_URL and surfaces query failures', async () => {

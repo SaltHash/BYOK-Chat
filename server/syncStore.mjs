@@ -51,10 +51,11 @@ function pruneExpired(now = Date.now()) {
     if (entry && now - (entry.row.updatedAt ?? 0) > MEM_ROW_TTL_MS) forget(id)
   }
 }
-function assertSlotForNewRecord(id, bytes) {
+function assertSlotForRecord(id, bytes, maxRows, maxBytes) {
   pruneExpired()
-  if (mem.has(id)) return
-  if (mem.size >= MEM_MAX_ROWS || memBytes + bytes > MEM_MAX_BYTES) throw storeCapacityError()
+  const previous = mem.get(id)?.bytes ?? 0
+  if (!mem.has(id) && mem.size >= maxRows) throw storeCapacityError()
+  if (memBytes - previous + bytes > maxBytes) throw storeCapacityError()
 }
 
 /* One pull page, per row kind. The protocol layer (sync.mjs) trims every page
@@ -123,7 +124,9 @@ async function mapLimit(items, fn, limit = SYNC_WRITE_CONCURRENCY) {
   }))
 }
 
-export function memStore() {
+export function memStore(options = {}) {
+  const maxRows = Number.isFinite(options.maxRows) ? Math.max(1, Math.floor(options.maxRows)) : MEM_MAX_ROWS
+  const maxBytes = Number.isFinite(options.maxBytes) ? Math.max(0, Math.floor(options.maxBytes)) : MEM_MAX_BYTES
   return {
     kind: 'memory',
     /** Full read, kept for tests and migration tooling. Handlers use meta(). */
@@ -172,10 +175,11 @@ export function memStore() {
         chats: row.chats instanceof Map ? row.chats : new Map(),
         messages: row.messages instanceof Map ? row.messages : new Map(),
       })
-      assertSlotForNewRecord(row.id, recordBytes(next))
+      const bytes = recordBytes(next)
+      assertSlotForRecord(row.id, bytes, maxRows, maxBytes)
       forget(row.id)
-      mem.set(row.id, { row: next, bytes: recordBytes(next) })
-      memBytes += recordBytes(next)
+      mem.set(row.id, { row: next, bytes })
+      memBytes += bytes
       return next
     },
     async putFull({ id, secretHash, payload, storeVersion, exportVersion, seq, baseSeq, keepChats, chatStore, expectSeq = null }) {
@@ -203,25 +207,28 @@ export function memStore() {
         chats: keepChats ? (previous?.chats ?? new Map()) : new Map(),
         messages: keepChats ? (previous?.messages ?? new Map()) : new Map(),
       })
-      assertSlotForNewRecord(id, recordBytes(next))
+      const bytes = recordBytes(next)
+      assertSlotForRecord(id, bytes, maxRows, maxBytes)
       forget(id)
-      mem.set(id, { row: next, bytes: recordBytes(next) })
-      memBytes += recordBytes(next)
+      mem.set(id, { row: next, bytes })
+      memBytes += bytes
       return next
     },
     async putDelta(id, seq, delta, meta = {}, expectSeq = null) {
       const entry = mem.get(id)
       if (!entry) return null
       if (expectSeq != null && entry.row.seq !== expectSeq) return null
-      entry.row.deltas.push({ seq, delta })
+      const deltas = [...entry.row.deltas, { seq, delta }]
+      const bytes = recordBytes({ ...entry.row, deltas })
+      assertSlotForRecord(id, bytes, maxRows, maxBytes)
+      entry.row.deltas = deltas
       entry.row.seq = seq
       if (meta.storeVersion != null) entry.row.storeVersion = meta.storeVersion
       if (meta.exportVersion != null) entry.row.exportVersion = meta.exportVersion
       if (typeof meta.chatStore === 'boolean') entry.row.chatStore = meta.chatStore
       entry.row.updatedAt = meta.updatedAt ?? Date.now()
-      memBytes -= entry.bytes
-      entry.bytes = recordBytes(entry.row)
-      memBytes += entry.bytes
+      memBytes += bytes - entry.bytes
+      entry.bytes = bytes
       return entry.row.deltas.length
     },
     /** Chat-only push: advance the slot sequence without a settings delta. */
@@ -239,9 +246,10 @@ export function memStore() {
     async putChats(id, rows, seq) {
       const entry = mem.get(id)
       if (!entry) return
+      const chats = new Map(entry.row.chats)
       for (const row of rows) {
-        const previous = entry.row.chats.get(row.id)
-        entry.row.chats.set(row.id, {
+        const previous = chats.get(row.id)
+        chats.set(row.id, {
           chatId: row.id,
           // A message-only change carries no metadata; keep the stored title
           // instead of replacing it with an empty object.
@@ -253,17 +261,20 @@ export function memStore() {
           ...(row.deleted ? { deleted: true, meta: {}, order: [] } : {}),
         })
       }
-      memBytes -= entry.bytes
-      entry.bytes = recordBytes(entry.row)
-      memBytes += entry.bytes
+      const bytes = recordBytes({ ...entry.row, chats })
+      assertSlotForRecord(id, bytes, maxRows, maxBytes)
+      entry.row.chats = chats
+      memBytes += bytes - entry.bytes
+      entry.bytes = bytes
     },
     async putMessages(id, rows, seq) {
       const entry = mem.get(id)
       if (!entry) return
+      const messages = new Map(entry.row.messages)
       for (const row of rows) {
         const key = msgKey(row.chatId, row.id)
-        const previous = entry.row.messages.get(key)
-        entry.row.messages.set(key, {
+        const previous = messages.get(key)
+        messages.set(key, {
           chatId: row.chatId,
           id: row.id,
           body: row.deleted ? {} : (row.body ?? {}),
@@ -275,31 +286,38 @@ export function memStore() {
           deleted: row.deleted === true,
         })
       }
-      memBytes -= entry.bytes
-      entry.bytes = recordBytes(entry.row)
-      memBytes += entry.bytes
+      const bytes = recordBytes({ ...entry.row, messages })
+      assertSlotForRecord(id, bytes, maxRows, maxBytes)
+      entry.row.messages = messages
+      memBytes += bytes - entry.bytes
+      entry.bytes = bytes
     },
     async delChats(id, chatIds, seq) {
       const entry = mem.get(id)
       if (!entry) return
+      const chats = new Map(entry.row.chats)
+      const messages = new Map(entry.row.messages)
       for (const chatId of chatIds) {
-        entry.row.chats.set(chatId, { chatId, meta: {}, order: [], seq, at: Date.now(), deleted: true })
-        for (const key of [...entry.row.messages.keys()]) {
-          if (entry.row.messages.get(key)?.chatId === chatId) entry.row.messages.delete(key)
+        chats.set(chatId, { chatId, meta: {}, order: [], seq, at: Date.now(), deleted: true })
+        for (const key of [...messages.keys()]) {
+          if (messages.get(key)?.chatId === chatId) messages.delete(key)
         }
       }
-      memBytes -= entry.bytes
-      entry.bytes = recordBytes(entry.row)
-      memBytes += entry.bytes
+      const bytes = recordBytes({ ...entry.row, chats, messages })
+      assertSlotForRecord(id, bytes, maxRows, maxBytes)
+      entry.row.chats = chats
+      entry.row.messages = messages
+      memBytes += bytes - entry.bytes
+      entry.bytes = bytes
     },
     async delChatRows(id) {
       const entry = mem.get(id)
       if (!entry) return
       entry.row.chats.clear()
       entry.row.messages.clear()
-      memBytes -= entry.bytes
-      entry.bytes = recordBytes(entry.row)
-      memBytes += entry.bytes
+      const bytes = recordBytes(entry.row)
+      memBytes += bytes - entry.bytes
+      entry.bytes = bytes
     },
     async del(id) {
       forget(id)
