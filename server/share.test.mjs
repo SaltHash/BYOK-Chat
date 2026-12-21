@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { sanitizeSharedChat, handleShareCreate, handleShareGet, handleShareUpdate } from './share.mjs'
 import { memStore } from './shareStore.mjs'
 
@@ -83,4 +84,30 @@ test('updates require the owner token, can flip privacy and content, and omittin
   const publicAgain = await handleShareGet(created.id, backend)
   assert.equal(publicAgain.msgs[0].t, 'secret v2')
   assert.equal(publicAgain.private, false)
+})
+
+test('an existing share cannot grow the in-memory store past its byte cap', () => {
+  const script = `
+    const { memStore } = await import('./server/shareStore.mjs')
+    const store = memStore({ maxRows: 4, maxBytes: 900 })
+    await store.put('existing', { title: 'small', msgs: [{ r: 'user', t: 'x'.repeat(100) }] })
+    let refused = null
+    try { await store.put('existing', { title: 'big', msgs: [{ r: 'user', t: 'x'.repeat(2000) }] }) }
+    catch (e) { refused = { code: e.code, status: e.status } }
+    const kept = await store.get('existing')
+    await store.put('existing', { title: 'smaller', msgs: [{ r: 'user', t: 'ok' }] })
+    const after = await store.get('existing')
+    for (let i = 0; i < 3; i++) await store.put('row' + i, { n: i })
+    let rowRefused = null
+    try { await store.put('extra', { n: 99 }) }
+    catch (e) { rowRefused = e.code }
+    console.log(JSON.stringify({ refused, kept: kept?.payload?.title, after: after?.payload?.title, rowRefused }))
+  `
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  const out = JSON.parse(result.stdout.trim())
+  assert.deepEqual(out.refused, { code: 'store_full', status: 503 })
+  assert.equal(out.kept, 'small')
+  assert.equal(out.after, 'smaller')
+  assert.equal(out.rowRefused, 'store_full')
 })

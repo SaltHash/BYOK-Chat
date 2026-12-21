@@ -21,7 +21,9 @@ export const shareCapacityError = () => {
   return e
 }
 
-export function memStore() {
+export function memStore(limits = {}) {
+  const maxRows = Number.isFinite(limits?.maxRows) ? Math.max(1, Number(limits.maxRows)) : MEM_MAX_ROWS
+  const maxBytes = Number.isFinite(limits?.maxBytes) ? Math.max(0, Number(limits.maxBytes)) : MEM_MAX_BYTES
   return {
     kind: 'memory',
     async get(id) {
@@ -34,9 +36,12 @@ export function memStore() {
     async put(id, payload, meta = {}) {
       const bytes = payloadBytes(payload)
       const existing = mem.get(id)
-      // Refuse NEW rows at the cap instead of evicting live shares (audit
-      // F10); updates to an existing share always land.
-      if (!existing && (mem.size >= MEM_MAX_ROWS || memBytes + bytes > MEM_MAX_BYTES)) throw shareCapacityError()
+      // Refuse a write that would grow this slot or the store past its caps,
+      // leaving the stored row unchanged. The row cap only applies to NEW
+      // rows so existing shares stay updateable (audit F10); an update must
+      // still respect the byte cap or many large updates could exhaust memory.
+      if (!existing && mem.size >= maxRows) throw shareCapacityError()
+      if (memBytes - (existing?.bytes ?? 0) + bytes > maxBytes) throw shareCapacityError()
       if (existing) memBytes -= existing.bytes
       mem.delete(id)
       mem.set(id, { payload, createdAt: Date.now(), private: meta.private === true, tokenHash: String(meta.tokenHash ?? ''), bytes })
