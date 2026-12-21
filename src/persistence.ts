@@ -260,7 +260,11 @@ const writtenShards = new Map<string, string>()
 // not allow that partial state to replace the saved index while boot is still
 // checking it, especially when recovery has to stop.
 let bootWritesBlocked = typeof window !== 'undefined'
-export function allowPersistWritesAfterBoot(): void { bootWritesBlocked = false }
+/** Release the boot gate. The first save after boot must be a full snapshot:
+ *  recovery writes were dropped while blocked but still set `lastPersistValue`,
+ *  so an unchanged chats reference would otherwise take the settings-delta fast
+ *  path and copy the old stored index instead of the repaired chats. */
+export function allowPersistWritesAfterBoot(): void { bootWritesBlocked = false; lastPersistValue = null }
 
 export type ShardPlan = {
   main: string

@@ -125,3 +125,23 @@ test('a new chat row that cannot be written is kept out of the index and in the 
     persistStorage.removeItem('byok.v1');
     if (values.has('byok.v1:backup')) throw Error('main record mirror survived clear');`)
 })
+
+test('the first save after boot persists recovered chats instead of reusing a damaged index', async () => {
+  await child(shim + `
+    const chat = (id) => ({ id, msgs: [{ id: id + '-m', r: 'user', t: 'hi ' + id }] });
+    values.set('byok.v1:chat:a', JSON.stringify(chat('a')));
+    values.set('byok.v1:chat:b', JSON.stringify(chat('b')));
+    values.set('byok.v1', JSON.stringify({ version: 40, state: { prefs: { showBy: true }, __byokSharded: true, __byokChatIds: 'bad-index', chats: [] } }));
+    const recovered = { version: 40, state: { prefs: { showBy: true }, chats: [chat('a'), chat('b')], workspaces: {} } };
+    persistStorage.setItem('byok.v1', recovered);
+    persistStorage.flush();
+    allowPersistWritesAfterBoot();
+    persistStorage.setItem('byok.v1', { version: 40, state: { prefs: { showBy: true }, chats: recovered.state.chats, workspaces: recovered.state.workspaces } });
+    persistStorage.flush();
+    const mainRaw = values.get('byok.v1');
+    const main = JSON.parse(mainRaw).state;
+    if (JSON.stringify(main.__byokChatIds) !== '["a","b"]') throw Error('repaired index was not saved: ' + mainRaw);
+    const { joinPersistShards } = await import('./src/persistence.ts');
+    const joined = JSON.parse(joinPersistShards(mainRaw, k => values.get(k) ?? null));
+    if (joined.state.chats.map(c => c.id).join(',') !== 'a,b') throw Error('recovered chats were lost on next load');`)
+})
