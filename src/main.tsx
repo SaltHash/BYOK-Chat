@@ -60,7 +60,7 @@ void Promise.resolve()
     // being inspected; then persist the fully hydrated state instead.
     try { persistStorage.flush() } catch { /* storage unavailable */ }
     allowPersistWritesAfterBoot()
-    try { useS.setState({}) } catch { /* storage unavailable */ }
+    try { useS.setState({}); persistStorage.flush() } catch { /* storage unavailable */ }
     // First run with permanent statistics: adopt the attempts already saved on
     // this device, so old chats keep counting even after they are deleted.
     try { useS.getState().seedUsageHistory() } catch { /* statistics are best-effort */ }
