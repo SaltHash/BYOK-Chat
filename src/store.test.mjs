@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { DEFAULT_PREFS, useS } from './store.ts'
 
 const mk = (id) => ({ id, title: id, msgs: [] })
+const { pruneChatForPersist } = await import('./persistence.ts')
+const { restoreAttachmentBytes } = await import('./storage/boot.ts')
 const seed = () => useS.setState({ chats: [mk('a'), mk('b')], chat: 'a', draft: '', drafts: {} })
 
 /* A half-typed message belongs to the chat it was typed in: switching chats
@@ -224,4 +226,24 @@ test('chatOp clear wipes messages, compaction, bookmarks, forks, queued turns an
   assert.equal(s().busy, false)
   assert.equal(s().queued.a, undefined)
   assert.equal(s().revert, null)
+})
+
+/* Editing a message gives it a fresh id; its uploaded file bytes must be
+ * stored under that new id too, or the next reload has metadata only. */
+test('editing a message with an attachment keeps its bytes for the new message id', async () => {
+  const s = () => useS.getState()
+  useS.setState({
+    chats: [{ id: 'a', title: 'a', msgs: [{ id: 'old-msg', r: 'user', t: 'look', att: [{ name: 'scan.pdf', kind: 'pdf', size: '1 KB', data: 'PDFBYTES' }] }] }],
+    chat: 'a', draft: '', drafts: {}, busy: false, busyChats: {}, queued: {}, revert: null, undo: null,
+    eps: [{ id: 'e1', name: 'Test', type: 'openai', url: 'https://api.example.com', key: '', model: 'm', models: ['m', 'm1'], on: true }],
+  })
+  assert.equal(s().editMsg('old-msg', 'edited'), true)
+  s().stopAll()
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  const edited = s().chats[0].msgs.find((m) => m.t === 'edited')
+  assert.ok(edited && edited.id !== 'old-msg')
+  const saved = pruneChatForPersist({ id: 'a', msgs: [edited] })
+  assert.equal('data' in saved.msgs[0].att[0], false)
+  assert.equal(await restoreAttachmentBytes([saved]), 1)
+  assert.equal(saved.msgs[0].att[0].data, 'PDFBYTES')
 })

@@ -4202,6 +4202,9 @@ export const useS = create<S>()(
           // being moved into, not to the edited message itself.
           delete um.fork
           { const pre = plan(s, um); if (pre.err) { set({ notice: pre.err }); return false } }
+          // The edit gets a fresh id, so its attachment bytes must be stored
+          // under that id too or boot cannot restore them after a reload.
+          if (um.att?.some((a) => a.data || a.text)) void persistAttachmentBytes(um.id, um.att).catch(() => {})
           // A handoff summarizes messages at or before its anchor. Editing one
           // of those makes the memo stale, and keeping it would hide the edit
           // from the model, so drop the handoff and rebuild it next time.
