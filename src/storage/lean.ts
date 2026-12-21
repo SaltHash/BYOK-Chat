@@ -90,6 +90,13 @@ export function leanCall(value: unknown, opts: LeanMessageOptions = {}): Obj | n
   const argChars = Math.max(0, Number(opts.toolArgChars ?? 0) || 0)
   if (resultChars > 0 && typeof value.result === 'string') out.result = clip(value.result, resultChars)
   if (argChars > 0 && typeof value.arguments === 'string') out.arguments = clip(value.arguments, argChars)
+  // Generated images/files are stored as durable blobs and named only by a
+  // token in the tool result. Keep those small tokens when the result payload
+  // itself is dropped, so the reply can still find its media after a reload.
+  if (opts.keepRecallStub && typeof value.result === 'string') {
+    const refs = [...new Set(value.result.match(/\[(?:image:img-|file:file-)[A-Za-z0-9_-]{1,80}\]/g) ?? [])].slice(0, 16)
+    if (refs.length) out.refs = refs
+  }
   // Recall needs to survive the save that drops the result: name, truncated
   // arguments (each value cut at 100 chars by toolRecall) and the dropped
   // size, never the text itself. Recall calls are skipped: they carry their

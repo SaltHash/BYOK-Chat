@@ -67,11 +67,13 @@ export const imageRefsFrom = (text: string): string[] => {
   return out
 }
 
-/** Image ids referenced by a message's tool rounds. */
-export const imageRefsFromRounds = (rounds?: { calls: { result?: string }[] }[] | null): string[] => {
+/** Image ids referenced by a message's tool rounds. `refs` carries the saved
+ *  reference tokens when the full tool result is dropped from storage. */
+export const imageRefsFromRounds = (rounds?: { calls: { result?: string; refs?: string[] }[] }[] | null): string[] => {
   const out: string[] = []
   for (const round of rounds ?? []) for (const call of round.calls ?? []) {
-    for (const id of imageRefsFrom(call?.result ?? '')) if (!out.includes(id)) out.push(id)
+    const text = `${call?.result ?? ''}${call?.refs?.length ? ` ${call.refs.join(' ')}` : ''}`
+    for (const id of imageRefsFrom(text)) if (!out.includes(id)) out.push(id)
   }
   return out
 }
