@@ -2,7 +2,8 @@ import type { StateStorage, StorageValue } from 'zustand/middleware'
 import { extractCitedIds } from './citations'
 import { attachFlushOnHide, createCoalescedPersistStorage, type CoalescedPersistStorage } from './storage/coalesce'
 import { leanChat } from './storage/lean'
-import { stripVaultSecrets, vaultArmed } from './storage/keyVault'
+import { MAIN_BACKUP_KEY, stripVaultSecrets, vaultArmed } from './storage/keyVault'
+export { MAIN_BACKUP_KEY }
 
 export const QUOTA_FLAG = 'byok.v1:quota-full'
 /** Sync opt-in for conversations; read by App without loading the sync runtime. */
@@ -349,6 +350,31 @@ export function compactChatForQuota(chat: unknown, keep = 80): unknown {
   }
 }
 
+/** Remove chats whose new row could not be stored from the main record's id
+ *  index and embed a compact copy in the main record, so a failed quota write
+ *  cannot leave the index pointing at a missing row or lose the chat outright.
+ *  Pure; returns the input unchanged when it cannot be parsed. */
+export function shieldUnwrittenChats(mainRaw: string, failed: { id: string; chat: unknown }[]): string {
+  if (!failed.length) return mainRaw
+  try {
+    const parsed: any = JSON.parse(mainRaw)
+    const envelope = parsed?.state && typeof parsed.state === 'object'
+    const state: Record<string, any> = envelope ? parsed.state : parsed
+    if (!state || typeof state !== 'object') return mainRaw
+    const drop = new Set(failed.map((x) => x.id))
+    const ids = Array.isArray(state[SHARD_IDS]) ? (state[SHARD_IDS] as unknown[]).filter((id) => typeof id !== 'string' || !drop.has(id)) : []
+    const embedded = Array.isArray(state.chats) ? state.chats : []
+    const next: Record<string, unknown> = { ...state, [SHARD_IDS]: ids, chats: [...embedded, ...failed.map((x) => compactChatForQuota(x.chat))] }
+    return JSON.stringify(envelope ? { ...parsed, state: next } : next)
+  } catch { return mainRaw }
+}
+
+/** Keep a mirror of the small main record for boot recovery when the primary
+ *  row is missing or unreadable. Best-effort: quota pressure keeps the old copy. */
+function writeMainBackup(text: string): void {
+  try { localStorage.setItem(MAIN_BACKUP_KEY, text) } catch { /* keep the previous mirror */ }
+}
+
 const rawStorage: StateStorage = {
   getItem: (k: string) => {
     try {
@@ -368,7 +394,7 @@ const rawStorage: StateStorage = {
     // undefined and the unlock path has a place to put the real one.
     const stored = vaultArmed() ? stripVaultSecrets(v) : v
     const plan = planPersistShards(stored)
-    if (!plan) { try { localStorage.setItem(k, stored); localStorage.removeItem(QUOTA_FLAG) } catch { /* leave the old copy */ } return }
+    if (!plan) { try { localStorage.setItem(k, stored); writeMainBackup(stored); localStorage.removeItem(QUOTA_FLAG) } catch { /* leave the old copy */ } return }
     let quota = false
     // Reserve the recovery marker before touching any shard. If the browser
     // cannot write even this, keep the previous snapshot untouched.
@@ -376,6 +402,7 @@ const rawStorage: StateStorage = {
     catch { reportStorageFailure(); return }
     const previousMain = localStorage.getItem(k)
     const previousIds: string[] = (() => { try { const parsed = JSON.parse(previousMain ?? '{}'); const state = parsed.state ?? parsed; return Array.isArray(state.__byokChatIds) ? state.__byokChatIds.filter((id: unknown): id is string => typeof id === 'string') : [] } catch { return [] } })()
+    const failedNew: { id: string; chat: unknown }[] = []
     for (const write of plan.writes) {
       try { localStorage.setItem(write.key, write.value); writtenShards.set(write.key, write.value) }
       catch (x) {
@@ -383,11 +410,18 @@ const rawStorage: StateStorage = {
         quota = true
         const smaller = JSON.stringify(compactChatForQuota(write.chat))
         try { localStorage.setItem(write.key, smaller); writtenShards.set(write.key, smaller) }
-        catch { /* keep the previous shard; durable has the full copy */ }
+        catch {
+          // An existing row stays (older copy) and remains indexed; a brand-new
+          // chat with no row must not be named by the index.
+          let hasPrevious = false
+          try { hasPrevious = localStorage.getItem(write.key) != null } catch { /* treat as absent */ }
+          if (!hasPrevious) failedNew.push({ id: write.key.slice(CHAT_SHARD_PREFIX.length), chat: write.chat })
+        }
       }
     }
+    const mainText = failedNew.length ? shieldUnwrittenChats(plan.main, failedNew) : plan.main
     let mainWritten = false
-    try { localStorage.setItem(k, plan.main); mainWritten = true }
+    try { localStorage.setItem(k, mainText); mainWritten = true; writeMainBackup(mainText) }
     catch (x) {
       if (!isQuotaError(x)) throw x
       quota = true
@@ -399,6 +433,7 @@ const rawStorage: StateStorage = {
     // "missing" chats that were never really gone and report a repair.
     if (mainWritten) {
       const retained = new Set(plan.index)
+      for (const failed of failedNew) retained.delete(failed.id)
       const deleted = new Set([...plan.deletes, ...previousIds.filter(id => !retained.has(id)).map(id => CHAT_SHARD_PREFIX + id)])
       for (const key of deleted) { try { localStorage.removeItem(key) } catch { /* ignore */ } writtenShards.delete(key) }
     }
@@ -407,6 +442,7 @@ const rawStorage: StateStorage = {
   removeItem: (k: string) => {
     try {
       localStorage.removeItem(k)
+      localStorage.removeItem(MAIN_BACKUP_KEY)
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i)
         if (!key) continue
@@ -448,8 +484,9 @@ function writeSettingsDelta(name: string, value: StorageValue<any>): boolean {
     const out = envelope
       ? { ...parsed, version: value.version ?? parsed.version, state: next }
       : next
-    const text = JSON.stringify(out)
-    localStorage.setItem(name, vaultArmed() ? stripVaultSecrets(text) : text)
+    const text = vaultArmed() ? stripVaultSecrets(JSON.stringify(out)) : JSON.stringify(out)
+    localStorage.setItem(name, text)
+    writeMainBackup(text)
     return true
   } catch { return false }
 }
