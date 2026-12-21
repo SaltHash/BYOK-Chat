@@ -525,8 +525,10 @@ export function keepLocalCredentials(local: Obj, incoming: Obj): Obj {
     if (restored) out.codeRun = { ...incomingCodeRun, sandbox }
   }
   // A local MCP server's env values are blanked on the way out too, so adopt
-  // the incoming shape but keep this device's values for the same keys.
-  if (Array.isArray(incoming.mcps) && Array.isArray(local.mcps)) {
+  // the incoming shape but keep this device's values for the same keys. Read
+  // from `out.mcps` (already restored above) so headers survive this pass, and
+  // create `env` when the remote omitted it instead of dropping local values.
+  if (Array.isArray(out.mcps) && Array.isArray(local.mcps)) {
     const envById = new Map<string, Record<string,string>>()
     for (const item of asArr(local.mcps)) {
       const x = asObj(item)
@@ -535,10 +537,10 @@ export function keepLocalCredentials(local: Obj, incoming: Obj): Obj {
       if (Object.keys(values).length) envById.set(x.id, values)
     }
     if (envById.size) {
-      out.mcps = asArr(incoming.mcps).map((item) => {
+      out.mcps = asArr(out.mcps).map((item) => {
         const x = asObj(item)
         const kept = typeof x.id === 'string' ? envById.get(x.id) : undefined
-        if (!kept || !x.env || typeof x.env !== 'object') return item
+        if (!kept) return item
         const env = { ...asObj(x.env) }
         for (const [key, value] of Object.entries(kept)) if (!env[key]) env[key] = value
         return { ...x, env }

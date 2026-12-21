@@ -153,7 +153,9 @@ export function buildExportPayload(
         data.codeRun = {
           ...(codeRun as Record<string, unknown>),
           sandbox: Object.fromEntries(Object.entries(sandbox as Record<string, unknown>).map(([id, cfg]) => {
-            const clean = { ...(cfg && typeof cfg === 'object' && !Array.isArray(cfg) ? cfg as Record<string, unknown> : {}) }
+            // `sandbox.provider` is a selector string, not a provider config.
+            if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return [id, cfg]
+            const clean = { ...(cfg as Record<string, unknown>) }
             if ('key' in clean) clean.key = ''
             if ('apiKey' in clean) clean.apiKey = ''
             return [id, clean]

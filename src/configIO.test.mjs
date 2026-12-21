@@ -34,16 +34,18 @@ test('a keyless export blanks endpoint headers and sandbox provider keys too', (
     mcps: [],
     tools: {},
     search: normSearch({}),
-    codeRun: { on: true, sandbox: { piston: { key: 'sb-secret', endpoint: '' }, e2b: { apiKey: 'e2b-secret' } } },
+    codeRun: { on: true, sandbox: { provider: 'piston', piston: { key: 'sb-secret', endpoint: '' }, e2b: { apiKey: 'e2b-secret' } } },
   }
   const keyless = buildExportPayload({ ...state, mcps: [] }, { ...OFF, eps: true, tools: true }, false, (v) => ({ skills: v }), normSearch)
   assert.equal(keyless.eps[0].key, '')
   assert.equal(keyless.eps[0].headers, '')
+  assert.equal(keyless.codeRun.sandbox.provider, 'piston')
   assert.equal(keyless.codeRun.sandbox.piston.key, '')
   assert.equal(keyless.codeRun.sandbox.e2b.apiKey, '')
   const full = buildExportPayload({ ...state, mcps: [] }, { ...OFF, eps: true, tools: true }, true, (v) => ({ skills: v }), normSearch)
   assert.equal(full.eps[0].key, 'sk-ep')
   assert.equal(full.eps[0].headers, 'Authorization: Bearer ep-header')
+  assert.equal(full.codeRun.sandbox.provider, 'piston')
   assert.equal(full.codeRun.sandbox.piston.key, 'sb-secret')
   assert.equal(full.codeRun.sandbox.e2b.apiKey, 'e2b-secret')
 })

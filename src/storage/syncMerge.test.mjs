@@ -100,6 +100,26 @@ test('a pulled copy without credentials never erases endpoint headers, sandbox k
   assert.equal(adopted.settings.eps[0].name, 'Renamed')
 })
 
+test('a pulled copy without MCP env keeps local headers and env, even when remote omits env', () => {
+  const local = empty({ settings: { mcps: [
+    { id: 'm1', name: 'One', headers: 'Authorization: Bearer local-secret', env: { API_KEY: 'env-secret' } },
+    { id: 'm2', name: 'Two', headers: 'Authorization: Bearer two', env: { TOKEN: 'two-secret' } },
+  ] } })
+  const remote = empty({ settings: { mcps: [
+    { id: 'm1', name: 'One renamed', headers: '', env: { API_KEY: '' } },
+    { id: 'm2', name: 'Two renamed', headers: '' },
+  ] } })
+  for (const mode of ['merge', 'remote']) {
+    const out = mergeSyncData(local, remote, mode)
+    const one = out.settings.mcps.find((m) => m.id === 'm1')
+    const two = out.settings.mcps.find((m) => m.id === 'm2')
+    assert.equal(one.headers, 'Authorization: Bearer local-secret', mode)
+    assert.deepEqual(one.env, { API_KEY: 'env-secret' }, mode)
+    assert.equal(two.headers, 'Authorization: Bearer two', mode)
+    assert.deepEqual(two.env, { TOKEN: 'two-secret' }, mode)
+  }
+})
+
 test('a new chat stays open when a remote snapshot arrives', () => {
   const local = empty({ chats: [chat('a', 100), chat('b', 200)], settings: { chat: '' } })
   const remote = empty({ chats: [chat('b', 200)], settings: { chat: 'b' } })
