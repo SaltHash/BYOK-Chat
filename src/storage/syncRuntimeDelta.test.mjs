@@ -31,6 +31,7 @@ const TOKEN_M = tokenFor('mnopqrstuvwxyz01')
 const TOKEN_O = tokenFor('opqrstuvwxyz0123')
 const TOKEN_P = tokenFor('pqrstuvwxyz01234')
 const TOKEN_Q = tokenFor('qrstuvwxyz012345')
+const TOKEN_N = tokenFor('nopqrstuvwxyz012')
 
 const request = (url, init = {}) => ({
   method: init.method ?? 'GET',
@@ -556,6 +557,50 @@ test('a different slot does not inherit the previous slot chat policy', () => {
     setSyncToken(TOKEN_B)
     assert.equal(chatStoreForPush(), undefined, 'turn-off must not follow to a new slot')
   } finally { setSyncToken(previous) }
+})
+
+test('linking to a settings-only slot keeps local chats even when chat storage was enabled here', async () => {
+  const backend = memStore(); const restore = installFetch(backend); const previous = getSyncToken()
+  try {
+    setSyncToken(TOKEN_N); resetSyncBaseline()
+    setSyncChats(true)
+    useS.setState({
+      chats: [{ id: 'local-only', title: 'Local', msgs: [{ id: 'm1', r: 'user', t: 'mine', at: 1 }] }],
+      workspaces: {}, selectedRevision: {}, chat: 'local-only', themeMode: 'light',
+    })
+    const { id, secret } = parseToken(TOKEN_N)
+    const snapshot = { v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [], workspaces: {}, selectedRevision: {} }
+    await backend.putFull({ id, secretHash: sha256Hex(secret), payload: await encryptSyncPayload(snapshot, TOKEN_N), storeVersion: 18, exportVersion: 4, seq: 1, baseSeq: 1, keepChats: true, chatStore: false })
+    const remote = await fetchRemote(TOKEN_N)
+    await linkAndMerge(TOKEN_N, 'remote', remote.data, remote.seq)
+    const after = useS.getState()
+    assert.equal(after.themeMode, 'dark', 'the other device settings are adopted')
+    assert.deepEqual(after.chats.map((c) => c.id), ['local-only'], 'a settings-only slot cannot delete local chats')
+    assert.equal(after.chats[0].msgs[0].t, 'mine')
+  } finally { restore(); setSyncChats(false); setSyncToken(previous); resetSyncBaseline() }
+})
+
+test('linking to a chat-storing slot still adopts its conversations when chat storage is enabled', async () => {
+  const backend = memStore(); const restore = installFetch(backend); const previous = getSyncToken()
+  try {
+    setSyncToken(TOKEN_O); resetSyncBaseline()
+    setSyncChats(true)
+    useS.setState({
+      chats: [{ id: 'local-only', title: 'Local', msgs: [{ id: 'm1', r: 'user', t: 'mine', at: 1 }] }],
+      workspaces: {}, selectedRevision: {}, chat: 'local-only', themeMode: 'light',
+    })
+    const { id, secret } = parseToken(TOKEN_O)
+    const snapshot = { v: 4, storeVersion: 18, settings: { themeMode: 'dark' }, chats: [], workspaces: {}, selectedRevision: {} }
+    await backend.putFull({ id, secretHash: sha256Hex(secret), payload: await encryptSyncPayload(snapshot, TOKEN_O), storeVersion: 18, exportVersion: 4, seq: 1, baseSeq: 1, keepChats: true, chatStore: true })
+    await backend.putChats(id, [{ chatId: 'remote-chat', meta: await encryptChatPart({ id: 'remote-chat', title: 'Remote' }, TOKEN_O, 'chat'), order: ['rm1'], at: 1, seq: 1 }], 1)
+    await backend.putMessages(id, [{ chatId: 'remote-chat', id: 'rm1', ord: 0, at: 1, body: await encryptChatPart({ id: 'rm1', r: 'user', t: 'other device', at: 1 }, TOKEN_O, 'message') }], 1)
+    const remote = await fetchRemote(TOKEN_O)
+    await linkAndMerge(TOKEN_O, 'remote', remote.data, remote.seq)
+    const after = useS.getState()
+    assert.equal(after.themeMode, 'dark')
+    assert.deepEqual(after.chats.map((c) => c.id), ['remote-chat'])
+    assert.equal(after.chats[0].msgs[0].t, 'other device')
+  } finally { restore(); setSyncChats(false); setSyncToken(previous); resetSyncBaseline() }
 })
 
 test('a device with no chat policy neither erases nor strips a slot that stores chats', async () => {

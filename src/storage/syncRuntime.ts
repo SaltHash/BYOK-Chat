@@ -771,10 +771,11 @@ async function linkAndMergeUnlocked(token: string, mode: 'merge' | 'remote' | 'l
   const local = readLocalData()
   if (mode === 'merge') recordSyncConflicts(detectChatConflicts(local.chats, remote.chats))
   const data = mergeSyncData(local, remote, mode)
-  // Chats are not stored unless the user opted in, so a remote snapshot from
-  // this slot cannot legitimately be empty of conversations while meaning
-  // "delete them here". Keep this device's chats when the store is off.
-  if (!getSyncChats() && mode === 'remote') data.chats = local.chats
+  // Chats are not stored unless the user opted in. A slot whose own policy
+  // says chats are off cannot mean "delete every conversation here", even
+  // when this device enabled chat storage for a previous slot and that flag
+  // survived the unlink. Keep local chats in that case too.
+  if (mode === 'remote' && (!getSyncChats() || knownSlotChats() === false)) data.chats = local.chats
   applySyncData(data)
   // "Use the other device" is exactly what the slot already holds: adopting it
   // needs no upload at all. The baseline is the remote state, so any local-only
