@@ -135,3 +135,46 @@ test('removing the vault writes the credentials back to disk', () => {
   assert.ok(text.includes('share-owner-live'), 'share token')
   assert.ok(text.includes('sandbox-live-key'), 'sandbox key')
 })
+
+/* A vault must survive a reload with the default sandbox state (`sandbox.provider`
+ * is a string next to the provider configs). Enabling, unlocking, locking and
+ * unlocking again must never turn the selector into an object or throw. Run in
+ * a child process so the store and vault modules start clean. */
+test('the vault keeps the sandbox provider selector through enable, unlock and lock', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const script = `
+    const values = new Map();
+    globalThis.localStorage = {
+      getItem: (k) => values.get(k) ?? null,
+      setItem: (k, v) => { values.set(k, String(v)) },
+      removeItem: (k) => { values.delete(k) },
+      key: (i) => [...values.keys()][i] ?? null,
+      get length() { return values.size },
+    };
+    const { useS } = await import('./src/store.ts');
+    const { vaultSecretsFrom } = await import('./src/storage/keyVault.ts');
+    const { disableVault, enableVault, lockVault, unlockVault } = await import('./src/storage/vaultRuntime.ts');
+    const { VAULT_OPTION_DEFAULTS } = await import('./src/storage/vaultKdf.ts');
+    const { persistStorage } = await import('./src/persistence.ts');
+    const PASS = 'correct horse battery';
+    const s = () => useS.getState();
+    if (typeof s().codeRun.sandbox.provider !== 'string') throw Error('default provider is not a string');
+    s().patch({ codeRun: { ...s().codeRun, sandbox: { ...s().codeRun.sandbox, provider: 'piston', piston: { ...s().codeRun.sandbox.piston, key: 'sbx-secret' } } } });
+    persistStorage.flush();
+    await enableVault(PASS, VAULT_OPTION_DEFAULTS);
+    const disk = JSON.parse(values.get('byok.v1')).state.codeRun.sandbox;
+    if (disk.provider !== 'piston') throw Error('strip changed provider: ' + JSON.stringify(disk.provider));
+    if (disk.piston.key !== '') throw Error('piston key was not blanked');
+    await unlockVault(PASS);
+    if (s().codeRun.sandbox.provider !== 'piston') throw Error('unlock changed provider');
+    lockVault();
+    if (s().codeRun.sandbox.provider !== 'piston') throw Error('lock changed provider: ' + JSON.stringify(s().codeRun.sandbox.provider));
+    await unlockVault(PASS);
+    if (s().codeRun.sandbox.provider !== 'piston') throw Error('unlock after lock changed provider');
+    if (s().codeRun.sandbox.piston.key !== 'sbx-secret') throw Error('piston key was not restored');
+    disableVault();
+    if (vaultSecretsFrom(s()).sandbox.piston !== 'sbx-secret') throw Error('disable lost the key');
+  `
+  const result = spawnSync(process.execPath, ['--import', './tests/register-loader.mjs', '--input-type=module', '-e', script], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+})

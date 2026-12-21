@@ -51,6 +51,23 @@ test('stripping blanks every sandbox key field without changing the config shape
   assert.deepEqual(stripped.state.codeRun.sandbox.piston, { key: '', base: 'x' })
 })
 
+test('stripping keeps the sandbox provider selector a string', () => {
+  const stripped = JSON.parse(stripVaultSecrets(payload({ codeRun: { sandbox: { provider: 'piston', piston: { key: 'sbx-secret', base: 'https://piston.example' }, e2b: { apiKey: 'e2b-secret' } } } })))
+  assert.equal(stripped.state.codeRun.sandbox.provider, 'piston')
+  assert.deepEqual(stripped.state.codeRun.sandbox.piston, { key: '', base: 'https://piston.example' })
+  assert.deepEqual(stripped.state.codeRun.sandbox.e2b, { apiKey: '' })
+})
+
+test('a seal in flight does not recreate a removed vault', async () => {
+  const secrets = vaultSecretsFrom(liveState())
+  const pending = sealVault(secrets, 'correct horse battery')
+  removeVault()
+  await assert.rejects(pending, /removed/)
+  assert.equal(vaultEnabled(), false)
+  assert.equal(vaultArmed(), false)
+  assert.equal(values.has(VAULT_KEY), false)
+})
+
 test('stripping leaves anything that is not a persist payload alone', () => {
   assert.equal(stripVaultSecrets('not json'), 'not json')
   assert.deepEqual(JSON.parse(stripVaultSecrets(JSON.stringify({ a: 1 }))), { a: 1 })

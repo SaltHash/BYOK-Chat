@@ -67,12 +67,15 @@ function mergeSecrets(secrets: VaultSecrets): void {
       ...(Object.keys(env).length ? { env } : {}),
     }
   })
-  const sandboxConfigs = s.codeRun.sandbox as unknown as Record<string, Record<string, unknown>>
+  const sandboxConfigs = s.codeRun.sandbox as unknown as Record<string, unknown>
   const sandbox = Object.fromEntries(Object.entries(sandboxConfigs).map(([provider, config]) => {
+    // `sandbox.provider` is a selector string, not a provider config.
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return [provider, config]
+    const cfg = config as Record<string, unknown>
     // E2B stores its key as `apiKey`; the other providers use `key`.
-    const field = 'apiKey' in config && !('key' in config) ? 'apiKey' : 'key'
-    const current = nonEmpty(config[field])
-    return [provider, { ...config, [field]: current ? config[field] : (secrets.sandbox[provider] ?? '') }]
+    const field = 'apiKey' in cfg && !('key' in cfg) ? 'apiKey' : 'key'
+    const current = nonEmpty(cfg[field])
+    return [provider, { ...cfg, [field]: current ? cfg[field] : (secrets.sandbox[provider] ?? '') }]
   })) as unknown as typeof s.codeRun.sandbox
   s.patch({
     eps: s.eps.map((ep) => {
@@ -178,8 +181,9 @@ export function lockVault(): void {
     shares: s.shares.map((share) => (share.token ? { ...share, token: '' } : share)),
     codeRun: {
       ...s.codeRun,
-      sandbox: Object.fromEntries(Object.entries(s.codeRun.sandbox as unknown as Record<string, Record<string, unknown>>).map(([provider, config]) => {
-        const cfg = { ...config }
+      sandbox: Object.fromEntries(Object.entries(s.codeRun.sandbox as unknown as Record<string, unknown>).map(([provider, config]) => {
+        if (!config || typeof config !== 'object' || Array.isArray(config)) return [provider, config]
+        const cfg = { ...(config as Record<string, unknown>) }
         if ('key' in cfg) cfg.key = ''
         if ('apiKey' in cfg) cfg.apiKey = ''
         return [provider, cfg]

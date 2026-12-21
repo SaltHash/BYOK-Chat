@@ -104,6 +104,8 @@ const emptySecrets = (): VaultSecrets => ({
 let armed = false
 /** Set by armVault(false) while removal writes the plain copy back. */
 let explicitOff = false
+/** Bumped by removeVault so a seal already in flight cannot write it back. */
+let vaultGeneration = 0
 
 function readRecord(): string | null {
   try { return localStorage.getItem(VAULT_KEY) } catch { return null }
@@ -243,7 +245,9 @@ export function stripVaultSecrets(raw: string): string {
       next.codeRun = {
         ...state.codeRun,
         sandbox: Object.fromEntries(Object.entries(sandbox).map(([provider, config]) => {
-          const cfg = { ...rec(config) }
+          // `sandbox.provider` is a selector string, not a provider config.
+          if (!config || typeof config !== 'object' || Array.isArray(config)) return [provider, config]
+          const cfg = { ...(config as Record<string, unknown>) }
           for (const field of SANDBOX_SECRET_FIELDS) if (field in cfg) cfg[field] = ''
           return [provider, cfg]
         })),
@@ -273,7 +277,9 @@ export function canonicalSecrets(secrets: VaultSecrets): string {
 export async function sealVault(secrets: VaultSecrets, passphrase: string, options: VaultOptions = liveOptions): Promise<void> {
   if (passphrase.length < VAULT_MIN_PASSPHRASE) throw Error(`Use at least ${VAULT_MIN_PASSPHRASE} characters for the vault passphrase.`)
   const o = normalizeVaultOptions(options)
+  const gen = vaultGeneration
   const record = await sealVaultEnvelope(JSON.stringify(secrets), passphrase, o)
+  if (gen !== vaultGeneration) throw Error('The vault was removed while it was being saved.')
   localStorage.setItem(VAULT_KEY, record)
   armed = true
   explicitOff = false
@@ -389,6 +395,7 @@ export function stripStoredSecrets(): void {
  *  credentials back first (`vaultRuntime.disableVault` proves it did), or they
  *  are gone. */
 export function removeVault(): void {
+  vaultGeneration++
   try { localStorage.removeItem(VAULT_KEY) } catch { /* ignore */ }
   armed = false
   explicitOff = false
