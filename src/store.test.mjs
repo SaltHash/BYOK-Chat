@@ -225,3 +225,56 @@ test('chatOp clear wipes messages, compaction, bookmarks, forks, queued turns an
   assert.equal(s().queued.a, undefined)
   assert.equal(s().revert, null)
 })
+
+/* Attachment bytes live in durable storage keyed by message id. Clearing,
+ * deleting, reverting or compacting a chat must drop the bytes of every
+ * message that leaves, including inactive branch paths. */
+test('clearing a chat drops attachment bytes from live and fork paths', async () => {
+  const s = () => useS.getState()
+  const { persistAttachmentBytes, blobIdFor } = await import('./storage/boot.ts')
+  const { blobGet } = await import('./storage/durable.ts')
+  const live = { name: 'live.txt', kind: 'txt', size: '1 KB', text: 'LIVE' }
+  const old = { name: 'old.txt', kind: 'txt', size: '1 KB', text: 'OLD' }
+  useS.setState({
+    chats: [{ id: 'a', title: 'A', msgs: [
+      { id: 'qm1', r: 'user', t: 'hi', att: [live], fork: { ai: 0, paths: [[{ id: 'qm2', r: 'user', t: 'old', att: [old] }]] } },
+    ] }],
+    chat: 'a', busy: false, busyChats: {}, queued: {}, undo: null, notice: null,
+  })
+  await persistAttachmentBytes('qm1', [live])
+  await persistAttachmentBytes('qm2', [old])
+  assert.ok(await blobGet(blobIdFor('qm1', 0, 'live.txt')))
+  assert.ok(await blobGet(blobIdFor('qm2', 0, 'old.txt')))
+  s().chatOp('a', 'clear')
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.equal(await blobGet(blobIdFor('qm1', 0, 'live.txt')), null)
+  assert.equal(await blobGet(blobIdFor('qm2', 0, 'old.txt')), null)
+})
+
+test('compacting and committing a delete drop the attachment bytes they remove', async () => {
+  const s = () => useS.getState()
+  const { persistAttachmentBytes, blobIdFor } = await import('./storage/boot.ts')
+  const { blobGet } = await import('./storage/durable.ts')
+  const tempAtt = { name: 'temp.txt', kind: 'txt', size: '1 KB', text: 'TEMP' }
+  const keptAtt = { name: 'kept.txt', kind: 'txt', size: '1 KB', text: 'KEPT' }
+  useS.setState({
+    chats: [
+      { id: 'ct1', title: 'T', temporary: true, expiresAt: Date.now() - 1000, msgs: [{ id: 'cm1', r: 'user', t: 'x', att: [tempAtt] }] },
+      { id: 'ck1', title: 'K', msgs: [{ id: 'cm2', r: 'user', t: 'y', att: [keptAtt] }] },
+    ],
+    chat: 'ck1', busy: false, busyChats: {}, queued: {}, undo: null, notice: null,
+  })
+  await persistAttachmentBytes('cm1', [tempAtt])
+  await persistAttachmentBytes('cm2', [keptAtt])
+  s().compactStorage()
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.equal(await blobGet(blobIdFor('cm1', 0, 'temp.txt')), null)
+  assert.ok(await blobGet(blobIdFor('cm2', 0, 'kept.txt')))
+  s().chatOp('ck1', 'del')
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.ok(await blobGet(blobIdFor('cm2', 0, 'kept.txt')), 'undo window keeps the bytes')
+  useS.setState({ chats: [{ id: 'cz1', title: 'Z', msgs: [] }], chat: 'cz1' })
+  s().chatOp('cz1', 'del')
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.equal(await blobGet(blobIdFor('cm2', 0, 'kept.txt')), null)
+})

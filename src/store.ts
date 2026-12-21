@@ -21,7 +21,8 @@ import { generateImages, normImageGen, BLANK_IMAGE_GEN, imageSummary, type Image
 import { runCodeWithSandbox, codeLanguagesOf, formatCodeResult, normCodeRun, BLANK_CODE_RUN, type CodeRunPrefs, type CodeLang } from './codesandbox'
 import type { EndpointAuth } from './endpointAuth'
 import { blobPut } from './storage/durable'
-import { dropAttachmentBytes, persistAttachmentBytes } from './storage/boot'
+import { persistAttachmentBytes } from './storage/boot'
+import { dropChatAttachmentBlobs } from './storage/chatBlobs'
 import { normVoice, BLANK_VOICE, type VoicePrefs } from './voice'
 import { DEFAULT_SKILL_STATE, normSkills, getSkillInstructions, validateCustomSkill, SKILL_TOOL_NAME, SKILL_CREATE_TOOL_NAME, type SkillState } from './skills'
 import { withPinnedStandIn } from './pinnedWire'
@@ -1304,10 +1305,17 @@ const commitPendingDelete = () => {
   const gone = pendingDelete
   pendingDelete = null
   if (!gone) return
-  if (gone.chat.msgs.length) {
-    void dropAttachmentBytes(gone.chat.msgs).catch(() => {})
-  }
+  void dropChatAttachmentBlobs([gone.chat]).catch(() => {})
   useS.setState((s) => (s.undo?.chat.id === gone.chat.id ? { undo: null, ...(s.notice?.undo ? { notice: null } : {}) } : {}))
+}
+
+// A reload inside the undo window commits the delete: its bytes must not stay
+// in durable storage with no chat left to reference them.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    if (deleteTimer) { clearTimeout(deleteTimer); deleteTimer = null }
+    commitPendingDelete()
+  })
 }
 
 /** Whether this chat has a reply streaming right now. */
@@ -3539,7 +3547,7 @@ export const useS = create<S>()(
             if (far) { far.stopped = true; far.ctl?.abort(); runs.delete(id) }
             cancelToolApprovals(id)
             cancelUserQuestions(id)
-            if (target.msgs.length) void dropAttachmentBytes(target.msgs).catch(() => {})
+            void dropChatAttachmentBlobs([target]).catch(() => {})
             set((s) => {
               const busyChats = { ...s.busyChats }
               const doneChats = { ...(s.doneChats ?? {}) }
@@ -3640,6 +3648,8 @@ export const useS = create<S>()(
             const at = chat.msgs.findIndex((m) => m.id === rev.mid)
             if (at < 0) return null
             const anchor = chat.compact ? chat.msgs.findIndex((m) => m.id === chat.compact!.through) : -1
+            const dropped = chat.msgs.slice(at)
+            if (dropped.length) void dropChatAttachmentBlobs([{ msgs: dropped }]).catch(() => {})
             return { ...chat, msgs: chat.msgs.slice(0, at), ...(anchor >= at ? { compact: undefined } : {}) }
           }
           // Busy is per chat: another chat streaming never blocks this one.
@@ -3998,7 +4008,7 @@ export const useS = create<S>()(
           const gone = owner && at >= 0 ? owner.msgs[at] : undefined
           const anchor = owner?.compact ? owner.msgs.findIndex((m) => m.id === owner.compact!.through) : -1
           const staleCompact = !!owner?.compact && anchor >= 0 && at <= anchor
-          if (gone?.att?.length) void dropAttachmentBytes([gone]).catch(() => {})
+          if (gone?.att?.length) void dropChatAttachmentBlobs([{ msgs: [gone] }]).catch(() => {})
           set((s) => ({
             chats: s.chats.map((c) => ({
               ...c,
@@ -4298,6 +4308,8 @@ export const useS = create<S>()(
           const before = JSON.stringify({ chats: s.chats, workspaces: s.workspaces }).length
           const chats = s.chats.filter((c) => !(c.temporary && c.expiresAt != null && c.expiresAt <= now))
           const droppedChats = s.chats.length - chats.length
+          const removed = s.chats.filter((c) => c.temporary && c.expiresAt != null && c.expiresAt <= now)
+          if (removed.length) void dropChatAttachmentBlobs(removed).catch(() => {})
           set({ chats, chat: chats.some((c) => c.id === s.chat) ? s.chat : chats[0]?.id ?? '' })
           const after = JSON.stringify({ chats: get().chats, workspaces: get().workspaces }).length
           const freed = Math.max(0, before - after)
