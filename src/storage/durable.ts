@@ -212,10 +212,15 @@ export async function durableDelSyncBase(): Promise<void> {
 export type StoredBackup = { id: string; at: number; bytes: number; json: string }
 
 export async function durablePutBackup(entry: StoredBackup, keep = 5): Promise<void> {
-  if (!hasIDB()) throw Error('IndexedDB is unavailable; the backup was not saved.')
+  if (!hasIDB() && typeof window !== 'undefined') throw Error('IndexedDB is unavailable; the backup was not saved.')
   const list = (await idbGet<StoredBackup[]>(DURABLE_BACKUPS_KEY)) ?? []
   const next = [entry, ...list.filter((x) => x.id !== entry.id)].slice(0, Math.max(1, keep))
   await idbSet(DURABLE_BACKUPS_KEY, next)
+}
+
+/** Full stored backup snapshots, newest first (used by boot recovery). */
+export async function durableGetBackups(): Promise<StoredBackup[]> {
+  return (await idbGet<StoredBackup[]>(DURABLE_BACKUPS_KEY)) ?? []
 }
 
 /** Backup metadata without the JSON bodies (cheap for list UIs). */

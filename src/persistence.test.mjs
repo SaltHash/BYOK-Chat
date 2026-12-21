@@ -103,7 +103,27 @@ test('a settings-only change writes the main record immediately and leaves chat 
     persistStorage.setItem('byok.v1', { version: 26, state: { prefs: { showBy: false }, chats, workspaces } });
     if (JSON.parse(values.get('byok.v1')).state.prefs.showBy !== false) throw Error('settings were not written immediately');
     if (values.get('byok.v1:chat:a') !== shard) throw Error('chat row was rewritten for a settings change');
-    if (persistStorage.hasPending()) throw Error('settings write waited for the coalescing window');`)
+    if (persistStorage.hasPending()) throw Error('settings write waited for the coalescing window');
+    if (values.get('byok.v1:backup') !== values.get('byok.v1')) throw Error('main record mirror was not updated');`)
+})
+
+test('a new chat row that cannot be written is kept out of the index and in the main record', async () => {
+  await child(shim + `
+    allowPersistWritesAfterBoot();
+    const chat = (id, t = 'hi') => ({ id, msgs: [{ id: id + '-m', r: 'user', t }] });
+    const write = chats => { persistStorage.setItem('byok.v1', { version: 27, state: { chats } }); persistStorage.flush() };
+    write([chat('old')]);
+    failKey = 'byok.v1:chat:new'; write([chat('old'), chat('new')]); failKey = '';
+    const mainRaw = values.get('byok.v1');
+    const main = JSON.parse(mainRaw).state;
+    if (main.__byokChatIds.includes('new')) throw Error('index names a row that was not written');
+    if (!Array.isArray(main.chats) || !main.chats.some(c => c.id === 'new')) throw Error('unwritten chat was not embedded in the main record');
+    const { joinPersistShards } = await import('./src/persistence.ts');
+    const joined = JSON.parse(joinPersistShards(mainRaw, k => values.get(k) ?? null));
+    if (!joined.state.chats.some(c => c.id === 'new')) throw Error('chat did not survive reassembly');
+    if (values.get('byok.v1:backup') !== mainRaw) throw Error('main record mirror was not updated');
+    persistStorage.removeItem('byok.v1');
+    if (values.has('byok.v1:backup')) throw Error('main record mirror survived clear');`)
 })
 
 test('the first save after boot persists recovered chats instead of reusing a damaged index', async () => {

@@ -9,8 +9,8 @@
  * - The main localStorage value is only an index/settings row. Chat rows are
  *   validated independently and the index is rebuilt when it is damaged, so a
  *   bad record or interrupted write cannot block the whole app. */
-import { durableGetChats, durableGetWorkspaces, durablePutChats, durablePutWorkspaces, durableSetMeta, durableGetMeta, durableUsage, blobDel, blobPut, blobGet, splitPersistedForDurable, compactChatsForDurable } from './durable'
-import { CHAT_SHARD_PREFIX, pruneChatForPersist, QUOTA_FLAG, reportStorageFailure, reportStorageRecovery, STORE_VERSION, withoutExpiredTemps } from '../persistence'
+import { durableGetBackups, durableGetChats, durableGetWorkspaces, durablePutChats, durablePutWorkspaces, durableSetMeta, durableGetMeta, durableUsage, blobDel, blobPut, blobGet, splitPersistedForDurable, compactChatsForDurable } from './durable'
+import { CHAT_SHARD_PREFIX, MAIN_BACKUP_KEY, pruneChatForPersist, QUOTA_FLAG, reportStorageFailure, reportStorageRecovery, STORE_VERSION, withoutExpiredTemps } from '../persistence'
 
 const CHATS_DEBOUNCE_MS = 1200
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -70,6 +70,8 @@ type LocalSnapshot = {
   repaired: boolean
   /** Settings or chat rows were unreadable beyond what the local records can rebuild. */
   lost: boolean
+  /** The primary main record was unreadable, so settings came from its mirror. */
+  recoveredMain: boolean
 }
 type StoredChat = { id: string; msgs: unknown[] }
 
@@ -130,63 +132,77 @@ function scanChatShards(): { chats: StoredChat[]; ids: Set<string> } {
   return { chats, ids }
 }
 
+type ParsedMain = {
+  state: Record<string, unknown>
+  version: number
+  indexIds: string[] | null
+  indexCorrupt: boolean
+}
+
+function parseMainRecord(raw: string | null): ParsedMain | null {
+  if (raw === null) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!isRecord(parsed)) return null
+    const candidate = 'state' in parsed ? parsed.state : parsed
+    if (!isRecord(candidate)) return null
+    let version = STORE_VERSION
+    const parsedVersion = Number(parsed.version)
+    if (Number.isFinite(parsedVersion) && parsedVersion > 0) version = parsedVersion
+    let indexIds: string[] | null = null
+    let indexCorrupt = false
+    if (candidate.__byokSharded === true) {
+      const ids = candidate.__byokChatIds
+      if (Array.isArray(ids) && ids.every((id) => typeof id === 'string' && !!id)) {
+        indexIds = [...new Set(ids as string[])]
+      } else {
+        indexCorrupt = true
+      }
+    }
+    return { state: candidate, version, indexIds, indexCorrupt }
+  } catch { return null }
+}
+
 /** Read the small main record plus every chat row. The main record is only an
- *  index/settings row: if it is damaged, valid chat rows are still recovered.
- *  Throws only when localStorage itself is inaccessible, not when data is bad. */
+ *  index/settings row: if it is damaged, its mirror and the valid chat rows
+ *  are still recovered. Throws only when localStorage itself is inaccessible,
+ *  not when data is bad. */
 function readLocal(): LocalSnapshot | null {
   const raw = localStorage.getItem('byok.v1')
   const shards = scanChatShards()
-  if (raw === null && !shards.chats.length) return null
+  const primary = parseMainRecord(raw)
+  const mirrorRaw = primary ? null : (() => { try { return localStorage.getItem(MAIN_BACKUP_KEY) } catch { return null } })()
+  const mirror = parseMainRecord(mirrorRaw)
+  const main = primary ?? mirror
+  if (raw === null && !shards.chats.length && !main) return null
 
-  let state: Record<string, unknown> = {}
-  let version = STORE_VERSION
-  let mainValid = false
-  let indexIds: string[] | null = null
-  let indexCorrupt = false
-
-  if (raw !== null) {
-    try {
-      const parsed: unknown = JSON.parse(raw)
-      if (isRecord(parsed)) {
-        const candidate = 'state' in parsed ? parsed.state : parsed
-        if (isRecord(candidate)) {
-          state = candidate
-          mainValid = true
-          const parsedVersion = Number(parsed.version)
-          if (Number.isFinite(parsedVersion) && parsedVersion > 0) version = parsedVersion
-          if (state.__byokSharded === true) {
-            const ids = state.__byokChatIds
-            if (Array.isArray(ids) && ids.every((id) => typeof id === 'string' && !!id)) {
-              indexIds = [...new Set(ids as string[])]
-            } else {
-              indexCorrupt = true
-            }
-          }
-        }
-      }
-    } catch { /* fall through to the row scan below */ }
-  }
+  const state = main?.state ?? {}
+  const version = main?.version ?? STORE_VERSION
+  const recoveredMain = !primary && !!mirror
+  const indexIds = primary?.indexIds ?? null
+  const indexCorrupt = primary?.indexCorrupt ?? false
 
   // With a healthy index, its rows are authoritative; orphaned keys may be
   // leftovers from a delete and must not resurrect chats. Without one, every
-  // valid row is a recovery candidate.
-  const useAllRows = !mainValid || indexCorrupt
+  // valid row is a recovery candidate. A mirror may be one write behind, so
+  // its index is not trusted for missing-row detection either.
+  const useAllRows = !primary || indexCorrupt || recoveredMain
   const indexed = indexIds ? new Set(indexIds) : null
   const rows = indexed ? shards.chats.filter((chat) => indexed.has(chat.id)) : useAllRows ? shards.chats : []
   const embedded = Array.isArray(state.chats) ? state.chats : []
   const chats = mergeChats(embedded, rows)
   const missing = indexIds ? indexIds.filter((id) => !shards.ids.has(id)) : []
-  // A main record that exists but cannot be read took the settings (and any
-  // chats embedded in it) with it; so did a main record that is gone while
-  // rows remain. Everything else is bookkeeping: a malformed id index is
-  // rebuilt from the rows themselves and loses nothing.
-  const unreadableMain = raw !== null && !mainValid
+  // A readable main record or its mirror carries the settings. Without either
+  // one, settings (and chats embedded in the main record) are gone; so are
+  // rows when the main record is gone while rows remain. A malformed id index
+  // is bookkeeping that rebuilds from the rows themselves and loses nothing.
   return {
     state: { ...state, chats },
     version,
     missing,
-    repaired: unreadableMain || indexCorrupt || missing.length > 0 || (raw === null && shards.chats.length > 0),
-    lost: unreadableMain || (raw === null && shards.chats.length > 0),
+    repaired: !primary || indexCorrupt || missing.length > 0 || (raw === null && shards.chats.length > 0),
+    lost: !main && (raw !== null || shards.chats.length > 0),
+    recoveredMain,
   }
 }
 
@@ -205,7 +221,9 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
   }
   const quota = (() => { try { return !!localStorage.getItem(QUOTA_FLAG) } catch { return false } })()
   const local = saved ? (() => {
-    const state = { ...saved.state, ...(initial ?? {}) }
+    // When the primary row was unreadable the live store hydrated defaults;
+    // the mirrored record's settings must win over those defaults.
+    const state = saved.recoveredMain ? { ...(initial ?? {}), ...saved.state } : { ...saved.state, ...(initial ?? {}) }
     const initialChats = Array.isArray(initial?.chats) ? initial.chats : []
     const recoveredChats = Array.isArray(saved.state.chats) ? saved.state.chats : []
     state.chats = mergeChats(initialChats, recoveredChats)
@@ -214,6 +232,10 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
     }
     return { ...saved, state }
   })() : saved
+  if (saved?.recoveredMain && local) {
+    const { __byokSharded: _sharded, __byokChatIds: _ids, chats: _chats, ...settings } = saved.state
+    if (Object.keys(settings).length) patch(settings)
+  }
   // Durable storage can be slow or wedged (a killed mobile browser, a blocked
   // IndexedDB connection). The local snapshot is already valid, so never let a
   // durable read hold the app on a blank screen: after this deadline boot
@@ -283,12 +305,56 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
         patch({ chats })
       }
     }
+    // Last resort for data that durable no longer holds: read the rolling
+    // local backup snapshots. Restore only the missing chat ids (never old
+    // deleted chats), and restore settings when the main record was lost.
+    let settingsRecovered = false
+    if (unrecovered.length || saved?.lost) {
+      try {
+        const backups = await readWithin(durableGetBackups(), 5000)
+        const needed = new Set(unrecovered)
+        const restoredChats: unknown[] = []
+        let settings: Record<string, unknown> | null = null
+        for (const backup of backups) {
+          let parsed: unknown
+          try { parsed = JSON.parse(backup.json) } catch { continue }
+          if (!isRecord(parsed)) continue
+          if (saved?.lost && !settings) {
+            const { chats: _chats, chat: _chat, v: _version, backupAt: _at, ...rest } = parsed
+            settings = rest
+          }
+          if (needed.size && Array.isArray(parsed.chats)) {
+            for (const chat of parsed.chats) {
+              if (!isRecord(chat) || typeof chat.id !== 'string' || !needed.has(chat.id)) continue
+              if (!isStoredChat(chat, chat.id)) continue
+              restoredChats.push(chat)
+              needed.delete(chat.id)
+            }
+          }
+          if ((!saved?.lost || settings) && !needed.size) break
+        }
+        if (restoredChats.length) {
+          await readWithin(restoreAttachmentBytes(restoredChats as Parameters<typeof restoreAttachmentBytes>[0]), 5000).catch(() => 0)
+          const baseChats = Array.isArray(local?.state.chats) ? local.state.chats : []
+          const chats = mergeChats(baseChats, restoredChats)
+          if (local) local.state = { ...local.state, chats }
+          patch({ chats })
+        }
+        if (settings && local) {
+          const chats = local.state.chats
+          local.state = { ...local.state, ...settings, chats }
+          patch({ ...settings, chats })
+          settingsRecovered = true
+        }
+        unrecovered = [...needed]
+      } catch { /* keep the warning when backups cannot be read */ }
+    }
     // Rebuilding the index is a normal boot, not a fatal error: publish the
     // recovered rows to the live store. Warn only when something could not be
-    // restored from any copy — a rebuilt index, or a row the durable mirror
-    // still had, costs the user nothing and does not need a backup prompt on
-    // every reload.
-    if (saved?.lost || unrecovered.length) reportStorageRecovery()
+    // restored from any copy — a rebuilt index, a row durable or a local backup
+    // still had, or settings recovered from the main mirror, costs the user
+    // nothing and does not need a backup prompt on every reload.
+    if ((saved?.lost && !settingsRecovered) || unrecovered.length) reportStorageRecovery()
     if (saved?.repaired) {
       if (!useDurableChats) {
         const chats = withoutExpiredTemps((Array.isArray(local?.state.chats) ? local.state.chats : []).filter(isLiveChat) as Array<{ temporary?: boolean; expiresAt?: number }>)
