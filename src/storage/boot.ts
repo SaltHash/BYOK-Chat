@@ -21,11 +21,20 @@ export function blobIdFor(msgId: string, index: number, name: string): string {
   return `${msgId}:${index}:${name}`.slice(0, 180)
 }
 
+/** Separate key for extracted text when one attachment carries both bytes
+ *  (image/PDF data) and text (PDF text layer, OCR transcript). The prefix keeps
+ *  it distinct from the binary key even when the name reaches the key cap. */
+export function textBlobIdFor(msgId: string, index: number, name: string): string {
+  return `text:${msgId}:${index}:${name}`.slice(0, 180)
+}
+
 export async function persistAttachmentBytes(msgId: string, att: Array<{ name: string; data?: string; text?: string }>): Promise<void> {
-  await Promise.all(att.map((a, i) => {
+  await Promise.all(att.flatMap((a, i) => {
+    const tasks: Promise<unknown>[] = []
     const payload = a.data ?? a.text ?? ''
-    if (!payload) return Promise.resolve()
-    return blobPut(blobIdFor(msgId, i, a.name), payload).then(() => {}).catch(reportStorageFailure)
+    if (payload) tasks.push(blobPut(blobIdFor(msgId, i, a.name), payload))
+    if (a.data && a.text) tasks.push(blobPut(textBlobIdFor(msgId, i, a.name), a.text))
+    return tasks.map((task) => task.then(() => {}).catch(reportStorageFailure))
   }))
 }
 
@@ -33,7 +42,10 @@ export async function persistAttachmentBytes(msgId: string, att: Array<{ name: s
  * or a deleted chat): otherwise erased attachments linger in IndexedDB/OPFS
  * with no reference left to find them. */
 export async function dropAttachmentBytes(msgs: Array<{ id: string; att?: Array<{ name: string; kind: string }> }>): Promise<void> {
-  await Promise.all(msgs.flatMap((m) => (m.att ?? []).map((a, i) => blobDel(blobIdFor(m.id, i, a.name)).catch(() => {}))))
+  await Promise.all(msgs.flatMap((m) => (m.att ?? []).flatMap((a, i) => [
+    blobDel(blobIdFor(m.id, i, a.name)).catch(() => {}),
+    blobDel(textBlobIdFor(m.id, i, a.name)).catch(() => {}),
+  ])))
 }
 
 type TreeMsg = { id: string; att?: Array<{ name: string; kind: string; data?: string; text?: string }>; fork?: { paths?: TreeMsg[][] } }
@@ -67,15 +79,32 @@ export async function restoreAttachmentBytes(chats: TreeChat[]): Promise<number>
       // Blobs carry both binary (img/pdf) and extracted text (txt, docs,
       // transcripts, OCR): restore whichever side the pruned localStorage
       // copy dropped.
-      if (a.data ?? a.text) continue
-      try {
-        const v = await blobGet(blobIdFor(m.id, i, a.name))
-        if (v) {
-          if (a.kind === 'img' || a.kind === 'pdf') a.data = v
-          else a.text = v
-          restored++
-        }
-      } catch { /* ignore */ }
+      const binary = a.kind === 'img' || a.kind === 'pdf'
+      if (!a.data && !a.text) {
+        try {
+          const v = await blobGet(blobIdFor(m.id, i, a.name))
+          if (v) {
+            if (binary) a.data = v
+            else a.text = v
+            restored++
+          }
+        } catch { /* ignore */ }
+      }
+      // A PDF or OCR image saved before this fix has only its bytes; new
+      // copies also keep the extracted text in its own blob.
+      if (binary && a.data && !a.text) {
+        try {
+          const v = await blobGet(textBlobIdFor(m.id, i, a.name))
+          if (v) {
+            a.text = v
+            restored++
+          }
+        } catch { /* ignore */ }
+      }
+    }
+  }
+  return restored
+}
     }
   }
   return restored
