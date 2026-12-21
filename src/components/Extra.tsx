@@ -25,6 +25,7 @@ import { useVaultLocked, vaultLocked } from '../storage/vaultRuntime'
 import { durableUsage, durableEraseAll } from '../storage/durable'
 import { compactDurable, beginDurableErase, clearByokLocalKeys } from '../storage/boot'
 import { keepLocalCredentials } from '../storage/syncMerge'
+import { persistImportedAttachmentBytes } from '../storage/importAttachments'
 import { runPool, withDeadline } from '../concurrency'
 
 /* A connection test is a real (tiny) completion request. Four at a time makes
@@ -523,10 +524,10 @@ export function DataTab() {
         for (const k of ['widgetOrder', 'shortcuts']) if (Array.isArray(w[k])) out[k] = (w[k] as unknown[]).filter((x): x is string => typeof x === 'string' && (k !== 'shortcuts' || KEYS.some(([id]) => id === x)))
         return out
       }
+      const importedChats = Array.isArray(j.chats) ? j.chats
+        .filter((c: any) => c && typeof c.id === 'string' && typeof c.title === 'string' && Array.isArray(c.msgs))
+        .map((c: any) => ({ ...c, msgs: c.msgs.filter((m: any) => m && typeof m.id === 'string' && typeof m.t === 'string') })) : []
       useS.setState((st) => {
-        const importedChats = Array.isArray(j.chats) ? j.chats
-          .filter((c: any) => c && typeof c.id === 'string' && typeof c.title === 'string' && Array.isArray(c.msgs))
-          .map((c: any) => ({ ...c, msgs: c.msgs.filter((m: any) => m && typeof m.id === 'string' && typeof m.t === 'string') })) : []
         // Projects were renamed from folders; legacy config exports still
         // carry `folders`, so accept both keys here.
         const importedProjects = (Array.isArray(j.projects) ? j.projects : Array.isArray(j.folders) ? j.folders : []).filter((f: any) => f && typeof f.id === 'string' && typeof f.name === 'string')
@@ -554,6 +555,7 @@ export function DataTab() {
         ...(imports.stats && j.routeStats && typeof j.routeStats === 'object' && !Array.isArray(j.routeStats) ? { routeStats: merge ? { ...st.routeStats, ...j.routeStats } : j.routeStats } : {}),
         ...(imports.chats ? { chats, projects, chat: chats.some((c) => c.id === st.chat) ? st.chat : chats[0]?.id ?? '', ...(Array.isArray(j.todos) ? { todos: merge ? [...st.todos.filter((x) => !validTodos.some((y: any) => y.id === x.id)), ...validTodos] : validTodos } : {}), ...(Array.isArray(j.snips) ? { snips: merge ? [...st.snips, ...j.snips.filter((x: any) => typeof x === 'string')] : j.snips.filter((x: any) => typeof x === 'string') } : {}), ...(typeof j.pad === 'string' ? { pad: merge && st.pad ? st.pad : j.pad } : {}) } : {}),
       }})
+      if (imports.chats && importedChats.length) void persistImportedAttachmentBytes(importedChats).catch(() => {})
       setFileData(null)
       setMsg(merge ? 'Imported the selected data and merged it with existing settings.' : 'Imported the selected data and replaced those settings.')
     } catch { setMsg('Import failed: that file is not a valid data export.') }
