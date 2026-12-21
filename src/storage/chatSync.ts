@@ -34,6 +34,28 @@ export type SyncChatPushOp = {
 
 export type SyncChatPush = { ops?: SyncChatPushOp[]; del?: string[] }
 
+/** Sealed chat metadata marker for a chat whose messages cannot be addressed
+ *  by id (legacy chats): the whole chat travels in the meta slot and is
+ *  decoded back into `op.full` on pull. */
+const WHOLE_CHAT_MARKER = '__byokWholeChat'
+
+const hasStableMessageIds = (messages: unknown[] | undefined): boolean =>
+  !messages || messages.every((m) => isObj(m) && typeof m.id === 'string' && !!m.id)
+
+/** A chat op that carries a whole chat instead of addressable messages. */
+const isWholeChatOp = (op: SyncChatOp): boolean =>
+  op.full !== undefined || !hasStableMessageIds(op.add) || !hasStableMessageIds(op.update)
+
+/** Rebuild the whole chat from an op that carries no stable message ids. */
+const fullChatOf = (op: SyncChatOp): unknown => {
+  if (op.full !== undefined) return isObj(op.full) ? { ...op.full, id: op.id } : op.full
+  const meta = isObj(op.meta) ? op.meta : {}
+  return { ...meta, id: op.id, msgs: Array.isArray(op.add) ? op.add : [] }
+}
+
+const isWholeChatMeta = (meta: unknown): meta is Record<string, unknown> =>
+  isObj(meta) && meta[WHOLE_CHAT_MARKER] === 1 && isObj(meta.chat)
+
 export type SyncChatRow = {
   chatId: string
   meta?: unknown
@@ -62,6 +84,14 @@ export async function encryptChatPush(chats: SyncDelta['chats'], token: string):
   for (const op of chats.ops ?? []) {
     if (!op || typeof op.id !== 'string') continue
     const out: SyncChatPushOp = { id: op.id }
+    if (isWholeChatOp(op)) {
+      // Messages without stable ids cannot be addressed as row ids. Carry the
+      // complete chat in the sealed meta slot and decode it back to `full`.
+      out.meta = await encryptChatPart({ [WHOLE_CHAT_MARKER]: 1, chat: fullChatOf(op) }, token, 'chat')
+      if (op.del?.length) out.del = op.del
+      ops.push(out)
+      continue
+    }
     if (op.meta && isObj(op.meta)) out.meta = await encryptChatPart(op.meta, token, 'chat')
     if (Array.isArray(op.order)) out.order = op.order
     // Each entry keeps its id in the clear so the server can address one row
@@ -110,6 +140,9 @@ export const SYNC_PULL_PLAINTEXT_MAX = 96_000_000
  *  piece repeats the order so each request stays self-describing and idempotent. */
 function splitOversizedOp(op: SyncChatOp): SyncChatOp[] {
   if (jsonBytes(op) <= CHAT_PUSH_MAX_BYTES) return [op]
+  // A whole chat cannot be split into partial adds: each piece would overwrite
+  // the previous one. Keep it as one sealed whole-chat record.
+  if (isWholeChatOp(op)) return [op]
   const { add = [], update = [], ...head } = op
   const pieces: SyncChatOp[] = []
   const fresh = (): SyncChatOp => ({ id: op.id, ...(op.order ? { order: op.order } : {}) })
@@ -178,7 +211,7 @@ export async function chatChangesToDelta(
    * a delete inherit the newest unrelated row and erase a chat edited after
    * the delete. The server row already carries the tombstone's write time. */
   const deletedAt: Record<string, number> = {}
-  const ops = new Map<string, { meta?: Record<string, unknown>; order?: string[]; add: unknown[]; del: string[]; firstSeq: number }>()
+  const ops = new Map<string, { meta?: Record<string, unknown>; full?: unknown; order?: string[]; add: unknown[]; del: string[]; firstSeq: number }>()
 
   // Decrypt one row at a time. AES-GCM does not run in parallel across awaits,
   // and a page can hold thousands of rows: resolving them together multiplies
@@ -192,14 +225,15 @@ export async function chatChangesToDelta(
       throw Error('This sync page is too large to apply at once. Try again after the other device compacts the slot.')
     }
   }
-  const openedChats: { row: SyncChatRow; meta: unknown }[] = []
+  const openedChats: { row: SyncChatRow; meta: unknown; full?: unknown }[] = []
   for (const row of chats) {
     if (!row || typeof row.chatId !== 'string' || row.deleted) { openedChats.push({ row, meta: null }); continue }
     const meta = isObj(row.meta) || typeof row.meta === 'string'
       ? await decryptChatPart(row.meta, token, 'chat').catch(() => null)
       : null
     account(meta)
-    openedChats.push({ row, meta })
+    if (isWholeChatMeta(meta)) openedChats.push({ row, meta: null, full: meta.chat })
+    else openedChats.push({ row, meta })
   }
   const openedMessages: { row: SyncMessageRow; message: unknown }[] = []
   for (const row of messages) {
@@ -209,7 +243,7 @@ export async function chatChangesToDelta(
     openedMessages.push({ row, message })
   }
 
-  for (const { row, meta } of openedChats) {
+  for (const { row, meta, full } of openedChats) {
     if (!row || typeof row.chatId !== 'string') continue
     if (row.deleted) {
       deletedChats.push(row.chatId)
@@ -217,7 +251,8 @@ export async function chatChangesToDelta(
       continue
     }
     const entry = ops.get(row.chatId) ?? { add: [], del: [], firstSeq: Number(row.seq) || 0 }
-    if (isObj(meta)) entry.meta = meta
+    if (full !== undefined) entry.full = full
+    else if (isObj(meta)) entry.meta = meta
     if (Array.isArray(row.order)) entry.order = row.order.filter((id): id is string => typeof id === 'string')
     ops.set(row.chatId, entry)
   }
@@ -239,7 +274,8 @@ export async function chatChangesToDelta(
     .sort((a, b) => a[1].firstSeq - b[1].firstSeq)
     .map(([id, entry]) => {
       const op: NonNullable<NonNullable<SyncDelta['chats']>['ops']>[number] = { id }
-      if (entry.meta) op.meta = { ...entry.meta, id }
+      if (entry.full !== undefined) op.full = entry.full
+      else if (entry.meta) op.meta = { ...entry.meta, id }
       if (entry.add.length) op.add = entry.add
       if (entry.order?.length) op.order = entry.order
       if (entry.del.length) op.del = entry.del
@@ -251,7 +287,7 @@ export async function chatChangesToDelta(
     })
     // A row that could not be opened carries nothing to apply: do not turn it
     // into an empty operation that would still bump the local sequence.
-    .filter((op) => op.meta !== undefined || op.add !== undefined || op.order !== undefined || op.del !== undefined)
+    .filter((op) => op.full !== undefined || op.meta !== undefined || op.add !== undefined || op.order !== undefined || op.del !== undefined)
   if (chatOps.length) delta.chats = { ...(delta.chats ?? {}), ops: chatOps }
   return delta.chats ? delta : null
 }
