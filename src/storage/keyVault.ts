@@ -33,6 +33,9 @@ import {
 } from './vaultKdf'
 
 export const VAULT_KEY = 'byok.vault.v1'
+/** Mirror of the small persisted main record, kept so a damaged or missing
+ *  `byok.v1` row can be recovered at boot without losing settings. */
+export const MAIN_BACKUP_KEY = 'byok.v1:backup'
 /** Shortest passphrase accepted. Below this the PBKDF2 stretching buys nothing
  *  worth the false sense of safety. */
 export const VAULT_MIN_PASSPHRASE = 8
@@ -356,8 +359,10 @@ export function storedHasCredentials(): boolean {
  *  the vault. Only the settings row holds them (chat shards never do). */
 export function stripStoredSecrets(): void {
   try {
-    const raw = localStorage.getItem('byok.v1')
-    if (raw != null) localStorage.setItem('byok.v1', stripVaultSecrets(raw))
+    for (const key of ['byok.v1', MAIN_BACKUP_KEY]) {
+      const raw = localStorage.getItem(key)
+      if (raw != null) localStorage.setItem(key, stripVaultSecrets(raw))
+    }
   } catch { /* quota or blocked storage: the next write still strips */ }
 }
 

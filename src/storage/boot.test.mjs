@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { hydrateDurable, blobIdFor } from './boot.ts'
 import { durableEraseAll, durableGetChats, durablePutChats, durableSetMeta, blobPut } from './durable.ts'
-import { planPersistShards, QUOTA_FLAG } from '../persistence.ts'
+import { MAIN_BACKUP_KEY, planPersistShards, QUOTA_FLAG } from '../persistence.ts'
 
 const originalStorage = globalThis.localStorage
 const memoryStorage = () => {
@@ -23,16 +23,17 @@ const shardedPairs = chats => {
   const plan = planPersistShards(JSON.stringify({ version: 22, state: { chats, workspaces: {}, chat: chats[0]?.id ?? '' } }), new Map())
   return [['byok.v1', plan.main], ...plan.writes.map(w => [w.key, w.value])]
 }
-const bootInChild = (pairs, durableChats = null) => {
+const bootInChild = (pairs, durableChats = null, backups = null) => {
   const script = `
     const values = new Map(${JSON.stringify(pairs)})
     globalThis.localStorage = { getItem: k => values.has(k) ? values.get(k) : null, setItem: (k, v) => { values.set(k, String(v)) }, removeItem: k => { values.delete(k) }, key: i => [...values.keys()][i] ?? null, get length() { return values.size } }
     const { hydrateDurable } = await import('./src/storage/boot.ts')
     ${durableChats ? `const { durablePutChats, durableSetMeta } = await import('./src/storage/durable.ts'); await durablePutChats(${JSON.stringify(durableChats)}); await durableSetMeta({ migratedAt: 1 })` : ''}
+    ${backups ? `const d = await import('./src/storage/durable.ts'); for (const b of ${JSON.stringify(backups)}) await d.durablePutBackup(b)` : ''}
     let patch = {}
     await hydrateDurable(p => { patch = { ...patch, ...p } })
     const { getStorageWarning } = await import('./src/persistence.ts')
-    console.log(JSON.stringify({ ids: (patch.chats ?? []).map(c => c.id), patched: 'chats' in patch, warning: getStorageWarning() }))
+    console.log(JSON.stringify({ ids: (patch.chats ?? []).map(c => c.id), patched: 'chats' in patch, warning: getStorageWarning(), themeMode: patch.themeMode ?? null }))
   `
   const result = spawnSync(process.execPath, ['--import', './tests/register-loader.mjs', '--input-type=module', '-e', script], { encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
@@ -123,5 +124,42 @@ test('a missing local snapshot falls back to durable chats', async () => {
     await hydrateDurable(p => { patch = p })
     assert.deepEqual(patch.chats.map(c => c.id), ['recover'])
   } finally { await durableEraseAll(); globalThis.localStorage = originalStorage }
+})
+
+test('an unreadable main record recovers settings from its mirror without a backup prompt', () => {
+  const pairs = shardedPairs([chat('a')])
+  const main = JSON.parse(pairs[0][1])
+  main.state.themeMode = 'dark'
+  const out = bootInChild([['byok.v1', '{broken'], [MAIN_BACKUP_KEY, JSON.stringify(main)], ...pairs.slice(1)])
+  assert.deepEqual(out.ids, ['a'])
+  assert.equal(out.warning, '')
+  assert.equal(out.themeMode, 'dark')
+})
+
+test('a missing main record recovers from its mirror and keeps every valid row', () => {
+  const pairs = shardedPairs([chat('a')])
+  const main = JSON.parse(pairs[0][1])
+  main.state.themeMode = 'light'
+  const out = bootInChild([[MAIN_BACKUP_KEY, JSON.stringify(main)], ...pairs.slice(1)])
+  assert.deepEqual(out.ids, ['a'])
+  assert.equal(out.warning, '')
+  assert.equal(out.themeMode, 'light')
+})
+
+test('a missing row is restored from a local backup without resurrecting deleted chats', () => {
+  const pairs = shardedPairs([chat('kept'), chat('missing')]).filter(([key]) => key !== 'byok.v1:chat:missing')
+  const backup = { id: 'backup-1', at: 1, bytes: 1, json: JSON.stringify({ chats: [chat('missing'), chat('deleted')], themeMode: 'dark' }) }
+  const out = bootInChild(pairs, null, [backup])
+  assert.deepEqual(out.ids, ['kept', 'missing'])
+  assert.equal(out.warning, '')
+})
+
+test('settings are restored from a local backup when the main record has no mirror', () => {
+  const pairs = shardedPairs([chat('a')])
+  const backup = { id: 'backup-1', at: 1, bytes: 1, json: JSON.stringify({ chats: [chat('a')], themeMode: 'dark' }) }
+  const out = bootInChild([['byok.v1', '{broken'], ...pairs.slice(1)], null, [backup])
+  assert.deepEqual(out.ids, ['a'])
+  assert.equal(out.warning, '')
+  assert.equal(out.themeMode, 'dark')
 })
 

@@ -14,7 +14,7 @@ globalThis.localStorage = {
 }
 
 const {
-  VAULT_KEY, hasCredentials, removeVault, openVault, sealVault, storedHasCredentials,
+  VAULT_KEY, MAIN_BACKUP_KEY, hasCredentials, removeVault, openVault, sealVault, storedHasCredentials,
   stripVaultSecrets, stripStoredSecrets, vaultArmed, vaultEnabled, vaultRecord,
   vaultSecretsFrom, canonicalSecrets, vaultOptions,
 } = await import('./keyVault.ts')
@@ -108,10 +108,13 @@ test('a wrong passphrase opens nothing', async () => {
 
 test('enabling the vault blanks the copy already on disk', () => {
   values.set('byok.v1', payload(liveState()))
+  values.set(MAIN_BACKUP_KEY, payload(liveState()))
   assert.equal(storedHasCredentials(), true)
   stripStoredSecrets()
-  const stored = values.get('byok.v1')
-  for (const secret of SECRETS) assert.ok(!stored.includes(secret))
+  for (const key of ['byok.v1', MAIN_BACKUP_KEY]) {
+    const stored = values.get(key)
+    for (const secret of SECRETS) assert.ok(!stored.includes(secret), `${key} must not keep a credential`)
+  }
   assert.equal(storedHasCredentials(), false, 'the read-back the removal path relies on')
 })
 
