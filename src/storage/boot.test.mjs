@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { hydrateDurable, blobIdFor } from './boot.ts'
+import { hydrateDurable, blobIdFor, clearByokLocalKeys } from './boot.ts'
 import { durableEraseAll, durableGetChats, durablePutChats, durableSetMeta, blobPut } from './durable.ts'
 import { planPersistShards, QUOTA_FLAG } from '../persistence.ts'
 
@@ -38,6 +38,22 @@ const bootInChild = (pairs, durableChats = null) => {
   assert.equal(result.status, 0, result.stderr)
   return JSON.parse(result.stdout)
 }
+
+test('erase clears every app key and leaves unrelated origin keys alone', () => {
+  globalThis.localStorage = memoryStorage()
+  try {
+    for (const key of [
+      'byok.v1', 'byok.v1:backup', 'byok.v1:chat:a', 'byok.v1:usage', 'byok.vault.v1',
+      'byok.sync.conflicts', 'byok.sync.token', 'byok.backup.auto', 'byok.gist.token', 'byok:chunk-reloads',
+    ]) localStorage.setItem(key, 'x')
+    localStorage.setItem('vite:dep', 'keep')
+    localStorage.setItem('other-app', 'keep')
+    assert.equal(clearByokLocalKeys(), 10)
+    const left = []
+    for (let i = 0; i < localStorage.length; i++) left.push(localStorage.key(i))
+    assert.deepEqual(left.sort(), ['other-app', 'vite:dep'])
+  } finally { globalThis.localStorage = originalStorage }
+})
 
 test('a healthy sharded store boots without asking for a backup', () => {
   const out = bootInChild(shardedPairs([chat('a'), chat('b')]))

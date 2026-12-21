@@ -23,7 +23,7 @@ import { SyncBox } from './SyncBox'
 import { DEVICE_SYNC_ENABLED } from '../storage/syncRuntime'
 import { useVaultLocked, vaultLocked } from '../storage/vaultRuntime'
 import { durableUsage, durableEraseAll } from '../storage/durable'
-import { compactDurable, beginDurableErase } from '../storage/boot'
+import { compactDurable, beginDurableErase, clearByokLocalKeys } from '../storage/boot'
 import { keepLocalCredentials } from '../storage/syncMerge'
 import { runPool, withDeadline } from '../concurrency'
 
@@ -599,7 +599,9 @@ export function DataTab() {
         // Cancel queued writes first: a pending persist flush or durable
         // mirror would otherwise recreate what we are about to delete.
         try { await useS.persist.clearStorage() } catch { try { localStorage.removeItem('byok.v1') } catch { /* ignore */ } }
-        for (const k of ['byok.sync.token', 'byok.sync.auto', 'byok.sync.last']) { try { localStorage.removeItem(k) } catch { /* ignore */ } }
+        // Also clear the keys outside the persist payload: the usage ledger,
+        // sync conflict chats, the sealed vault and the backup/sync flags.
+        clearByokLocalKeys()
         await beginDurableErase()
         await durableEraseAll().catch(() => {})
         location.reload()
