@@ -140,6 +140,25 @@ test('a legacy delta cannot hand this device the sender\'s open chat', () => {
   assert.equal('chat' in applied.settings, false)
 })
 
+test('a settings delta with blank credentials keeps this device\'s credentials', () => {
+  const local = { ...empty(), settings: {
+    eps: [{ id: 'e1', name: 'E1', key: 'local-key', headers: 'Authorization: Bearer local' }],
+    gistToken: 'local-gist',
+    codeRun: { on: true, sandbox: { piston: { key: 'local-sandbox' } } },
+  } }
+  const delta = { v: 1, at: 10, settings: { set: {
+    eps: [{ id: 'e1', name: 'Renamed', key: '', headers: '' }],
+    gistToken: '',
+    codeRun: { on: false, sandbox: { piston: { key: '' } } },
+  } } }
+  const applied = applySyncDelta(local, delta).settings
+  assert.equal(applied.eps[0].key, 'local-key')
+  assert.equal(applied.eps[0].headers, 'Authorization: Bearer local')
+  assert.equal(applied.gistToken, 'local-gist')
+  assert.equal(applied.codeRun.on, false)
+  assert.equal(applied.codeRun.sandbox.piston.key, 'local-sandbox')
+})
+
 test('a stale settings delta cannot restore an endpoint model deleted here', () => {
   const ep = (models, modelsAt) => ({ id: 'e1', name: 'Endpoint', models, model: models[0] ?? '', modelsAt })
   const local = { ...empty(), settings: { eps: [ep(['a'], 200)] } }

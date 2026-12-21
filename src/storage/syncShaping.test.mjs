@@ -15,15 +15,22 @@ test('share edit tokens never travel unless credentials are opted in', () => {
 test('credentials stay on the device unless explicitly included', () => {
   const data = {
     settings: {
-      eps: [{ id: 'e', name: 'E', key: 'SECRET' }],
+      eps: [{ id: 'e', name: 'E', key: 'SECRET', headers: 'Authorization: Bearer EP' }],
       search: { keys: { exa: 'SEARCHSECRET' }, readerKey: 'READERSECRET' },
       mcps: [{ id: 'm', headers: 'Authorization: Bearer x', env: { TOKEN: 'SECRET' } }],
+      gistToken: 'GISTSECRET',
+      codeRun: { on: true, sandbox: { piston: { key: 'SANDBOXSECRET', endpoint: '' }, e2b: { apiKey: 'E2BSECRET' } } },
       prefs: { showBy: true },
     },
     chats: [], workspaces: {}, selectedRevision: {},
   }
   const stripped = shapeSyncData(data)
   assert.equal(stripped.settings.eps[0].key, '')
+  assert.equal(stripped.settings.eps[0].headers, '')
+  assert.equal(stripped.settings.gistToken, '')
+  assert.equal(stripped.settings.codeRun.sandbox.piston.key, '')
+  assert.equal(stripped.settings.codeRun.sandbox.e2b.apiKey, '')
+  assert.equal(stripped.settings.codeRun.on, true)
   assert.deepEqual(stripped.settings.search.keys, {})
   assert.equal(stripped.settings.search.readerKey, '')
   assert.equal(stripped.settings.mcps[0].headers, '')
@@ -33,6 +40,10 @@ test('credentials stay on the device unless explicitly included', () => {
 
   const kept = shapeSyncData(data, { includeKeys: true })
   assert.equal(kept.settings.eps[0].key, 'SECRET')
+  assert.equal(kept.settings.eps[0].headers, 'Authorization: Bearer EP')
+  assert.equal(kept.settings.gistToken, 'GISTSECRET')
+  assert.equal(kept.settings.codeRun.sandbox.piston.key, 'SANDBOXSECRET')
+  assert.equal(kept.settings.codeRun.sandbox.e2b.apiKey, 'E2BSECRET')
   assert.deepEqual(kept.settings.search.keys, { exa: 'SEARCHSECRET' })
   assert.equal(kept.settings.mcps[0].headers, 'Authorization: Bearer x')
   assert.deepEqual(kept.settings.mcps[0].env, { TOKEN: 'SECRET' })
