@@ -30,6 +30,7 @@ import { retryable } from './chunkLoad'
 import { getStorageWarning, subscribeStorageWarning, SYNC_CHATS_FLAG } from './persistence'
 import { Btn } from './components/ui'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { dropChatAttachmentBlobs } from './storage/chatBlobs'
 
 const syncChatsOn = (): boolean => {
   try { return localStorage.getItem(SYNC_CHATS_FLAG) === '1' } catch { return false }
@@ -148,6 +149,7 @@ export default function App() {
         || (c.archived === true && isArchivedChatExpired(c.archivedAt, s.prefs.archiveDays, now)))
       if (expired.length) {
         const ids = new Set(expired.map(c => c.id)), chats = s.chats.filter(c => !ids.has(c.id))
+        void dropChatAttachmentBlobs(expired)
         s.patch({ chats, chat: ids.has(s.chat) ? chats[0]?.id ?? '' : s.chat })
       }
     }
@@ -156,7 +158,9 @@ export default function App() {
     const leave = () => {
       const s = useS.getState()
       if (s.prefs.tempHours === 0) {
+        const gone = s.chats.filter(c => c.temporary)
         const chats = s.chats.filter(c => !c.temporary)
+        if (gone.length) void dropChatAttachmentBlobs(gone)
         s.patch({ chats, chat: s.chats.find(c => c.id === s.chat)?.temporary ? chats[0]?.id ?? '' : s.chat })
       }
     }
