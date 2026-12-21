@@ -125,3 +125,43 @@ test('a new chat row that cannot be written is kept out of the index and in the 
     persistStorage.removeItem('byok.v1');
     if (values.has('byok.v1:backup')) throw Error('main record mirror survived clear');`)
 })
+
+test('a quota-full main record compacts workspace history instead of losing the save', async () => {
+  await child(`
+    globalThis.window = { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
+    const values = new Map(); const cap = 150000;
+    const total = () => [...values].reduce((n, [k, v]) => n + k.length + String(v).length, 0);
+    globalThis.localStorage = {
+      getItem: k => values.has(k) ? values.get(k) : null,
+      setItem: (k, v) => {
+        const old = values.has(k) ? k.length + String(values.get(k)).length : 0;
+        if (total() - old + k.length + String(v).length > cap) { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e }
+        values.set(k, String(v));
+      },
+      removeItem: k => { values.delete(k) },
+      key: i => [...values.keys()][i] ?? null,
+      get length() { return values.size },
+    };
+    const { persistStorage, allowPersistWritesAfterBoot } = await import('./src/persistence.ts');
+    allowPersistWritesAfterBoot();
+    const big = 'x'.repeat(200000);
+    const workspaces = { w1: { id: 'w1', name: 'Big', revisions: Array.from({ length: 5 }, (_, i) => ({
+      id: 'r' + i, name: 'v' + i, msgId: 'm' + i, files: [{ path: 'a.js', language: 'js', content: big }], createdAt: i,
+    })) } };
+    const chats = [{ id: 'c', msgs: [{ id: 'm', r: 'user', t: 'hi' }] }];
+    persistStorage.setItem('byok.v1', { version: 40, state: { prefs: {}, chats, workspaces } });
+    persistStorage.flush();
+    const mainRaw = values.get('byok.v1');
+    if (!mainRaw) throw Error('main record not written');
+    const main = JSON.parse(mainRaw).state;
+    if (!main.__byokChatIds.includes('c')) throw Error('chat index lost under quota');
+    const ws = main.workspaces.w1;
+    if (!ws || ws.revisions.length !== 2) throw Error('workspace history was not compacted');
+    if (!ws.revisions[1].files[0].truncated) throw Error('capped workspace file was not marked truncated');
+    if (values.get('byok.v1:backup') !== mainRaw) throw Error('main record mirror was not compacted');
+    if (values.get('byok.v1:quota-full') == null) throw Error('quota flag was not kept for boot restore');
+    const { joinPersistShards } = await import('./src/persistence.ts');
+    const joined = JSON.parse(joinPersistShards(mainRaw, k => values.get(k) ?? null));
+    if (!joined.state.chats.some(c => c.id === 'c')) throw Error('chat missing after reassembly');
+  `)
+})

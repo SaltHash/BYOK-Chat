@@ -482,6 +482,73 @@ export type WorkspaceFile = {
 export type WorkspaceRevision = { id: string; name: string; msgId: string; files: WorkspaceFile[]; createdAt: number }
 export type Workspace = { id: string; name: string; revisions: WorkspaceRevision[]; viewDefault?: 'pinned' | 'latest' }
 
+/** How much workspace history the local persisted copy keeps when quota
+ *  pressure forces compaction. The durable mirror keeps the full history. */
+export const WORKSPACE_PERSIST_KEEP_REVISIONS = 2
+export const WORKSPACE_PERSIST_MAX_FILE_CHARS = 20_000
+
+const wsObj = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+
+/** Compact workspace history for the localStorage copy under quota pressure:
+ *  keep the latest revisions and cap each file body, marking capped files as
+ *  truncated. Input objects are never mutated. Pure. */
+export function pruneWorkspacesForPersist(value: unknown): Record<string, Workspace> {
+  const out: Record<string, Workspace> = {}
+  for (const [id, raw] of Object.entries(wsObj(value))) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const ws = raw as Workspace
+    if (!Array.isArray(ws.revisions)) continue
+    const revisions = ws.revisions.slice(-WORKSPACE_PERSIST_KEEP_REVISIONS).map((rev) => {
+      if (!rev || typeof rev !== 'object' || !Array.isArray(rev.files)) return rev
+      return {
+        ...rev,
+        files: rev.files.map((file) => {
+          if (!file || typeof file !== 'object' || typeof file.content !== 'string' || file.content.length <= WORKSPACE_PERSIST_MAX_FILE_CHARS) return file
+          return {
+            ...file,
+            content: `${file.content.slice(0, WORKSPACE_PERSIST_MAX_FILE_CHARS)}\n[compacted: kept ${WORKSPACE_PERSIST_MAX_FILE_CHARS.toLocaleString()} of ${file.content.length.toLocaleString()} characters]`,
+            truncated: true,
+          }
+        }),
+      }
+    })
+    out[id] = { ...ws, revisions }
+  }
+  return out
+}
+
+/** Rebuild full workspace history at boot from the durable mirror and the
+ *  local (possibly quota-pruned) copy. Revisions are unioned by id; durable
+ *  wins ties because its copy holds the full body, while a genuinely newer
+ *  local revision (higher createdAt) wins. Local names and view settings win.
+ *  Pure. */
+export function mergeWorkspacesForBoot(localValue: unknown, durableValue: unknown): Record<string, Workspace> {
+  const local = wsObj(localValue)
+  const durable = wsObj(durableValue)
+  const out: Record<string, Workspace> = {}
+  for (const id of new Set([...Object.keys(local), ...Object.keys(durable)])) {
+    const l = local[id] && typeof local[id] === 'object' && !Array.isArray(local[id]) ? local[id] as Workspace : null
+    const d = durable[id] && typeof durable[id] === 'object' && !Array.isArray(durable[id]) ? durable[id] as Workspace : null
+    if (!l) { if (d) out[id] = d; continue }
+    if (!d) { out[id] = l; continue }
+    const revisions: WorkspaceRevision[] = []
+    const index = new Map<string, number>()
+    const add = (rev: WorkspaceRevision, durableSide: boolean) => {
+      if (!rev || typeof rev !== 'object' || typeof rev.id !== 'string') return
+      const at = index.get(rev.id)
+      if (at === undefined) { index.set(rev.id, revisions.length); revisions.push(rev); return }
+      const prevAt = Number(revisions[at].createdAt) || 0
+      const nextAt = Number(rev.createdAt) || 0
+      if (nextAt > prevAt || (nextAt === prevAt && durableSide)) revisions[at] = rev
+    }
+    for (const rev of Array.isArray(d.revisions) ? d.revisions : []) add(rev, true)
+    for (const rev of Array.isArray(l.revisions) ? l.revisions : []) add(rev, false)
+    revisions.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0))
+    out[id] = { ...d, ...l, revisions }
+  }
+  return out
+}
+
 /** True for a workspace file whose bytes live in blob storage. */
 export function isBinaryWorkspaceFile(f: { blobId?: string } | null | undefined): boolean {
   return typeof f?.blobId === 'string' && f.blobId.length > 0
