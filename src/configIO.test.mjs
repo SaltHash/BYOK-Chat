@@ -28,6 +28,28 @@ test('a keyless export blanks every search provider key and the reader key', () 
   assert.equal(exportSearch(true).readerKey, 'reader-key')
 })
 
+test('a keyless export blanks endpoint headers and sandbox provider keys too', () => {
+  const state = {
+    eps: [{ id: 'e1', name: 'E1', key: 'sk-ep', headers: 'Authorization: Bearer ep-header' }],
+    mcps: [],
+    tools: {},
+    search: normSearch({}),
+    codeRun: { on: true, sandbox: { provider: 'piston', piston: { key: 'sb-secret', endpoint: '' }, e2b: { apiKey: 'e2b-secret' } } },
+  }
+  const keyless = buildExportPayload({ ...state, mcps: [] }, { ...OFF, eps: true, tools: true }, false, (v) => ({ skills: v }), normSearch)
+  assert.equal(keyless.eps[0].key, '')
+  assert.equal(keyless.eps[0].headers, '')
+  assert.equal(keyless.codeRun.sandbox.provider, 'piston')
+  assert.equal(keyless.codeRun.sandbox.piston.key, '')
+  assert.equal(keyless.codeRun.sandbox.e2b.apiKey, '')
+  const full = buildExportPayload({ ...state, mcps: [] }, { ...OFF, eps: true, tools: true }, true, (v) => ({ skills: v }), normSearch)
+  assert.equal(full.eps[0].key, 'sk-ep')
+  assert.equal(full.eps[0].headers, 'Authorization: Bearer ep-header')
+  assert.equal(full.codeRun.sandbox.provider, 'piston')
+  assert.equal(full.codeRun.sandbox.piston.key, 'sb-secret')
+  assert.equal(full.codeRun.sandbox.e2b.apiKey, 'e2b-secret')
+})
+
 test('importing a copy without credentials keeps the keys this device holds', () => {
   const current = normSearch({ provider: 'exa', keys: { exa: 'sk-local' }, readerProvider: 'jina', readerKey: 'reader-local' })
   for (const incoming of [

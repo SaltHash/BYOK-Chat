@@ -125,7 +125,21 @@ function shapeSettings(settings: Obj, includeKeys: boolean): Obj {
   if (Array.isArray(out.projects)) out.projects = out.projects.map(leanProject)
   if (Array.isArray(out.folders)) out.folders = out.folders.map(leanProject)
   if (includeKeys) return out
-  if (Array.isArray(out.eps)) out.eps = out.eps.map((e) => ({ ...obj(e), key: '' }))
+  // Endpoint headers usually carry a second credential (`Authorization`,
+  // `x-api-key`), so they are blanked with the key itself.
+  if (Array.isArray(out.eps)) out.eps = out.eps.map((e) => ({ ...obj(e), key: '', headers: '' }))
+  if ('gistToken' in out) out.gistToken = ''
+  if (isObj(out.codeRun) && isObj(out.codeRun.sandbox)) {
+    const sandbox: Obj = {}
+    for (const [provider, config] of Object.entries(out.codeRun.sandbox)) {
+      if (!isObj(config)) { sandbox[provider] = config; continue }
+      const clean: Obj = { ...config }
+      if ('key' in clean) clean.key = ''
+      if ('apiKey' in clean) clean.apiKey = ''
+      sandbox[provider] = clean
+    }
+    out.codeRun = { ...out.codeRun, sandbox }
+  }
   if (out.search && typeof out.search === 'object') out.search = { ...obj(out.search), keys: {}, readerKey: '' }
   // A local MCP server's `env` block often holds an API key, so its values are
   // blanked exactly like the header block (keys stay so the shape is obvious).

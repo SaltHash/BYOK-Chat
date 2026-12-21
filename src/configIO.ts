@@ -115,7 +115,7 @@ export function buildExportPayload(
     data.prefs = s.prefs && typeof s.prefs === 'object' && !Array.isArray(s.prefs) ? withoutRetiredPrefs(s.prefs as Record<string, unknown>) : s.prefs
   }
   if (exports.keys) data.keys = s.keys
-  if (exports.eps) { data.eps = (s.eps as Record<string, unknown>[]).map((e) => ({ ...e, key: withKeys ? (e as { key: unknown }).key : '' })); data.sel = s.sel; data.favs = Array.isArray(s.favs) ? s.favs : [] }
+  if (exports.eps) { data.eps = (s.eps as Record<string, unknown>[]).map((e) => (withKeys ? { ...e } : { ...e, key: '', ...('headers' in e ? { headers: '' } : {}) })); data.sel = s.sel; data.favs = Array.isArray(s.favs) ? s.favs : [] }
   if (exports.prompts) { data.globalPrompt = s.globalPrompt; data.qualities = s.qualities }
   if (exports.pls) data.pls = s.pls
   if (exports.cmds) data.cmds = s.cmds
@@ -145,6 +145,24 @@ export function buildExportPayload(
     })
     data.imageGen = s.imageGen
     data.codeRun = s.codeRun && typeof s.codeRun === 'object' && !Array.isArray(s.codeRun) ? withoutRetiredFields('codeRun', s.codeRun as Record<string, unknown>) : s.codeRun
+    // Sandbox provider keys are credentials like endpoint and search keys.
+    const codeRun = data.codeRun
+    if (!withKeys && codeRun && typeof codeRun === 'object' && !Array.isArray(codeRun)) {
+      const sandbox = (codeRun as Record<string, unknown>).sandbox
+      if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox)) {
+        data.codeRun = {
+          ...(codeRun as Record<string, unknown>),
+          sandbox: Object.fromEntries(Object.entries(sandbox as Record<string, unknown>).map(([id, cfg]) => {
+            // `sandbox.provider` is a selector string, not a provider config.
+            if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return [id, cfg]
+            const clean = { ...(cfg as Record<string, unknown>) }
+            if ('key' in clean) clean.key = ''
+            if ('apiKey' in clean) clean.apiKey = ''
+            return [id, clean]
+          })),
+        }
+      }
+    }
   }
   if (exports.tuning) {
     data.params = s.params; data.effort = s.effort; data.workspacePrefs = s.workspacePrefs

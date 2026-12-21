@@ -421,6 +421,25 @@ if (typeof window !== 'undefined') {
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') onHide() })
 }
 
+/** Remove every localStorage key this app owns for "Erase everything".
+ *  Other keys on the same origin (Vite caches, other apps/tabs) are left
+ *  alone. Returns how many app keys were removed. */
+export function clearByokLocalKeys(target: Pick<Storage, 'length' | 'key' | 'removeItem'> | undefined = typeof localStorage === 'undefined' ? undefined : localStorage): number {
+  if (!target) return 0
+  const keys: string[] = []
+  try {
+    for (let i = 0; i < target.length; i++) {
+      const key = target.key(i)
+      if (key && (key.startsWith('byok.') || key.startsWith('byok:'))) keys.push(key)
+    }
+  } catch { return 0 }
+  let removed = 0
+  for (const key of keys) {
+    try { target.removeItem(key); removed++ } catch { /* keep clearing the rest */ }
+  }
+  return removed
+}
+
 /* Set while "Erase everything" runs: a queued mirror write must not recreate
  * the IndexedDB database that is about to be deleted. */
 let eraseInProgress = false

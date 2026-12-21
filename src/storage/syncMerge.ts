@@ -381,7 +381,7 @@ export function mergeSearch(local: unknown, remote: unknown): Obj {
 /** Id-keyed collections whose entries carry a credential. Sync blanks these
  *  fields, so a copy that arrives without one means "not sent", never
  *  "cleared". */
-const CRED_FIELDS: Record<string, string> = { eps: 'key', mcps: 'headers', shares: 'token' }
+const CRED_FIELDS: Record<string, string[]> = { eps: ['key', 'headers'], mcps: ['headers'], shares: ['token'] }
 
 const modelsAtOf = (endpoint: Obj): number => {
   const at = Number(endpoint.modelsAt)
@@ -469,23 +469,66 @@ export function keepLocalModelEdits(localEps: unknown, incoming: Obj): Obj {
  *  exist only here. */
 export function keepLocalCredentials(local: Obj, incoming: Obj): Obj {
   const out: Obj = { ...incoming }
-  for (const [id, field] of Object.entries(CRED_FIELDS)) {
+  for (const [id, fields] of Object.entries(CRED_FIELDS)) {
     if (!Array.isArray(incoming[id])) continue
-    const mine = new Map<string, string>()
+    const mine = new Map<string, Obj>()
     for (const item of asArr(local[id])) {
       const x = asObj(item)
-      if (typeof x.id === 'string' && typeof x[field] === 'string' && x[field]) mine.set(x.id, x[field] as string)
+      if (typeof x.id === 'string') mine.set(x.id, x)
     }
     if (!mine.size) continue
     out[id] = asArr(incoming[id]).map((item) => {
       const x = asObj(item)
       const kept = typeof x.id === 'string' ? mine.get(x.id) : undefined
-      return typeof x[field] === 'string' && !x[field] && kept ? { ...x, [field]: kept } : item
+      if (!kept) return item
+      let next: Obj | null = null
+      for (const field of fields) {
+        const incomingValue = x[field]
+        const localValue = kept[field]
+        if (!(typeof incomingValue === 'string' && incomingValue) && typeof localValue === 'string' && localValue) {
+          next = next ?? { ...x }
+          next[field] = localValue
+        }
+      }
+      return next ?? item
     })
   }
+  // The Gist token and sandbox provider keys are credentials too (see
+  // keyVault's cover list): a blank copy means "not sent", never "cleared".
+  if (typeof local.gistToken === 'string' && local.gistToken && !(typeof out.gistToken === 'string' && out.gistToken)) {
+    out.gistToken = local.gistToken
+  }
+  const localSandbox = asObj(asObj(local.codeRun).sandbox)
+  const incomingCodeRun = asObj(out.codeRun)
+  const incomingSandbox = asObj(incomingCodeRun.sandbox)
+  if (Object.keys(localSandbox).length) {
+    const sandbox: Record<string, unknown> = { ...incomingSandbox }
+    let restored = false
+    for (const [provider, localConfig] of Object.entries(localSandbox)) {
+      const mine = asObj(localConfig)
+      const hasSecret = (typeof mine.key === 'string' && !!mine.key) || (typeof mine.apiKey === 'string' && !!mine.apiKey)
+      if (!isObj(sandbox[provider])) {
+        if (hasSecret) { sandbox[provider] = localConfig; restored = true }
+        continue
+      }
+      const theirs = asObj(sandbox[provider])
+      let next: Obj | null = null
+      for (const field of ['key', 'apiKey']) {
+        const value = mine[field]
+        if (typeof value === 'string' && value && !(typeof theirs[field] === 'string' && theirs[field])) {
+          next = next ?? { ...theirs }
+          next[field] = value
+        }
+      }
+      if (next) { sandbox[provider] = next; restored = true }
+    }
+    if (restored) out.codeRun = { ...incomingCodeRun, sandbox }
+  }
   // A local MCP server's env values are blanked on the way out too, so adopt
-  // the incoming shape but keep this device's values for the same keys.
-  if (Array.isArray(incoming.mcps) && Array.isArray(local.mcps)) {
+  // the incoming shape but keep this device's values for the same keys. Read
+  // from `out.mcps` (already restored above) so headers survive this pass, and
+  // create `env` when the remote omitted it instead of dropping local values.
+  if (Array.isArray(out.mcps) && Array.isArray(local.mcps)) {
     const envById = new Map<string, Record<string,string>>()
     for (const item of asArr(local.mcps)) {
       const x = asObj(item)
@@ -494,10 +537,10 @@ export function keepLocalCredentials(local: Obj, incoming: Obj): Obj {
       if (Object.keys(values).length) envById.set(x.id, values)
     }
     if (envById.size) {
-      out.mcps = asArr(incoming.mcps).map((item) => {
+      out.mcps = asArr(out.mcps).map((item) => {
         const x = asObj(item)
         const kept = typeof x.id === 'string' ? envById.get(x.id) : undefined
-        if (!kept || !x.env || typeof x.env !== 'object') return item
+        if (!kept) return item
         const env = { ...asObj(x.env) }
         for (const [key, value] of Object.entries(kept)) if (!env[key]) env[key] = value
         return { ...x, env }
@@ -586,7 +629,7 @@ export function mergeSettings(local: Obj, remote: Obj, projects: Obj[]): Obj {
   // Older clients only know `folders`; keep the key in lockstep so mixed
   // versions still sync the grouping.
   out.folders = projects
-  return dropRetiredSettings(out)
+  return dropRetiredSettings(keepLocalCredentials(local, out))
 }
 
 /* ---- selected revision ---- */
