@@ -67,11 +67,13 @@ function mergeSecrets(secrets: VaultSecrets): void {
       ...(Object.keys(env).length ? { env } : {}),
     }
   })
-  const sandboxConfigs = s.codeRun.sandbox as unknown as Record<string, { key?: string }>
-  const sandbox = Object.fromEntries(Object.entries(sandboxConfigs).map(([provider, config]) => [
-    provider,
-    { ...config, key: nonEmpty(config.key) ? config.key : (secrets.sandbox[provider] ?? '') },
-  ])) as unknown as typeof s.codeRun.sandbox
+  const sandboxConfigs = s.codeRun.sandbox as unknown as Record<string, Record<string, unknown>>
+  const sandbox = Object.fromEntries(Object.entries(sandboxConfigs).map(([provider, config]) => {
+    // E2B stores its key as `apiKey`; the other providers use `key`.
+    const field = 'apiKey' in config && !('key' in config) ? 'apiKey' : 'key'
+    const current = nonEmpty(config[field])
+    return [provider, { ...config, [field]: current ? config[field] : (secrets.sandbox[provider] ?? '') }]
+  })) as unknown as typeof s.codeRun.sandbox
   s.patch({
     eps: s.eps.map((ep) => {
       const key = nonEmpty(ep.key) ? ep.key : (secrets.eps[ep.id] ?? '')
@@ -176,7 +178,12 @@ export function lockVault(): void {
     shares: s.shares.map((share) => (share.token ? { ...share, token: '' } : share)),
     codeRun: {
       ...s.codeRun,
-      sandbox: Object.fromEntries(Object.entries(s.codeRun.sandbox as unknown as Record<string, object>).map(([provider, config]) => [provider, { ...config, key: '' }])) as unknown as typeof s.codeRun.sandbox,
+      sandbox: Object.fromEntries(Object.entries(s.codeRun.sandbox as unknown as Record<string, Record<string, unknown>>).map(([provider, config]) => {
+        const cfg = { ...config }
+        if ('key' in cfg) cfg.key = ''
+        if ('apiKey' in cfg) cfg.apiKey = ''
+        return [provider, cfg]
+      })) as unknown as typeof s.codeRun.sandbox,
     },
   })
   notify()

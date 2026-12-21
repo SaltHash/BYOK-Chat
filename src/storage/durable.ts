@@ -249,7 +249,10 @@ export async function durableEraseAll(): Promise<void> {
         const req = indexedDB.deleteDatabase(DURABLE_DB)
         req.onsuccess = () => resolve()
         req.onerror = () => resolve()
-        req.onblocked = () => resolve()
+        // Another tab mid-transaction can block the delete. Resolving here
+        // would let the caller reload with the database still in place, so
+        // the erased chats would come back. Wait for the delete to finish.
+        req.onblocked = () => { /* wait for onsuccess/onerror */ }
       } catch { resolve() }
     })
   }

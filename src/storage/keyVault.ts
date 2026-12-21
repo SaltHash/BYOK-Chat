@@ -75,6 +75,17 @@ type StoreLike = {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {})
+/** Sandbox providers name their key field differently (E2B uses `apiKey`,
+ *  piston/judge0/custom use `key`); both are credentials. */
+const SANDBOX_SECRET_FIELDS = ['key', 'apiKey'] as const
+const sandboxSecretOf = (config: unknown): string => {
+  const cfg = rec(config)
+  for (const field of SANDBOX_SECRET_FIELDS) {
+    const value = str(cfg[field]).trim()
+    if (value) return value
+  }
+  return ''
+}
 const strings = (v: unknown): Record<string, string> => {
   const out: Record<string, string> = {}
   for (const [k, value] of Object.entries(rec(v))) if (typeof value === 'string' && value) out[k] = value
@@ -85,20 +96,20 @@ const emptySecrets = (): VaultSecrets => ({
   v: 2, eps: {}, headers: {}, search: {}, reader: '', gist: '', mcps: {}, shares: {}, sandbox: {},
 })
 
-/* The stored record is read once per module load; every write below updates
- * the cache, so `vaultEnabled()` is a synchronous check that callers on the
- * persistence write path can afford. */
-let cachedRecord: string | null | undefined
+/* Whether this tab has seen a vault. Another tab can create one at any time,
+ * and it then holds a stripped copy of the shared `byok.v1` row; this tab must
+ * notice before its next persist write or it puts credentials back in plain
+ * text. `vaultRecord` therefore re-reads the small record from storage, and
+ * `vaultArmed` arms itself when one appears. */
 let armed = false
+/** Set by armVault(false) while removal writes the plain copy back. */
+let explicitOff = false
 
 function readRecord(): string | null {
   try { return localStorage.getItem(VAULT_KEY) } catch { return null }
 }
 
-export function vaultRecord(): string | null {
-  if (cachedRecord === undefined) cachedRecord = readRecord()
-  return cachedRecord
-}
+export const vaultRecord = (): string | null => readRecord()
 
 /** Whether this device has a vault (and therefore a stripped at-rest copy). */
 export const vaultEnabled = (): boolean => vaultRecord() != null
@@ -106,12 +117,16 @@ export const vaultEnabled = (): boolean => vaultRecord() != null
 /** Whether the persisted copy must be written with credentials blanked.
  *  Armed from the moment a vault exists: a reload before unlock must not write
  *  the (empty) keys back over the sealed copy in any case. */
-export const vaultArmed = (): boolean => armed
-armed = vaultEnabled()
+export function vaultArmed(): boolean {
+  if (explicitOff) return false
+  if (!armed && readRecord() != null) armed = true
+  return armed
+}
+if (vaultRecord() != null) armed = true
 
 /** Turn blanking on or off without touching the record. Removal uses this to
  *  write the plain copy first and keep the vault if that write fails. */
-export function armVault(on: boolean): void { armed = on }
+export function armVault(on: boolean): void { armed = on; explicitOff = !on }
 
 /** The in-memory passphrase, kept only while unlocked so a credential edit can
  *  reseal. Never persisted; dropping it is what "Lock now" does. */
@@ -166,7 +181,7 @@ export function vaultSecretsFrom(state: StoreLike): VaultSecrets {
     if (id && token) out.shares[id] = token
   }
   for (const [provider, config] of Object.entries(rec(state.codeRun?.sandbox))) {
-    const key = str(rec(config).key).trim()
+    const key = sandboxSecretOf(config)
     if (key) out.sandbox[provider] = key
   }
   return out
@@ -227,7 +242,11 @@ export function stripVaultSecrets(raw: string): string {
     if (Object.keys(sandbox).length) {
       next.codeRun = {
         ...state.codeRun,
-        sandbox: Object.fromEntries(Object.entries(sandbox).map(([provider, config]) => [provider, { ...rec(config), key: '' }])),
+        sandbox: Object.fromEntries(Object.entries(sandbox).map(([provider, config]) => {
+          const cfg = { ...rec(config) }
+          for (const field of SANDBOX_SECRET_FIELDS) if (field in cfg) cfg[field] = ''
+          return [provider, cfg]
+        })),
       }
     }
   }
@@ -256,8 +275,8 @@ export async function sealVault(secrets: VaultSecrets, passphrase: string, optio
   const o = normalizeVaultOptions(options)
   const record = await sealVaultEnvelope(JSON.stringify(secrets), passphrase, o)
   localStorage.setItem(VAULT_KEY, record)
-  cachedRecord = record
   armed = true
+  explicitOff = false
   liveOptions = o
 }
 
@@ -371,8 +390,8 @@ export function stripStoredSecrets(): void {
  *  are gone. */
 export function removeVault(): void {
   try { localStorage.removeItem(VAULT_KEY) } catch { /* ignore */ }
-  cachedRecord = null
   armed = false
+  explicitOff = false
   lastSealed = ''
   liveOptions = VAULT_OPTION_DEFAULTS
   forgetPassphrase()

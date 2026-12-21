@@ -277,7 +277,10 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
     // deliberately deleted messages or chats since it was written. It is only
     // safe to take the whole mirror when local storage has no readable chats.
     const useAllDurable = Array.isArray(dChats) && (!local || (!!saved?.repaired && localMsgs === 0 && durableMsgs > 0))
-    const useDurableChats = Array.isArray(dChats) && (useAllDurable || (quota && durableMsgs > localMsgs))
+    // A quota failure can leave the old local shard while the durable mirror
+    // holds a newer edit with the same message count (streamed text, a rename).
+    // Treat an equal count as recoverable too when the quota marker is set.
+    const useDurableChats = Array.isArray(dChats) && (useAllDurable || (quota && durableMsgs >= localMsgs && (durableMsgs > 0 || localMsgs === 0)))
     if (useDurableChats && dChats) {
       // With a local index, recover richer content only for IDs that still
       // exist locally. A stale mirror must not resurrect deleted chats.
@@ -286,7 +289,9 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
       const selected = useAllDurable ? dChats : (local!.state.chats as Array<{ id?: unknown }>).map(c => {
         const durable = durableById.get(c.id)
         const current = c as { msgs?: unknown[] }
-        return durable && (durable.msgs?.length ?? 0) > (current.msgs?.length ?? 0) ? durable : c
+        const durableLen = durable?.msgs?.length ?? 0
+        const currentLen = current.msgs?.length ?? 0
+        return durable && (durableLen > currentLen || (quota && durableLen === currentLen)) ? durable : c
       })
       restoredBlobs = await readWithin(restoreAttachmentBytes(selected as Parameters<typeof restoreAttachmentBytes>[0]), 5000).catch(() => 0)
       const p: Record<string, unknown> = {}

@@ -102,6 +102,20 @@ test('missing local shards boot with the remaining rows when no durable copy exi
   } finally { await durableEraseAll(); globalThis.localStorage = originalStorage }
 })
 
+test('quota recovery takes a same-count durable edit over the stale local shard', async () => {
+  globalThis.localStorage = memoryStorage()
+  try {
+    await durableEraseAll()
+    putSharded([{ id: 'a', title: 'a', msgs: [{ id: 'a-0', r: 'user', t: 'LOCAL STALE' }] }])
+    await durablePutChats([{ id: 'a', title: 'a', msgs: [{ id: 'a-0', r: 'user', t: 'DURABLE NEW' }] }])
+    await durableSetMeta({ migratedAt: 1 })
+    localStorage.setItem(QUOTA_FLAG, '1')
+    let patch = {}
+    await hydrateDurable(p => { patch = { ...patch, ...p } })
+    assert.equal(patch.chats?.[0]?.msgs?.[0]?.t, 'DURABLE NEW')
+  } finally { await durableEraseAll(); globalThis.localStorage = originalStorage }
+})
+
 test('an unreadable snapshot with no recoverable rows still boots', async () => {
   globalThis.localStorage = memoryStorage()
   try {

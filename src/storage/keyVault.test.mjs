@@ -14,7 +14,7 @@ globalThis.localStorage = {
 }
 
 const {
-  VAULT_KEY, MAIN_BACKUP_KEY, hasCredentials, removeVault, openVault, sealVault, storedHasCredentials,
+  VAULT_KEY, MAIN_BACKUP_KEY, armVault, hasCredentials, removeVault, openVault, sealVault, storedHasCredentials,
   stripVaultSecrets, stripStoredSecrets, vaultArmed, vaultEnabled, vaultRecord,
   vaultSecretsFrom, canonicalSecrets, vaultOptions,
 } = await import('./keyVault.ts')
@@ -35,15 +35,21 @@ const liveState = () => ({
     { id: 'm2', name: 'empty', headers: '', env: {} },
   ],
   shares: [{ id: 's1', token: 'share-token-secret' }, { id: 's2', token: '' }],
-  codeRun: { sandbox: { piston: { key: 'sandbox-secret' }, judge0: { key: '' } } },
+  codeRun: { sandbox: { piston: { key: 'sandbox-secret' }, judge0: { key: '' }, e2b: { apiKey: 'e2b-secret', base: 'https://api.e2b.app' } } },
   prefs: { enterSends: true },
   chats: [{ id: 'c1', msgs: [] }],
 })
 
 const SECRETS = [
   'sk-secret-one', 'hdr-secret', 'tv-secret', 'jr-secret', 'gh-secret',
-  'mcp-hdr-secret', 'mcp-env-secret', 'share-token-secret', 'sandbox-secret',
+  'mcp-hdr-secret', 'mcp-env-secret', 'share-token-secret', 'sandbox-secret', 'e2b-secret',
 ]
+
+test('stripping blanks every sandbox key field without changing the config shape', () => {
+  const stripped = JSON.parse(stripVaultSecrets(payload({ codeRun: { sandbox: { e2b: { apiKey: 'e2b-secret', base: 'https://api.e2b.app' }, piston: { key: 'sbx', base: 'x' } } } })))
+  assert.deepEqual(stripped.state.codeRun.sandbox.e2b, { apiKey: '', base: 'https://api.e2b.app' })
+  assert.deepEqual(stripped.state.codeRun.sandbox.piston, { key: '', base: 'x' })
+})
 
 test('stripping leaves anything that is not a persist payload alone', () => {
   assert.equal(stripVaultSecrets('not json'), 'not json')
@@ -60,7 +66,7 @@ test('the live store is read into the vault payload by id', () => {
     gist: 'gh-secret',
     mcps: { m1: { env: { API_KEY: 'mcp-env-secret' }, headers: 'Authorization: Bearer mcp-hdr-secret' } },
     shares: { s1: 'share-token-secret' },
-    sandbox: { piston: 'sandbox-secret' },
+    sandbox: { piston: 'sandbox-secret', e2b: 'e2b-secret' },
   })
   assert.equal(hasCredentials(liveState()), true)
   assert.equal(hasCredentials({ eps: [{ id: 'e1', key: '' }], search: { keys: {} }, mcps: [], shares: [], codeRun: { sandbox: {} } }), false)
@@ -123,4 +129,17 @@ test('removing the vault stops stripping', () => {
   assert.equal(vaultEnabled(), false)
   assert.equal(vaultArmed(), false)
   assert.equal(values.has(VAULT_KEY), false)
+})
+
+test('a vault created in another tab arms this tab before its next write', () => {
+  assert.equal(vaultEnabled(), false)
+  assert.equal(vaultArmed(), false)
+  values.set(VAULT_KEY, '{"v":1}')
+  assert.equal(vaultEnabled(), true)
+  assert.equal(vaultArmed(), true, 'persist writes must strip once a vault exists')
+  armVault(false)
+  assert.equal(vaultArmed(), false, 'removal keeps the plain copy while its write-back runs')
+  removeVault()
+  assert.equal(vaultArmed(), false)
+  assert.equal(vaultEnabled(), false)
 })

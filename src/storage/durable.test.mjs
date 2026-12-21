@@ -24,6 +24,28 @@ test('compact drops expired temp chats and keeps the rest', () => {
   assert.deepEqual(out[0].msgs.map((m) => m.t), ['one', 'two'])
 })
 
+test('erasing waits for a blocked IndexedDB delete to finish', async () => {
+  const original = globalThis.indexedDB
+  const durable = await import('./durable.ts')
+  let req
+  globalThis.indexedDB = {
+    deleteDatabase() {
+      req = { onsuccess: null, onerror: null, onblocked: null }
+      queueMicrotask(() => req.onblocked?.())
+      return req
+    },
+  }
+  try {
+    let resolved = false
+    const erase = durable.durableEraseAll().then(() => { resolved = true })
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(resolved, false, 'must not resolve while another tab blocks the delete')
+    req.onsuccess?.()
+    await erase
+    assert.equal(resolved, true)
+  } finally { globalThis.indexedDB = original }
+})
+
 test('an aborted IndexedDB write rejects and does not become a successful memory copy', async () => {
   const original = globalThis.indexedDB
   const durable = await import('./durable.ts')
