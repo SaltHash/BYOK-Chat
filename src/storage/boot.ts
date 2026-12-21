@@ -11,6 +11,7 @@
  *   bad record or interrupted write cannot block the whole app. */
 import { durableGetBackups, durableGetChats, durableGetWorkspaces, durablePutChats, durablePutWorkspaces, durableSetMeta, durableGetMeta, durableUsage, blobDel, blobPut, blobGet, splitPersistedForDurable, compactChatsForDurable } from './durable'
 import { CHAT_SHARD_PREFIX, MAIN_BACKUP_KEY, pruneChatForPersist, QUOTA_FLAG, reportStorageFailure, reportStorageRecovery, STORE_VERSION, withoutExpiredTemps } from '../persistence'
+import { mergeWorkspacesForBoot } from '../workspace'
 
 const CHATS_DEBOUNCE_MS = 1200
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -326,6 +327,11 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
     // holds a newer edit with the same message count (streamed text, a rename).
     // Treat an equal count as recoverable too when the quota marker is set.
     const useDurableChats = Array.isArray(dChats) && (useAllDurable || (quota && durableMsgs >= localMsgs && (durableMsgs > 0 || localMsgs === 0)))
+    // A quota fallback may have compacted the local workspace history; merge
+    // the full durable copy back in (newer local revisions still win).
+    const mergedWorkspaces = quota && local && dWs && Object.keys(dWs).length
+      ? mergeWorkspacesForBoot(local.state.workspaces, dWs)
+      : null
     if (useDurableChats && dChats) {
       // With a local index, recover richer content only for IDs that still
       // exist locally. A stale mirror must not resurrect deleted chats.
@@ -345,7 +351,8 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
       p.chats = withoutExpiredTemps(selected.filter((c) => Array.isArray((c as { msgs?: unknown[] })?.msgs) && (c as { msgs: unknown[] }).msgs.length > 0) as Array<{ temporary?: boolean; expiresAt?: number }>)
       // An empty durable map must not wipe the workspaces that localStorage
       // still holds (the durable copy can be empty after a quota prune).
-      if (dWs && Object.keys(dWs).length) p.workspaces = dWs
+      if (mergedWorkspaces) p.workspaces = mergedWorkspaces
+      else if (dWs && Object.keys(dWs).length) p.workspaces = dWs
       if (Object.keys(p).length) patch(p)
     } else if (Array.isArray(local?.state.chats)) {
       const chats = (local.state.chats as Parameters<typeof restoreAttachmentBytes>[0]).map(c => ({ ...c, msgs: c.msgs.map(m => ({ ...m, ...(m.att ? { att: m.att.map(a => ({ ...a })) } : {}) })) }))
@@ -354,6 +361,10 @@ export async function hydrateDurable(patch: (p: Record<string, unknown>) => void
         local.state = { ...local.state, chats }
         patch({ chats })
       }
+    }
+    if (mergedWorkspaces && !useDurableChats && local) {
+      local.state = { ...local.state, workspaces: mergedWorkspaces }
+      patch({ workspaces: mergedWorkspaces })
     }
     // Last resort for data that durable no longer holds: read the rolling
     // local backup snapshots. Restore only the missing chat ids (never old

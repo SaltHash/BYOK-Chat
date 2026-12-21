@@ -2,6 +2,7 @@ import type { StateStorage, StorageValue } from 'zustand/middleware'
 import { extractCitedIds } from './citations'
 import { attachFlushOnHide, createCoalescedPersistStorage, type CoalescedPersistStorage } from './storage/coalesce'
 import { leanChat } from './storage/lean'
+import { pruneWorkspacesForPersist } from './workspace'
 import { MAIN_BACKUP_KEY, stripVaultSecrets, vaultArmed } from './storage/keyVault'
 export { MAIN_BACKUP_KEY }
 
@@ -373,6 +374,22 @@ export function shieldUnwrittenChats(mainRaw: string, failed: { id: string; chat
   } catch { return mainRaw }
 }
 
+/** On a main-record quota failure, retry with the heavy workspace history
+ *  compacted (the durable mirror still holds the full copy). Returns null when
+ *  there are no workspaces or compacting does not make the record smaller. */
+function compactMainForQuota(raw: string): string | null {
+  try {
+    const parsed: any = JSON.parse(raw)
+    const envelope = parsed?.state && typeof parsed.state === 'object'
+    const state: Record<string, any> = envelope ? parsed.state : parsed
+    if (!state || typeof state !== 'object' || !state.workspaces || typeof state.workspaces !== 'object') return null
+    const workspaces = pruneWorkspacesForPersist(state.workspaces)
+    const next = envelope ? { ...parsed, state: { ...state, workspaces } } : { ...state, workspaces }
+    const text = JSON.stringify(next)
+    return text.length < raw.length ? text : null
+  } catch { return null }
+}
+
 /** Keep a mirror of the small main record for boot recovery when the primary
  *  row is missing or unreadable. Best-effort: quota pressure keeps the old copy. */
 function writeMainBackup(text: string): void {
@@ -429,6 +446,11 @@ const rawStorage: StateStorage = {
     catch (x) {
       if (!isQuotaError(x)) throw x
       quota = true
+      const compact = compactMainForQuota(mainText)
+      if (compact) {
+        try { localStorage.setItem(k, compact); mainWritten = true; writeMainBackup(compact) }
+        catch { /* the old main copy remains */ }
+      }
     }
     if (!quota) localStorage.removeItem(QUOTA_FLAG)
     // Remove only rows the *stored* index no longer names. When the index write

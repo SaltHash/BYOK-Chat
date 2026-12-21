@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, buildRunnablePreview, RUN_PREVIEW_SANDBOX, RUN_PREVIEW_CSP, previewKindFor, parseCsvPreview, fileChangeStats, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, replaceWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, addWorkspaceBinaryFiles, isBinaryWorkspaceFile, workspaceBytes, WORKSPACE_READ_MAX_LINES } = await import('./workspace.ts')
+const { applyWorkspaceCall, sanitizePath, parseWorkspaceArgsPartial, truncateWorkspaceContent, groupWorkspaceVersions, countWorkspaceFiles, compactWorkspaceHistory, buildZipEntries, zipFilename, WORKSPACE_MAX_CONTENT, migrateLegacyCanvasGroups, applyUnifiedDiff, diffLines, diffStat, changedFilesBetween, sanitizeHtmlPreview, buildRunnablePreview, RUN_PREVIEW_SANDBOX, RUN_PREVIEW_CSP, previewKindFor, parseCsvPreview, fileChangeStats, WORKSPACE_TEMPLATES, templateById, pendingLiveCalls, findWritingPath, readWorkspaceRange, searchWorkspaceFiles, replaceWorkspaceFiles, workspaceTree, workspacePathMatches, unifiedDiffFor, isWorkspaceReadAction, addWorkspaceBinaryFiles, isBinaryWorkspaceFile, workspaceBytes, WORKSPACE_READ_MAX_LINES, pruneWorkspacesForPersist, mergeWorkspacesForBoot, WORKSPACE_PERSIST_MAX_FILE_CHARS } = await import('./workspace.ts')
 
 test('workspace edits require the file to have been read in the same reply', () => {
   const uid = (() => { let n = 0; return () => `id-${++n}` })()
@@ -366,4 +366,45 @@ test('replaceWorkspaceFiles replaces literally, supports regex captures and refu
   assert.throws(() => replaceWorkspaceFiles(files, 'foo', 'x', { maxFiles: 1 }), /more than 1 files/)
   assert.throws(() => replaceWorkspaceFiles(files, '', 'x'), /needs a query/)
   assert.throws(() => replaceWorkspaceFiles(files, '(a+)+', 'x', { regex: true }), /nests a quantifier/)
+})
+
+test('persisted workspace shaping keeps the newest revisions and caps huge file bodies', () => {
+  const big = 'x'.repeat(25_000)
+  const input = { w: { id: 'w', name: 'App', revisions: [
+    { id: 'r1', name: 'one', msgId: 'm1', files: [{ path: 'a.js', language: 'js', content: 'a' }], createdAt: 1 },
+    { id: 'r2', name: 'two', msgId: 'm2', files: [{ path: 'a.js', language: 'js', content: 'b' }], createdAt: 2 },
+    { id: 'r3', name: 'three', msgId: 'm3', files: [{ path: 'b.js', language: 'js', content: big }], createdAt: 3 },
+  ] } }
+  const out = pruneWorkspacesForPersist(input)
+  assert.deepEqual(out.w.revisions.map((r) => r.id), ['r2', 'r3'])
+  const capped = out.w.revisions[1].files[0]
+  assert.equal(capped.truncated, true)
+  assert.ok(capped.content.startsWith('x'.repeat(WORKSPACE_PERSIST_MAX_FILE_CHARS)))
+  assert.match(capped.content, /compacted/)
+  assert.equal(input.w.revisions.length, 3, 'input history is not mutated')
+  assert.equal(input.w.revisions[2].files[0].content.length, 25_000, 'input content is not mutated')
+})
+
+test('boot workspace merge restores durable history while keeping a newer local revision and name', () => {
+  const local = { w: { id: 'w', name: 'Renamed', revisions: [
+    { id: 'r2', name: 'two', msgId: 'm2', files: [{ path: 'a.js', language: 'js', content: 'short local' }], createdAt: 2 },
+    { id: 'r3', name: 'three', msgId: 'm3', files: [{ path: 'a.js', language: 'js', content: 'newer local edit' }], createdAt: 4 },
+  ] } }
+  const durable = { w: { id: 'w', name: 'Old', revisions: [
+    { id: 'r1', name: 'one', msgId: 'm1', files: [{ path: 'a.js', language: 'js', content: 'old history' }], createdAt: 1 },
+    { id: 'r2', name: 'two', msgId: 'm2', files: [{ path: 'a.js', language: 'js', content: 'full durable body' }], createdAt: 2 },
+    { id: 'r3', name: 'three', msgId: 'm3', files: [{ path: 'a.js', language: 'js', content: 'old durable r3' }], createdAt: 3 },
+  ] } }
+  const out = mergeWorkspacesForBoot(local, durable)
+  assert.deepEqual(out.w.revisions.map((r) => r.id), ['r1', 'r2', 'r3'])
+  assert.equal(out.w.name, 'Renamed')
+  assert.equal(out.w.revisions[1].files[0].content, 'full durable body')
+  assert.equal(out.w.revisions[2].files[0].content, 'newer local edit')
+})
+
+test('boot workspace merge prefers the durable body when the same revision was pruned locally', () => {
+  const local = { w: { id: 'w', name: 'App', revisions: [{ id: 'r1', name: 'one', msgId: 'm1', files: [{ path: 'a.js', language: 'js', content: 'short' }], createdAt: 1 }] } }
+  const durable = { w: { id: 'w', name: 'App', revisions: [{ id: 'r1', name: 'one', msgId: 'm1', files: [{ path: 'a.js', language: 'js', content: 'FULL BODY' }], createdAt: 1 }] } }
+  const out = mergeWorkspacesForBoot(local, durable)
+  assert.equal(out.w.revisions[0].files[0].content, 'FULL BODY')
 })
