@@ -23,9 +23,10 @@ import { SyncBox } from './SyncBox'
 import { DEVICE_SYNC_ENABLED } from '../storage/syncRuntime'
 import { useVaultLocked, vaultLocked } from '../storage/vaultRuntime'
 import { durableUsage, durableEraseAll } from '../storage/durable'
-import { compactDurable, beginDurableErase, clearByokLocalKeys } from '../storage/boot'
+import { compactDurable, beginDurableErase } from '../storage/boot'
 import { keepLocalCredentials } from '../storage/syncMerge'
 import { persistImportedAttachmentBytes } from '../storage/importAttachments'
+import { eraseLocalAppStorage } from '../storage/eraseLocal'
 import { runPool, withDeadline } from '../concurrency'
 
 /* A connection test is a real (tiny) completion request. Four at a time makes
@@ -600,12 +601,13 @@ export function DataTab() {
       {cf === 2 && <Confirm title="Erase everything?" text="Endpoints, API keys, prompts, playlists, commands, skills, memories, chats, stats and all other settings are removed from this browser. This cannot be undone." ok="Erase" close={() => setCf(0)} run={() => { void (async () => {
         // Cancel queued writes first: a pending persist flush or durable
         // mirror would otherwise recreate what we are about to delete.
-        try { await useS.persist.clearStorage() } catch { try { localStorage.removeItem('byok.v1') } catch { /* ignore */ } }
-        // Also clear the keys outside the persist payload: the usage ledger,
-        // sync conflict chats, the sealed vault and the backup/sync flags.
-        clearByokLocalKeys()
+        try { await useS.persist.clearStorage() } catch { /* the sweep below still clears it */ }
         await beginDurableErase()
         await durableEraseAll().catch(() => {})
+        // Remove every local app row, not only the store main record and chat
+        // shards: the usage ledger, sync conflicts, vault record, sync/backup
+        // flags and discovery cache live under their own keys.
+        eraseLocalAppStorage()
         location.reload()
       })() }} />}
       {cf === 3 && <Dialog title="Export data" close={() => setCf(0)} width="xl" footer={<><Btn v="soft" onClick={() => setCf(0)}>Cancel</Btn><Btn v="solid" icon={Download} onClick={() => { void exp(); setCf(0) }}>Export</Btn></>}>
