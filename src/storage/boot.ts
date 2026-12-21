@@ -105,10 +105,6 @@ export async function restoreAttachmentBytes(chats: TreeChat[]): Promise<number>
   }
   return restored
 }
-    }
-  }
-  return restored
-}
 
 type LocalSnapshot = {
   state: Record<string, unknown>
