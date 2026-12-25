@@ -9,7 +9,7 @@ import { useProcessLogEpoch } from '../uiSignals'
 import { FADE_MAX_TAIL, FADE_SPREAD, FADE_TAIL } from '../streamFade'
 import { arrivalFadeMs, wordCount } from '../replyFade'
 import { CI, fmtDuration } from '../meta'
-import { splitToolTrail, type TrailCall } from '../toolSummary'
+import { splitToolTrail, toolNode, toolStep, type TrailCall } from '../toolSummary'
 import { formatMsgDateTime, formatMsgTime } from '../time'
 import { exactCost, formatCost, messageCostOf, outputTokensOf } from '../replyMetrics'
 import { Btn, Input, Pill, cx, type Ic } from './ui'
@@ -26,7 +26,7 @@ import { claimForCitation, collectMessageSources, linkifyCitations, messageForCo
 import { findWritingPath, extractWorkspaceIds, type WorkspaceCallLike } from '../workspace'
 import { normVoice, speak, speechAvailable, voiceOn } from '../voice'
 
-import { WorkspaceCard, ResearchTierPicker, ResearchQuestionsCard, ResearchPlanCard, ResearchProgressCard, ResearchTile, ResearchPanel, ExplainPanel, ProjectOverview, Tutorial, WorkspacePanel, FolioEmptyShelf, toolStep, toolNode, ToolTrail, GeneratedImages, GeneratedFiles, duration, prettyArgs, Payload, ProcessMarker, ProcessStep, fadeStarted, fadePainted, LiveReply, useElapsedSince, ActionIndicator, applySearchHighlights, replyTitle, replyDuration, SentAtt, ReplyBlockView } from './ChatBlocks'
+import { WorkspaceCard, ResearchTierPicker, ResearchQuestionsCard, ResearchPlanCard, ResearchProgressCard, ResearchTile, ResearchPanel, ExplainPanel, ProjectOverview, Tutorial, WorkspacePanel, FolioEmptyShelf, ToolTrail, LiveTrail, GeneratedImages, GeneratedFiles, duration, prettyArgs, Payload, ProcessMarker, ProcessStep, fadeStarted, fadePainted, LiveReply, useElapsedSince, ActionIndicator, applySearchHighlights, replyTitle, replyDuration, SentAtt, ReplyBlockView } from './ChatBlocks'
 
 const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; bookmarked: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
   // Granular subscriptions: a streamed chunk only changes `chats`, so these
@@ -364,7 +364,9 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
                 </div>
               )}
               <span className="sr-only" role="status">{announceDone ? 'Reply finished' : ''}</span>
-              {runningNow && <ActionIndicator calls={runningCalls} block={!!m.t || !!liveChunks?.length} startedAt={startedAt} hidden={!active} />}
+              {runningNow && (pendingCalls.length
+                ? <LiveTrail calls={pendingCalls as TrailCall[]} />
+                : <ActionIndicator calls={runningCalls} block={!!m.t || !!liveChunks?.length} startedAt={startedAt} hidden={!active} />)}
             </>
           )
         })()}

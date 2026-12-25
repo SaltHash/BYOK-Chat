@@ -1,11 +1,10 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ChevronRight, Trash2, Paperclip, Download, ExternalLink, Search, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye } from 'lucide-react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ChevronRight, Trash2, Paperclip, Download, ExternalLink, Search, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye, Loader2 } from 'lucide-react'
 import { useS, useLive, modelNameOf, searchCountOf, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
 import { FADE_MAX_TAIL, FADE_TAIL, delayFor, fadeCutoff, newDelayMemo, resetDelayMemo, splitFadeUnits, splitWordGap } from '../streamFade'
 import { fadeMsOf, wordCount } from '../replyFade'
 import { fmtDuration } from '../meta'
-import { toolLabel } from '../toolLabels'
-import { liveTrailParts, summarizeToolCalls, type ToolKind, type TrailCall } from '../toolSummary'
+import { argsOf, liveTrailParts, stepKey, trailSummary, type ToolKind, type TrailCall, type TrailRow } from '../toolSummary'
 import { Btn, Chip, cx, ImageLightbox, PdfLightbox, TextLightbox, ZoomableImage, type Ic } from './ui'
 
 import { retryable } from '../chunkLoad'
@@ -39,240 +38,26 @@ export const ProjectOverview = retryable(() => import('./ProjectOverview').then(
 export const Tutorial = retryable(() => import('./Extra').then((m) => ({ default: m.Tutorial })))
 export const WorkspacePanel = retryable(() => import('./Workspace').then((m) => ({ default: m.WorkspacePanel })))
 export const FolioEmptyShelf = retryable<{ openDeck: () => void }>(() => import('./FolioShell').then((m) => ({ default: m.FolioEmptyShelf })), { fallback: null })
-import { linkifyCitations, parsePageExcerpt, parseSearchEvidence, stripCitations, type CiteSource } from '../citations'
+import { linkifyCitations, stripCitations, type CiteSource } from '../citations'
 import { imageRefsFromRounds, imageSrc, type GeneratedImage } from '../imagegen'
 import { fileRefsFromRounds } from '../sandbox'
 import { blobGet } from '../storage/durable'
 
-export function toolStep(name: string, rawArgs: string, result?: string) {
-  let args: Record<string, unknown> = {}
-  try { args = JSON.parse(rawArgs || '{}') } catch { /* Keep the action label if arguments are malformed. */ }
-  const query = typeof args.query === 'string' ? args.query : ''
-  const expression = typeof args.expression === 'string' ? args.expression : ''
-  const text = typeof args.text === 'string' ? args.text : ''
-  if (name === 'show_artifact') return `Artifact · ${typeof args.title === 'string' ? args.title : 'Interactive'}`
-  if (name === 'prompt_chip') return `Follow-up · ${typeof args.label === 'string' ? args.label : 'Continue'}`
-  if (name === 'inline_poll') {
-    const questions = Array.isArray(args.questions) ? args.questions : []
-    const first = questions[0] && typeof questions[0] === 'object' ? (questions[0] as Record<string, unknown>).label : ''
-    const label = typeof args.question === 'string' ? args.question : typeof first === 'string' ? first : ''
-    return `Choice · ${label || 'Quick questions'}`
-  }
-  const clip = (s: string, n = 90) => s.length > n ? `${s.slice(0, n)}…` : s
-  if (name.startsWith('mcp_')) {
-    const label = name.slice(4).replace(/_/g, ' ')
-    const inputs = Object.entries(args).slice(0, 3).map(([k, v]) => `${k}=${typeof v === 'string' ? clip(v, 60) : JSON.stringify(v)}`).join(', ')
-    return `MCP · ${label}${inputs ? ` (${inputs})` : ''}`
-  }
-  if (name === 'workspace_upsert') {
-    const action = typeof args.action === 'string' ? args.action : 'file'
-    const path = typeof args.path === 'string' ? args.path : ''
-    const workspaceId = typeof args.workspaceId === 'string' ? args.workspaceId : ''
-    const wsLabel = workspaceId ? ` (ws:${workspaceId.slice(0, 8)})` : ''
-    // One file per call: a tool call that still carries a list is shown as
-    // such, because the tool refuses it.
-    const batch = Array.isArray(args.files) ? args.files.length : 0
-    let info: Record<string, unknown> | null = null
-    try { info = result ? JSON.parse(result) : null } catch { /* error text has no fields */ }
-    const num = (key: string) => (typeof info?.[key] === 'number' ? info[key] as number : null)
-    if (batch) return `Workspace file · batch of ${batch} refused: ${action} ${clip(path, 60)}${wsLabel}`
-    if (action === 'list') {
-      const n = num('matchedFiles') ?? num('fileCount') ?? 0
-      return `Workspace · listed ${n} file${n === 1 ? '' : 's'}${wsLabel}`
-    }
-    if (action === 'search') {
-      const q = typeof args.query === 'string' ? args.query : ''
-      const n = num('totalMatches')
-      return `Workspace search · “${clip(q || 'missing query', 60)}”${n == null ? '' : ` · ${n} match${n === 1 ? '' : 'es'}`}${wsLabel}`
-    }
-    if (action === 'read') {
-      const from = typeof args.startLine === 'number' ? args.startLine : null
-      const to = typeof args.endLine === 'number' ? args.endLine : null
-      const range = from == null && to == null
-        ? ''
-        : from != null && to != null && from === to
-          ? ` (line ${from})`
-          : ` (lines ${from ?? 1}–${to ?? 'end'})`
-      return `Workspace read · ${clip(path || 'missing path', 80)}${range}${wsLabel}`
-    }
-    if (action === 'diff') {
-      const added = num('added'), removed = num('removed')
-      const stat = added == null && removed == null ? '' : ` (+${added ?? 0} −${removed ?? 0})`
-      return `Workspace diff · ${clip(path || 'missing path', 70)}${stat}${wsLabel}`
-    }
-    if (action === 'move') {
-      const to = typeof args.to === 'string' ? args.to : ''
-      return `Workspace file · move ${clip(path || 'missing path', 50)} → ${clip(to || 'missing path', 50)}${wsLabel}`
-    }
-    if (action === 'patch' && args.dryRun === true) return `Workspace preview · ${clip(path || 'missing path', 80)}${wsLabel}`
-    return `Workspace file · ${action}: ${clip(path || 'missing path', 80)}${wsLabel}`
-  }
-  if (name === 'search') {
-    const responses = result?.match(/\[Source [^\]]+\]/g)?.length
-    let meta = ''
-    try {
-      if (result) {
-        const parsed = parseSearchEvidence(result)
-        const bits = [`${parsed.sources.length || responses || 0} sources`]
-        if (parsed.provider) bits.push(parsed.provider)
-        if (parsed.query) bits.push(`“${clip(parsed.query, 60)}”`)
-        else if (query) bits.push(`“${clip(query, 60)}”`)
-        meta = ` (${bits.join(' · ')})`
-      }
-    } catch { /* fall back to the query-only label */ }
-    return `Web search · query: “${clip(query || 'missing query')}”${responses == null ? '' : meta || ` (${responses} responses)`}`
-  }
-  if (name === 'fetch_page') {
-    let label = ''
-    // A summarized read is labelled apart from a raw excerpt, so the process
-    // log shows that a second model was involved.
-    const summarized = /^\s*Page summary/i.test(String(result ?? ''))
-    try {
-      const j = JSON.parse(result ?? '')
-      const title = typeof j?.title === 'string' ? j.title : ''
-      const url = typeof j?.url === 'string' ? j.url : (typeof args.url === 'string' ? args.url : '')
-      let host = ''
-      try { host = new URL(url).hostname.replace(/^www\./, '') } catch { /* keep empty */ }
-      label = [title ? `“${clip(title, 70)}”` : '', host].filter(Boolean).join(' · ') || clip(String(args.url ?? 'page'), 80)
-    } catch { label = clip(String(args.url ?? 'page'), 80) }
-    return `${summarized ? 'Page summary' : 'Page reader'} · ${label || 'page'}`
-  }
-  if (name === 'time') return 'Checked the current date and time'
-  if (name === 'date') return 'Checked the current date'
-  if (name === 'calc') return `Calculator · expression: ${expression || 'missing expression'}`
-  if (name === 'count') return `Text count · input: ${text ? `${text.length} characters` : 'text unavailable'}`
-  if (name === 'json') return `JSON formatter · input: ${text ? `${text.length} characters` : 'text unavailable'}`
-  if (name === 'base64') return `Base64 encoder · input: ${text ? `${text.length} characters` : 'text unavailable'}`
-  if (name === 'location') return 'Checked approximate location'
-  if (name === 'clipboard') return 'Clipboard · read current clipboard (contents hidden)'
-  if (name === 'uuid') return 'Generated a UUID'
-  if (name === 'random') return `Random integer · range: ${String(args.min ?? 1)}–${String(args.max ?? 100)}`
-  if (name === 'hash') return `SHA-256 · input: ${text ? `${text.length} characters` : 'text unavailable'}`
-  if (name === 'memory') {
-    const action = typeof args.action === 'string' ? args.action : 'unknown action'
-    if (action === 'list') return 'Memory · listed stored entries (IDs, categories, and summaries returned to model)'
-    if (action === 'add') return `Memory · added${typeof args.category === 'string' ? ` to ${clip(args.category, 40)}` : ''}${text ? ` · summary: “${clip(text)}”` : ''}`
-    if (action === 'update') return `Memory · updated entry ${String(args.id ?? '(missing id)')}${text ? ` · new summary: “${clip(text)}”` : ''}`
-    if (action === 'delete') return `Memory · deleted entry ${String(args.id ?? '(missing id)')}`
-    return `Memory · ${action}`
-  }
-  if (name === 'graph') {
-    const title = typeof args.title === 'string' ? args.title : ''
-    const equations = Array.isArray(args.equations) ? args.equations.length : 0
-    const series = Array.isArray(args.series) ? args.series.length : 0
-    const points = Array.isArray(args.points) ? args.points.length : 0
-    const shapes = Array.isArray(args.shapes) ? args.shapes.length : 0
-    const bits = [equations ? `${equations} equation${equations === 1 ? '' : 's'}` : '', series ? `${series} series` : '', points ? `${points} point${points === 1 ? '' : 's'}` : '', shapes ? `${shapes} shape${shapes === 1 ? '' : 's'}` : ''].filter(Boolean)
-    return `Graph · ${title ? `“${clip(title, 60)}”` : 'plot'}${bits.length ? ` (${bits.join(' · ')})` : ''}`
-  }
-  if (name === 'use_skill') {
-    let id = ''
-    try { const a = JSON.parse(rawArgs || '{}'); if (a && typeof a.id === 'string') id = a.id } catch { /* Keep the generic label. */ }
-    return `Skill · loaded instructions for “${clip(id || 'unknown skill', 60)}”`
-  }
-  if (name === 'run_code') {
-    const language = args.language === 'python' ? 'Python' : 'JavaScript'
-    const code = typeof args.code === 'string' ? args.code : ''
-    const lines = code ? code.split('\n').length : 0
-    return `Code · ${language}${lines ? ` · ${lines} line${lines === 1 ? '' : 's'}` : ''}`
-  }
-  return `Tool ${name} · inputs: ${Object.keys(args).length ? Object.entries(args).map(([k, v]) => `${k}=${typeof v === 'string' ? clip(v, 60) : String(v)}`).join(', ') : 'none'}`
-}
-
-/* A tool step reads as a process node: a short name on the node itself and the
- * details underneath it. `toolStep` already puts the name first and separates
- * it with a middot, so a label without one falls back to the tool's own name. */
-export const toolName = toolLabel
-/* Name on the node, details below it — the same split for saved calls and for
- * a call that is still running. */
-export function toolNode(label: string, id: string): [string, string] {
-  const cut = label.indexOf(' · ')
-  return cut < 0 ? [toolName(id), label] : [label.slice(0, cut), label.slice(cut + 3)]
-}
-
 export const TOOL_KIND_ICON: Record<ToolKind, Ic> = { search: Search, page: FileText, write: FileCode2, delete: FileCode2, read: FileText, other: Wrench }
 
-export type TrailLink = { url: string; title: string; host: string }
-
-export const trailArgs = (raw?: string): Record<string, unknown> => {
-  try {
-    const v = JSON.parse(raw || '{}')
-    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
-  } catch { return {} }
-}
-
-export const trailUrlKey = (url: string) => {
-  try {
-    const u = new URL(url)
-    u.hash = ''
-    return u.toString().replace(/\/$/, '').toLowerCase()
-  } catch { return url.toLowerCase() }
-}
-
-export const trailLink = (url: string, title?: string): TrailLink | null => {
-  if (!/^https?:\/\//i.test(url)) return null
-  let host = ''
-  try { host = new URL(url).host.replace(/^www\./, '') } catch { host = url }
-  return { url, title: (title ?? '').trim() || host || url, host }
-}
-
-/** The tool activity between two pieces of prose. Search and page-read calls
- *  become source pills that open in a new tab; any other calls stay collapsed
- *  in a compact summary. A page read that is already covered by a search
- *  result in the same section is shown only once. */
+/** The tool activity between two pieces of prose, one row per call. Each row
+ *  names the tool and its target, and shows its outcome; a failed or stopped
+ *  row stays visible even when the trail is collapsed. Search and page-read
+ *  rows also carry source pills when expanded. */
 export function ToolTrail({ calls, stateKey }: { calls: TrailCall[]; stateKey?: string }) {
   const [open, setOpen] = useState(() => (stateKey ? openTrails.get(stateKey) === true : false))
   const toggle = () => setOpen((v) => { if (stateKey) openTrails.set(stateKey, !v); return !v })
   const searchPrefs = useS((s) => s.search)
-  const seen = new Set<string>()
-  const searches: { query: string; provider: string; links: TrailLink[] }[] = []
-  const reads: TrailLink[] = []
-  const other: TrailCall[] = []
-  for (const call of calls) {
-    if (call.name === 'search' && !call.error && call.result) {
-      const parsed = parseSearchEvidence(call.result)
-      const fallback = String(trailArgs(call.arguments).query ?? '')
-      if (!parsed.sources.length && !parsed.query && !fallback) { other.push(call); continue }
-      const links: TrailLink[] = []
-      for (const source of parsed.sources) {
-        const key = trailUrlKey(source.url)
-        if (seen.has(key)) continue
-        seen.add(key)
-        const link = trailLink(source.url, source.title)
-        if (link) links.push(link)
-      }
-      searches.push({ query: parsed.query || fallback, provider: parsed.provider, links })
-    } else if (call.name === 'fetch_page' && !call.error && call.result) {
-      const page = parsePageExcerpt(call.result)
-      if (!page) { other.push(call); continue }
-      const key = trailUrlKey(page.url)
-      if (!seen.has(key)) {
-        seen.add(key)
-        const link = trailLink(page.url, page.title)
-        if (link) reads.push(link)
-      }
-    } else {
-      other.push(call)
-    }
-  }
-  const sourceCount = searches.reduce((n, search) => n + search.links.length, 0) + reads.length
-  // A search still waiting on results counts the sites it will fetch, so the
-  // line reads "searched 16 websites" for two eight-result calls, not two.
-  const summary = summarizeToolCalls(other.length ? other : calls, { perSearch: (c) => searchCountOf(searchPrefs, trailArgs(c.arguments).count) })
-  const pendingSearch = calls.some((c) => c.name === 'search' && !c.error && !c.result)
-  // The collapsed line counts the sources that actually came back, so the
-  // search clause reports that figure instead of the number of search calls.
-  const title = summary.clauses
-    .map((c, i) => {
-      const text = c.kind === 'search' && sourceCount > 0 && !pendingSearch ? `searched ${sourceCount} website${sourceCount === 1 ? '' : 's'}` : c.text
-      return i ? text : text.charAt(0).toUpperCase() + text.slice(1)
-    })
-    .join(', ')
-  const Icon = TOOL_KIND_ICON[summary.clauses[0]?.kind ?? 'other'] ?? Wrench
+  const summary = trailSummary(calls, { perSearch: (c) => searchCountOf(searchPrefs, argsOf(c.arguments).count) })
+  const Icon = TOOL_KIND_ICON[summary.kind]
+  const shown = open ? summary.rows : summary.rows.filter((r) => r.outcome !== 'done')
   return (
     <div className="my-2 space-y-2">
-      {/* A collapsed trail is its summary line only: source pills and the
-          calls behind them belong to the expanded view. */}
       <button
         type="button"
         aria-expanded={open}
@@ -281,76 +66,88 @@ export function ToolTrail({ calls, stateKey }: { calls: TrailCall[]; stateKey?: 
         className="trail-row max-w-full text-xs text-mu transition-colors hover:bg-surf hover:text-tx focus-visible:bg-surf focus-visible:text-tx"
       >
         <Icon size={14} className="shrink-0" aria-hidden="true" />
-        <span className="truncate">{title}</span>
+        <span className="truncate">{summary.title}</span>
         <ChevronRight size={13} className={cx('shrink-0 transition-transform', open && 'rotate-90')} />
       </button>
-      {open && (
+      {shown.length > 0 && (
         <div className="ml-3 space-y-2 border-l border-bor pl-3">
-          {searches.map((search, i) => (
-            <div key={`search-${i}`} className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-tx">
-                <Search size={13} className="shrink-0 text-mu" aria-hidden="true" />
-                <span className="min-w-0 truncate">Searched “{search.query || 'the web'}”</span>
-                {search.provider && <span className="shrink-0 font-normal text-mu">· {search.provider}</span>}
-                {search.links.length > 0 && <span className="shrink-0 font-normal text-mu">· {search.links.length} result{search.links.length === 1 ? '' : 's'}</span>}
-              </div>
-              {search.links.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {search.links.map((link) => (
-                    <a
-                      key={link.url}
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer nofollow"
-                      title={`${link.title}\n${link.url}`}
-                      className="inline-flex max-w-[min(100%,20rem)] items-center gap-1.5 rounded-full border border-bor bg-surf px-2.5 py-1 text-xs text-tx transition-colors hover:border-ac/40 hover:bg-hov"
-                    >
-                      <span className="truncate">{link.title}</span>
-                      <span className="shrink-0 text-[10px] text-mu">{link.host}</span>
-                    </a>
-                  ))}
-                </div>
-              )}
-            </div>
+          {shown.map((row) => <StepRow key={row.key} row={row} pills={open} />)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The tool calls of a reply that is still streaming. Live deltas carry no
+ *  results, so a call reads as running until its round is saved; the saved
+ *  trail then takes this place with the same rows and title. */
+export function LiveTrail({ calls }: { calls: TrailCall[] }) {
+  const searchPrefs = useS((s) => s.search)
+  const elapsed = useStepClock(calls.map((c, i) => stepKey(c, i)), calls.some((c) => c.result == null && !c.error && !c.denied))
+  const summary = trailSummary(calls, { running: true, perSearch: (c) => searchCountOf(searchPrefs, argsOf(c.arguments).count), elapsed })
+  const Icon = TOOL_KIND_ICON[summary.kind]
+  return (
+    <div className="my-2 space-y-2" data-live="">
+      <div className="trail-row max-w-full text-xs text-mu">
+        <Icon size={14} className="shrink-0" aria-hidden="true" />
+        <span className="truncate" role="status">{summary.title}</span>
+      </div>
+      <div className="ml-3 space-y-2 border-l border-bor pl-3">
+        {summary.rows.map((row) => <StepRow key={row.key} row={row} />)}
+      </div>
+    </div>
+  )
+}
+
+/** Elapsed ms per step key, ticking once a second while `on`. A key's clock
+ *  starts the first render that sees it. */
+export function useStepClock(keys: string[], on: boolean): (key: string) => number | undefined {
+  const started = useRef(new Map<string, number>())
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  const now = Date.now()
+  for (const key of keys) if (!started.current.has(key)) started.current.set(key, now)
+  useEffect(() => {
+    if (!on) return
+    const timer = setInterval(() => tick(), 1000)
+    return () => clearInterval(timer)
+  }, [on])
+  return (key) => {
+    const at = started.current.get(key)
+    return at == null ? undefined : Date.now() - at
+  }
+}
+
+/** One call: its tool and target, its outcome, and a timer only for a step
+ *  that ran past SLOW_STEP_MS. Failures keep their message on a second line. */
+function StepRow({ row, pills = false }: { row: TrailRow; pills?: boolean }) {
+  const { outcome, call } = row
+  const RowIcon = outcome === 'running' ? Loader2 : callIcon(call)
+  const failed = outcome === 'failed'
+  return (
+    <div className="space-y-1.5" data-outcome={outcome}>
+      <div className="flex min-w-0 items-start gap-2 text-xs">
+        <RowIcon size={13} className={cx('mt-0.5 shrink-0', failed ? 'text-er' : 'text-mu', outcome === 'running' && 'animate-spin')} aria-hidden="true" />
+        <span className={cx('shrink-0 font-medium', failed ? 'text-er' : 'text-tx')}>{row.head}</span>
+        {row.target && <span className="min-w-0 truncate text-mu" title={row.target}>{row.target}</span>}
+        {!failed && row.detail && <span className="shrink-0 text-mu">· {row.detail}</span>}
+        {row.timer && row.ms != null && <span className="ml-auto shrink-0 pl-2 tabular-nums text-mu" title="Time on this step">{formatElapsed(row.ms)}</span>}
+      </div>
+      {failed && <p className="break-words pl-5 text-xs text-er">{row.detail}</p>}
+      {pills && row.links.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pl-5">
+          {row.links.map((link) => (
+            <a
+              key={link.url}
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              title={`${link.title}\n${link.url}`}
+              className="inline-flex max-w-[min(100%,20rem)] items-center gap-1.5 rounded-full border border-bor bg-surf px-2.5 py-1 text-xs text-tx transition-colors hover:border-ac/40 hover:bg-hov"
+            >
+              <span className="truncate">{link.title}</span>
+              <span className="shrink-0 text-[10px] text-mu">{link.host}</span>
+            </a>
           ))}
-          {reads.map((link) => (
-            <div key={`read-${link.url}`} className="space-y-1.5">
-              <a
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-                title={`Open ${link.url} in a new tab`}
-                className="flex min-w-0 items-center gap-1.5 text-xs text-mu transition-colors hover:text-tx"
-              >
-                <FileText size={13} className="shrink-0" aria-hidden="true" />
-                <span className="min-w-0 truncate">Read <span className="underline decoration-bor underline-offset-2">{link.url}</span></span>
-                <ExternalLink size={11} className="shrink-0" aria-hidden="true" />
-              </a>
-              <div>
-                <a
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow"
-                  title={`${link.title}\n${link.url}`}
-                  className="inline-flex max-w-[min(100%,20rem)] items-center gap-1.5 rounded-full border border-bor bg-surf px-2.5 py-1 text-xs text-tx transition-colors hover:border-ac/40 hover:bg-hov"
-                >
-                  <span className="truncate">{link.title}</span>
-                  <span className="shrink-0 text-[10px] text-mu">{link.host}</span>
-                </a>
-              </div>
-            </div>
-          ))}
-          {other.length > 0 && other.map((call, i) => {
-            const [head, desc] = toolNode(toolStep(call.name, call.arguments ?? '', call.result), call.name)
-            const RowIcon = callIcon(call)
-            return (
-              <div key={`${call.name}-${i}`} className="flex items-start gap-2 py-1 text-xs">
-                <RowIcon size={13} className={cx('mt-0.5 shrink-0', call.error ? 'text-er' : 'text-mu')} aria-hidden="true" />
-                <span className={cx('min-w-0 break-words text-tx', call.error && 'text-er')}>{head}</span>
-                {desc && <span className={cx('min-w-0 break-words text-mu', call.error && 'text-er')}>{desc}</span>}
-              </div>
-            )
-          })}
         </div>
       )}
     </div>
@@ -843,7 +640,7 @@ export function useElapsedSince(start: number, on = true): string {
  * its place in the trail, where it stays readable afterwards. */
 export function ActionIndicator({ calls, block, startedAt, hidden = false }: { calls: TrailCall[]; block?: boolean; startedAt: number; /** Text is arriving: keep the row's space, fade it out. */ hidden?: boolean }) {
   const searchPrefs = useS((s) => s.search)
-  const activity = activityOf(calls, { perSearch: (c) => searchCountOf(searchPrefs, trailArgs(c.arguments).count) })
+  const activity = activityOf(calls, { perSearch: (c) => searchCountOf(searchPrefs, argsOf(c.arguments).count) })
   // One clock for the whole response, not the current step: it counts from when
   // the reply began and keeps running across tool rounds and streamed prose.
   const elapsed = useElapsedSince(startedAt)

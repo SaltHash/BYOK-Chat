@@ -1,8 +1,9 @@
 /** A saved tool call as the transcript needs it: no rendering, just enough to
  *  describe what happened. */
 import { toolLabel } from './toolLabels'
+import { parsePageExcerpt, parseSearchEvidence } from './citations'
 
-export type TrailCall = { name: string; arguments?: string; result?: string; error?: boolean }
+export type TrailCall = { id?: string; name: string; arguments?: string; result?: string; error?: boolean; denied?: boolean; ms?: number }
 
 export type ToolKind = 'search' | 'page' | 'write' | 'delete' | 'read' | 'other'
 
@@ -15,7 +16,7 @@ export type ToolSummary = { title: string; clauses: ToolClause[] }
 
 export type TrailSegment = { text: string; calls: TrailCall[] }
 
-const argsOf = (raw?: string): Record<string, unknown> => {
+export const argsOf = (raw?: string): Record<string, unknown> => {
   try {
     const v = JSON.parse(raw || '{}')
     return v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
@@ -293,4 +294,299 @@ export function liveTrailParts(raw: string, paced: string, rounds?: { text?: str
   // The newline between two rounds is the loop's separator, not prose.
   parts.push({ text: paced.slice(from).replace(/^\n+/, ''), calls: [] })
   return parts
+}
+
+export function toolStep(name: string, rawArgs: string, result?: string) {
+  let args: Record<string, unknown> = {}
+  try { args = JSON.parse(rawArgs || '{}') } catch { /* Keep the action label if arguments are malformed. */ }
+  const query = typeof args.query === 'string' ? args.query : ''
+  const expression = typeof args.expression === 'string' ? args.expression : ''
+  const text = typeof args.text === 'string' ? args.text : ''
+  if (name === 'show_artifact') return `Artifact · ${typeof args.title === 'string' ? args.title : 'Interactive'}`
+  if (name === 'prompt_chip') return `Follow-up · ${typeof args.label === 'string' ? args.label : 'Continue'}`
+  if (name === 'inline_poll') {
+    const questions = Array.isArray(args.questions) ? args.questions : []
+    const first = questions[0] && typeof questions[0] === 'object' ? (questions[0] as Record<string, unknown>).label : ''
+    const label = typeof args.question === 'string' ? args.question : typeof first === 'string' ? first : ''
+    return `Choice · ${label || 'Quick questions'}`
+  }
+  const clip = (s: string, n = 90) => s.length > n ? `${s.slice(0, n)}…` : s
+  if (name.startsWith('mcp_')) {
+    const label = name.slice(4).replace(/_/g, ' ')
+    const inputs = Object.entries(args).slice(0, 3).map(([k, v]) => `${k}=${typeof v === 'string' ? clip(v, 60) : JSON.stringify(v)}`).join(', ')
+    return `MCP · ${label}${inputs ? ` (${inputs})` : ''}`
+  }
+  if (name === 'workspace_upsert') {
+    const action = typeof args.action === 'string' ? args.action : 'file'
+    const path = typeof args.path === 'string' ? args.path : ''
+    const workspaceId = typeof args.workspaceId === 'string' ? args.workspaceId : ''
+    const wsLabel = workspaceId ? ` (ws:${workspaceId.slice(0, 8)})` : ''
+    // One file per call: a tool call that still carries a list is shown as
+    // such, because the tool refuses it.
+    const batch = Array.isArray(args.files) ? args.files.length : 0
+    let info: Record<string, unknown> | null = null
+    try { info = result ? JSON.parse(result) : null } catch { /* error text has no fields */ }
+    const num = (key: string) => (typeof info?.[key] === 'number' ? info[key] as number : null)
+    if (batch) return `Workspace file · batch of ${batch} refused: ${action} ${clip(path, 60)}${wsLabel}`
+    if (action === 'list') {
+      const n = num('matchedFiles') ?? num('fileCount') ?? 0
+      return `Workspace · listed ${n} file${n === 1 ? '' : 's'}${wsLabel}`
+    }
+    if (action === 'search') {
+      const q = typeof args.query === 'string' ? args.query : ''
+      const n = num('totalMatches')
+      return `Workspace search · “${clip(q || 'missing query', 60)}”${n == null ? '' : ` · ${n} match${n === 1 ? '' : 'es'}`}${wsLabel}`
+    }
+    if (action === 'read') {
+      const from = typeof args.startLine === 'number' ? args.startLine : null
+      const to = typeof args.endLine === 'number' ? args.endLine : null
+      const range = from == null && to == null
+        ? ''
+        : from != null && to != null && from === to
+          ? ` (line ${from})`
+          : ` (lines ${from ?? 1}–${to ?? 'end'})`
+      return `Workspace read · ${clip(path || 'missing path', 80)}${range}${wsLabel}`
+    }
+    if (action === 'diff') {
+      const added = num('added'), removed = num('removed')
+      const stat = added == null && removed == null ? '' : ` (+${added ?? 0} −${removed ?? 0})`
+      return `Workspace diff · ${clip(path || 'missing path', 70)}${stat}${wsLabel}`
+    }
+    if (action === 'move') {
+      const to = typeof args.to === 'string' ? args.to : ''
+      return `Workspace file · move ${clip(path || 'missing path', 50)} → ${clip(to || 'missing path', 50)}${wsLabel}`
+    }
+    if (action === 'patch' && args.dryRun === true) return `Workspace preview · ${clip(path || 'missing path', 80)}${wsLabel}`
+    return `Workspace file · ${action}: ${clip(path || 'missing path', 80)}${wsLabel}`
+  }
+  if (name === 'search') {
+    const responses = result?.match(/\[Source [^\]]+\]/g)?.length
+    let meta = ''
+    try {
+      if (result) {
+        const parsed = parseSearchEvidence(result)
+        const bits = [`${parsed.sources.length || responses || 0} sources`]
+        if (parsed.provider) bits.push(parsed.provider)
+        if (parsed.query) bits.push(`“${clip(parsed.query, 60)}”`)
+        else if (query) bits.push(`“${clip(query, 60)}”`)
+        meta = ` (${bits.join(' · ')})`
+      }
+    } catch { /* fall back to the query-only label */ }
+    return `Web search · query: “${clip(query || 'missing query')}”${responses == null ? '' : meta || ` (${responses} responses)`}`
+  }
+  if (name === 'fetch_page') {
+    let label = ''
+    // A summarized read is labelled apart from a raw excerpt, so the process
+    // log shows that a second model was involved.
+    const summarized = /^\s*Page summary/i.test(String(result ?? ''))
+    try {
+      const j = JSON.parse(result ?? '')
+      const title = typeof j?.title === 'string' ? j.title : ''
+      const url = typeof j?.url === 'string' ? j.url : (typeof args.url === 'string' ? args.url : '')
+      let host = ''
+      try { host = new URL(url).hostname.replace(/^www\./, '') } catch { /* keep empty */ }
+      label = [title ? `“${clip(title, 70)}”` : '', host].filter(Boolean).join(' · ') || clip(String(args.url ?? 'page'), 80)
+    } catch { label = clip(String(args.url ?? 'page'), 80) }
+    return `${summarized ? 'Page summary' : 'Page reader'} · ${label || 'page'}`
+  }
+  if (name === 'time') return 'Checked the current date and time'
+  if (name === 'date') return 'Checked the current date'
+  if (name === 'calc') return `Calculator · expression: ${expression || 'missing expression'}`
+  if (name === 'count') return `Text count · input: ${text ? `${text.length} characters` : 'text unavailable'}`
+  if (name === 'json') return `JSON formatter · input: ${text ? `${text.length} characters` : 'text unavailable'}`
+  if (name === 'base64') return `Base64 encoder · input: ${text ? `${text.length} characters` : 'text unavailable'}`
+  if (name === 'location') return 'Checked approximate location'
+  if (name === 'clipboard') return 'Clipboard · read current clipboard (contents hidden)'
+  if (name === 'uuid') return 'Generated a UUID'
+  if (name === 'random') return `Random integer · range: ${String(args.min ?? 1)}–${String(args.max ?? 100)}`
+  if (name === 'hash') return `SHA-256 · input: ${text ? `${text.length} characters` : 'text unavailable'}`
+  if (name === 'memory') {
+    const action = typeof args.action === 'string' ? args.action : 'unknown action'
+    if (action === 'list') return 'Memory · listed stored entries (IDs, categories, and summaries returned to model)'
+    if (action === 'add') return `Memory · added${typeof args.category === 'string' ? ` to ${clip(args.category, 40)}` : ''}${text ? ` · summary: “${clip(text)}”` : ''}`
+    if (action === 'update') return `Memory · updated entry ${String(args.id ?? '(missing id)')}${text ? ` · new summary: “${clip(text)}”` : ''}`
+    if (action === 'delete') return `Memory · deleted entry ${String(args.id ?? '(missing id)')}`
+    return `Memory · ${action}`
+  }
+  if (name === 'graph') {
+    const title = typeof args.title === 'string' ? args.title : ''
+    const equations = Array.isArray(args.equations) ? args.equations.length : 0
+    const series = Array.isArray(args.series) ? args.series.length : 0
+    const points = Array.isArray(args.points) ? args.points.length : 0
+    const shapes = Array.isArray(args.shapes) ? args.shapes.length : 0
+    const bits = [equations ? `${equations} equation${equations === 1 ? '' : 's'}` : '', series ? `${series} series` : '', points ? `${points} point${points === 1 ? '' : 's'}` : '', shapes ? `${shapes} shape${shapes === 1 ? '' : 's'}` : ''].filter(Boolean)
+    return `Graph · ${title ? `“${clip(title, 60)}”` : 'plot'}${bits.length ? ` (${bits.join(' · ')})` : ''}`
+  }
+  if (name === 'use_skill') {
+    let id = ''
+    try { const a = JSON.parse(rawArgs || '{}'); if (a && typeof a.id === 'string') id = a.id } catch { /* Keep the generic label. */ }
+    return `Skill · loaded instructions for “${clip(id || 'unknown skill', 60)}”`
+  }
+  if (name === 'run_code') {
+    const language = args.language === 'python' ? 'Python' : 'JavaScript'
+    const code = typeof args.code === 'string' ? args.code : ''
+    const lines = code ? code.split('\n').length : 0
+    return `Code · ${language}${lines ? ` · ${lines} line${lines === 1 ? '' : 's'}` : ''}`
+  }
+  return `Tool ${name} · inputs: ${Object.keys(args).length ? Object.entries(args).map(([k, v]) => `${k}=${typeof v === 'string' ? clip(v, 60) : String(v)}`).join(', ') : 'none'}`
+}
+
+/* A tool step reads as a process node: a short name on the node itself and the
+ * details underneath it. `toolStep` already puts the name first and separates
+ * it with a middot, so a label without one falls back to the tool's own name. */
+
+/* Name on the node, details below it — the same split for saved calls and for
+ * a call that is still running. */
+export function toolNode(label: string, id: string): [string, string] {
+  const cut = label.indexOf(' · ')
+  return cut < 0 ? [toolLabel(id), label] : [label.slice(0, cut), label.slice(cut + 3)]
+}
+export type TrailLink = { url: string; title: string; host: string }
+
+export const trailUrlKey = (url: string) => {
+  try {
+    const u = new URL(url)
+    u.hash = ''
+    return u.toString().replace(/\/$/, '').toLowerCase()
+  } catch { return url.toLowerCase() }
+}
+
+export const trailLink = (url: string, title?: string): TrailLink | null => {
+  if (!/^https?:\/\//i.test(url)) return null
+  let host = ''
+  try { host = new URL(url).host.replace(/^www\./, '') } catch { host = url }
+  return { url, title: (title ?? '').trim() || host || url, host }
+}
+
+/* ---- Step rows: one line per call, shared by the live and saved trail ---- */
+
+/** A step longer than this shows its elapsed time; quicker steps stay quiet. */
+export const SLOW_STEP_MS = 5000
+
+export type TrailOutcome = 'running' | 'done' | 'failed' | 'denied' | 'stopped'
+
+export type TrailRow = {
+  key: string
+  call: TrailCall
+  outcome: TrailOutcome
+  /** The tool's name. */
+  head: string
+  /** What the call acted on: the query, URL, or path, else the tool's detail. */
+  target: string
+  /** The outcome in a few words. */
+  detail: string
+  ms?: number
+  /** Only a step over SLOW_STEP_MS shows its time. */
+  timer: boolean
+  /** Source links this row adds to the trail; a link already shown is not repeated. */
+  links: TrailLink[]
+}
+
+export type TrailSummary = ToolSummary & { kind: ToolKind; rows: TrailRow[] }
+
+export type TrailOptions = {
+  /** Still streaming: a call with no result is running. Otherwise it was stopped. */
+  running?: boolean
+  /** Sites one search fetches, used when a call carries no stored results. */
+  perSearch?: (call: TrailCall) => number
+  /** Elapsed ms of a running step, by `stepKey`. */
+  elapsed?: (key: string) => number | undefined
+}
+
+/** Keyed the same live and saved, so a clock started while a call ran keeps
+ *  its place when the call settles. */
+export const stepKey = (call: TrailCall, index: number) => call.id || `${call.name}#${index}`
+
+const shorten = (s: string, n = 100) => (s.length > n ? `${s.slice(0, n)}…` : s)
+
+const outcomeOf = (call: TrailCall, running: boolean): TrailOutcome => {
+  if (call.denied) return 'denied'
+  if (call.error) return 'failed'
+  if (call.result != null) return 'done'
+  return running ? 'running' : 'stopped'
+}
+
+/** The real thing a call acted on, when the tool names one. */
+const targetOf = (name: string, args: Record<string, unknown>) => {
+  if (name === 'search') return str(args.query)
+  if (name === 'fetch_page') return str(args.url)
+  if (name === 'workspace_upsert') return str(args.path)
+  return ''
+}
+
+/** Rows, title, and icon for a run of tool calls. Called with the same calls
+ *  while live and after a reload, it gives the same rows: the only difference
+ *  is the `running` flag, and a live run's timers come from `elapsed`. */
+export function trailSummary(calls: TrailCall[], opts: TrailOptions = {}): TrailSummary {
+  const running = opts.running === true
+  const list = calls.filter((c) => c && c.name)
+  const seen = new Set<string>()
+  const fresh = (url: string, title?: string) => {
+    const key = trailUrlKey(url)
+    if (seen.has(key)) return null
+    const link = trailLink(url, title)
+    if (link) seen.add(key)
+    return link
+  }
+  const rows: TrailRow[] = list.map((call, index) => {
+    const key = stepKey(call, index)
+    const outcome = outcomeOf(call, running)
+    const args = argsOf(call.arguments)
+    const [head, desc] = toolNode(toolStep(call.name, call.arguments ?? '', call.result), call.name)
+    const links: TrailLink[] = []
+    let detail = ''
+    if (outcome === 'running') detail = 'running'
+    else if (outcome === 'denied') detail = 'permission denied'
+    else if (outcome === 'stopped') detail = 'stopped before finishing'
+    else if (outcome === 'failed') {
+      const first = (call.result ?? '').trim().split('\n')[0] ?? ''
+      detail = first ? `failed: ${shorten(first)}` : 'failed'
+    } else if (call.name === 'search') {
+      const parsed = parseSearchEvidence(call.result ?? '')
+      const n = parsed.sources.length
+      for (const source of parsed.sources) {
+        const link = fresh(source.url, source.title)
+        if (link) links.push(link)
+      }
+      detail = [n ? `${n} result${n === 1 ? '' : 's'}` : 'no results', parsed.provider].filter(Boolean).join(' · ')
+    } else if (call.name === 'fetch_page') {
+      const page = parsePageExcerpt(call.result ?? '')
+      if (page) {
+        const link = fresh(page.url, page.title)
+        if (link) links.push(link)
+        detail = 'read'
+      }
+    }
+    const ms = outcome === 'running' ? opts.elapsed?.(key) : call.ms
+    return {
+      key,
+      call,
+      outcome,
+      head,
+      target: targetOf(call.name, args) || desc,
+      detail,
+      ms,
+      timer: ms != null && ms > SLOW_STEP_MS,
+      links,
+    }
+  })
+  // A denied or stopped step never ran, so it gets its own clause instead of
+  // counting toward what was searched or written.
+  const ran = rows.filter((r) => r.outcome !== 'denied' && r.outcome !== 'stopped')
+  const counted = summarizeToolCalls(ran.map((r) => r.call), { perSearch: opts.perSearch })
+  const sources = rows.reduce((n, r) => n + r.links.length, 0)
+  const pendingSearch = rows.some((r) => r.outcome === 'running' && r.call.name === 'search')
+  // The collapsed line counts the sources that actually came back, so the
+  // search clause reports that figure instead of the number of search calls.
+  const clauses = counted.clauses.map((c) =>
+    c.kind === 'search' && sources > 0 && !pendingSearch
+      ? { ...c, text: `searched ${sources} website${sources === 1 ? '' : 's'}` }
+      : c)
+  const parts = clauses.map((c) => c.text)
+  const denied = rows.filter((r) => r.outcome === 'denied').length
+  const stopped = rows.filter((r) => r.outcome === 'stopped').length
+  if (denied) parts.push(`${plural(denied, 'step')} denied`)
+  if (stopped) parts.push(`${plural(stopped, 'step')} stopped before finishing`)
+  const title = parts.map((text, i) => (i ? text : text.charAt(0).toUpperCase() + text.slice(1))).join(', ')
+  return { title, clauses, kind: clauses[0]?.kind ?? 'other', rows }
 }

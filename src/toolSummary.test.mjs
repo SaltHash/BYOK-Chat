@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-const { summarizeToolCalls, splitToolTrail, trailCuts, liveTrailParts } = await import('./toolSummary.ts')
+const { summarizeToolCalls, splitToolTrail, trailCuts, liveTrailParts, trailSummary, stepKey, SLOW_STEP_MS } = await import('./toolSummary.ts')
 
 const sources = (n) => Array.from({ length: n }, (_, i) => `[Source S${i + 1}]`).join('\n')
 const call = (name, args = {}, result = '') => ({ name, arguments: JSON.stringify(args), result })
@@ -89,4 +89,119 @@ test('trailCuts mark where tool calls sit in the live body', () => {
   const parts = liveTrailParts('Let me check.\n\nDone.', 'Let me check.\n\nDo', rounds)
   assert.equal(parts[0].calls.length, 1)
   assert.equal('reasoning' in parts[0], false)
+})
+
+/* ---- Step rows: live and saved trails ---- */
+
+const hits = (q, urls) => {
+  const body = urls.map((u, i) => `[Source S${i + 1}]\nTitle: Page ${i + 1} about ${q}\nURL: ${u}\nSnippet: text`).join('\n\n')
+  return `Search evidence for "${q}" (Brave · ${urls.length} source${urls.length === 1 ? '' : 's'})\n\n${body}`
+}
+const withId = (id, c) => ({ id, ...c })
+// A call still in flight: no result yet, as a live delta carries it.
+const pending = (id, name, args) => ({ id, name, arguments: JSON.stringify(args) })
+const sWith = (id, q, urls, extra = {}) => withId(id, { ...call('search', { query: q }, hits(q, urls)), ...extra })
+
+test('parallel calls each get a row with their own target and outcome', () => {
+  const calls = [
+    sWith('a', 'rust async', ['https://a.dev/x', 'https://b.dev/y'], { ms: 900 }),
+    sWith('b', 'zig comptime', ['https://c.dev/z'], { ms: 1400 }),
+    pending('c', 'fetch_page', { url: 'https://d.dev/p' }),
+  ]
+  const t = trailSummary(calls, { running: true })
+  assert.deepEqual(t.rows.map((r) => [r.key, r.outcome, r.target]), [
+    ['a', 'done', 'rust async'],
+    ['b', 'done', 'zig comptime'],
+    ['c', 'running', 'https://d.dev/p'],
+  ])
+  assert.equal(t.rows[0].detail, '2 results · Brave')
+  // Three sources across two finished searches; the running page read adds none yet.
+  assert.match(t.title, /^Searched 3 websites/)
+  assert.equal(t.rows[2].detail, 'running')
+})
+
+test('a failed call keeps its message, and its retry counts toward the title', () => {
+  const calls = [
+    withId('a', { ...call('search', { query: 'docs' }, 'Search failed: HTTP 503'), error: true, ms: 800 }),
+    sWith('b', 'docs', ['https://docs.dev/one', 'https://docs.dev/two'], { ms: 1200 }),
+  ]
+  const t = trailSummary(calls)
+  assert.deepEqual(t.rows.map((r) => r.outcome), ['failed', 'done'])
+  assert.equal(t.rows[0].detail, 'failed: Search failed: HTTP 503')
+  assert.equal(t.rows[0].links.length, 0)
+  assert.equal(t.rows[1].links.length, 2)
+  // The failure stays in the title beside the sources that came back.
+  assert.equal(t.title, 'Searched 2 websites, a web search failed')
+})
+
+test('a failure with no retry stays a failed row', () => {
+  const t = trailSummary([withId('x', { ...call('workspace_upsert', { action: 'create', path: 'a.html', content: 'x' }, 'disk full'), error: true })])
+  assert.equal(t.rows[0].outcome, 'failed')
+  assert.equal(t.rows[0].target, 'a.html')
+  assert.equal(t.rows[0].detail, 'failed: disk full')
+})
+
+test('denied calls are their own clause and never count as searched', () => {
+  const calls = [
+    withId('a', { ...call('search', { query: 'q' }, 'The user denied permission to run this tool, so it was not executed.'), error: true, denied: true, ms: 0 }),
+    sWith('b', 'q', ['https://q.dev/1'], { ms: 300 }),
+  ]
+  const t = trailSummary(calls)
+  assert.equal(t.rows[0].outcome, 'denied')
+  assert.equal(t.rows[0].detail, 'permission denied')
+  assert.equal(t.title, 'Searched 1 website, 1 step denied')
+})
+
+test('interrupted runs show stopped steps, not running ones, and never count them as searched', () => {
+  const calls = [
+    sWith('a', 'alpha', ['https://a.dev/1']),
+    pending('b', 'search', { query: 'beta' }),
+    pending('c', 'fetch_page', { url: 'https://e.dev/2' }),
+  ]
+  const live = trailSummary(calls, { running: true })
+  const stopped = trailSummary(calls, { running: false })
+  assert.deepEqual(live.rows.map((r) => r.outcome), ['done', 'running', 'running'])
+  assert.deepEqual(stopped.rows.map((r) => r.outcome), ['done', 'stopped', 'stopped'])
+  assert.equal(stopped.rows[1].detail, 'stopped before finishing')
+  assert.equal(stopped.title, 'Searched 1 website, 2 steps stopped before finishing')
+})
+
+test('a settled reply renders the same rows live and after a reload', () => {
+  const calls = [
+    sWith('a', 'rust', ['https://a.dev/x', 'https://b.dev/y'], { ms: 900 }),
+    withId('b', { ...call('search', { query: 'nope' }, 'Search failed: timeout'), error: true, ms: 7000 }),
+    sWith('c', 'rust', ['https://b.dev/y', 'https://c.dev/z'], { ms: 1100 }),
+    withId('d', { ...call('fetch_page', { url: 'https://a.dev/x' }, 'Page: A\nURL: https://a.dev/x\n\nbody'), ms: 2000 }),
+    withId('e', { ...call('workspace_upsert', { action: 'create', path: 'index.html', content: 'x' }, 'ok'), ms: 40 }),
+  ]
+  // Same calls, reloaded from storage: identical rows and title, since every
+  // call has its result and the saved `ms` is all the timing there is.
+  const live = trailSummary(calls, { running: true })
+  const saved = trailSummary(calls.map((c) => ({ ...c })))
+  assert.deepEqual(saved.rows, live.rows)
+  assert.equal(saved.title, live.title)
+  assert.equal(saved.kind, live.kind)
+  // A repeated source is listed once, on the first row that shows it.
+  assert.deepEqual(saved.rows[2].links.map((l) => l.url), ['https://c.dev/z'])
+})
+
+test('a live call under the slow threshold shows no timer, one over it does', () => {
+  const calls = [pending('a', 'search', { query: 'q' }), pending('b', 'search', { query: 'r' })]
+  const at = { a: 4000, b: SLOW_STEP_MS + 1 }
+  const t = trailSummary(calls, { running: true, elapsed: (k) => at[k] })
+  assert.deepEqual(t.rows.map((r) => [r.ms, r.timer]), [[4000, false], [SLOW_STEP_MS + 1, true]])
+})
+
+test('a settled step is timed from its saved ms, and only above the threshold', () => {
+  const t = trailSummary([
+    withId('a', { ...call('search', { query: 'q' }, hits('q', ['https://x.dev/1'])), ms: SLOW_STEP_MS }),
+    withId('b', { ...call('search', { query: 'r' }, hits('r', ['https://x.dev/2'])), ms: SLOW_STEP_MS + 1 }),
+  ])
+  assert.deepEqual(t.rows.map((r) => r.timer), [false, true])
+  assert.equal(t.rows[1].ms, SLOW_STEP_MS + 1)
+})
+
+test('step keys come from the call id, else from name and position', () => {
+  assert.equal(stepKey({ id: 'abc', name: 'search' }, 3), 'abc')
+  assert.equal(stepKey({ name: 'search' }, 3), 'search#3')
 })
