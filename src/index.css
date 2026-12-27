@@ -86,8 +86,6 @@
   --ui-code-head-pad-y: 8px;
   --ui-side-item-py: 8px;
   --ui-side-item-gap: 0px;
-  /* How far the Floating preset lifts the docked panels off the edges. */
-  --ui-float-gap: 10px;
 }
 [data-style=sharp] {
   --r-sm: 0rem; --r-md: 0rem; --r-lg: 0rem; --r-xl: 0rem; --r-2xl: 0rem; --r-3xl: 0rem;
@@ -103,53 +101,6 @@
   --sh-lg: 0 18px 34px -14px rgb(0 0 0 / 20%), 0 6px 12px -8px rgb(0 0 0 / 10%);
   --sh-2xl: 0 34px 70px -22px rgb(0 0 0 / 34%);
 }
-[data-style=floating] {
-  --r-sm: 0.3125rem; --r-md: 0.5rem; --r-lg: 0.625rem; --r-xl: 0.875rem; --r-2xl: 1.125rem; --r-3xl: 1.625rem;
-  --sh-sm: 0 2px 6px -2px rgb(0 0 0 / 12%);
-  --sh-md: 0 10px 24px -10px rgb(0 0 0 / 26%), 0 2px 8px -3px rgb(0 0 0 / 14%);
-  --sh-lg: 0 22px 46px -18px rgb(0 0 0 / 32%), 0 6px 16px -8px rgb(0 0 0 / 16%);
-  --sh-2xl: 0 40px 80px -28px rgb(0 0 0 / 45%), 0 10px 26px -14px rgb(0 0 0 / 22%);
-}
-/* Reduced motion keeps the same look; the shadows are static, so nothing to do. */
-
-/* Floating (`data-style=floating`): the docked panels detach from the window
- * edges as floating cards on the app background, each lifted on the preset's
- * deep shadow. The page background shows through the gap, and the resize
- * separators stay usable between the cards. */
-html[data-style=floating] .side-shell,
-html[data-style=floating] .widgets-shell {
-  margin: var(--ui-float-gap);
-  border: 1px solid var(--bor);
-  border-radius: var(--r-2xl);
-  box-shadow: var(--sh-lg);
-  height: calc(100dvh - 2 * var(--ui-float-gap));
-}
-/* On narrow screens the panels are full-screen overlays again — a floating
- * card with a margin would waste the little space there is. */
-@media (max-width: 767px) {
-  html[data-style=floating] .side-shell { margin: 0; height: 100dvh; border-radius: 0; border: 0; box-shadow: none; }
-}
-@media (max-width: 1023px) {
-  html[data-style=floating] .widgets-shell { margin: 0; height: 100dvh; border-radius: 0; border: 0; box-shadow: none; }
-}
-/* Keep the floating look out of the flat (reduced-transparency) mode's way:
- * the border stays, only the shadow is dropped. */
-html[data-style=floating][data-flat] .side-shell,
-html[data-style=floating][data-flat] .widgets-shell,
-html[data-style=floating][data-flat] .panel-shell { box-shadow: none; }
-
-/* The workspace (code) and deep-research report panels float too, but only
- * once they are side columns: below the wide breakpoint they are bottom
- * overlays, where a floating card with margins would waste the space. */
-@media (min-width: 640px) {
-  html[data-style=floating] .panel-shell {
-    margin: var(--ui-float-gap);
-    border: 1px solid var(--bor);
-    border-radius: var(--r-2xl);
-    box-shadow: var(--sh-lg);
-  }
-}
-
 /* Reduced transparency (`data-flat`): surfaces go opaque and blur/drop
  * shadows are removed. This handles the composer glass, the dnd overlays and
  * the settings dropdown shadow; the modal blur itself is zeroed by passing 0
@@ -161,7 +112,18 @@ html[data-flat] .menu-surface, html[data-flat] .popup-shadow { box-shadow: none;
 /* High-contrast (`data-contrast`): push muted text and hairline borders well
  * above their theme values by mixing each toward the foreground colour. Works
  * for every theme, custom themes included, without per-theme values. */
-html[data-contrast] { --mu: color-mix(in oklch, var(--mu) 45%, var(--tx)); --bor: color-mix(in oklch, var(--bor) 45%, var(--tx)); }
+html[data-contrast] {
+  --strong-muted: color-mix(in oklch, var(--mu) 45%, var(--tx));
+  --strong-border: color-mix(in oklch, var(--bor) 45%, var(--tx));
+}
+/* Resolve the mixes on the root before replacing the inherited tokens. */
+html[data-contrast] body {
+  --mu: var(--strong-muted);
+  --bor: var(--strong-border);
+  --fg-muted: var(--mu);
+  --border: var(--bor);
+  --edge: var(--bor);
+}
 
 
 /* Code blocks follow the spacing tokens; the utilities inside Rich.tsx stay as
@@ -273,9 +235,6 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
 @font-face { font-family: "Figtree"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/figtree-400.woff2") format("woff2"); }
 @font-face { font-family: "Figtree"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/figtree-500.woff2") format("woff2"); }
 @font-face { font-family: "Figtree"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/figtree-600.woff2") format("woff2"); }
-@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/fraunces-400.woff2") format("woff2"); }
-@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/fraunces-500.woff2") format("woff2"); }
-@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/fraunces-600.woff2") format("woff2"); }
 @font-face { font-family: "Gabarito"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/gabarito-400.woff2") format("woff2"); }
 @font-face { font-family: "Gabarito"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/gabarito-500.woff2") format("woff2"); }
 @font-face { font-family: "Gabarito"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/gabarito-600.woff2") format("woff2"); }
@@ -298,7 +257,7 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
 @font-face { font-family: "Spline Sans Mono"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/spline-sans-mono-600.woff2") format("woff2"); }
 @font-face { font-family: "Young Serif"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/young-serif-400.woff2") format("woff2"); }
 
-:root { --font-display: "Fraunces", ui-serif, Georgia, Cambria, "Times New Roman", serif; --font-body: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:root { --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --font-body: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
 [data-theme="ridge"][data-mode="dark"] { color-scheme: dark; --bg:#161210; --side:#1D1815; --surf:#241E1A; --hov:#332B25; --tx:#EADFCB; --mu:#B3A28C; --ac:#D9A46C; --ach:#E6B988; --acp:#C48F59; --acx:#161210; --ac2:#9DB08B; --ok:#A6C97F; --warn:#F0B969; --er:#E68A7A; --info:#8FB3C4; --code:#100D0B; --codeh:#1B1613; --c2:#9DB08B; --c3:#D9A46C; --c4:#C99AA3; --c5:#8FB3C4; --bor:#3A312A; --bors:#9A8C7A; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 14%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: #0B0806; --focus-ring: var(--ac); }
 [data-theme="twilight"][data-mode="dark"] { color-scheme: dark; --bg:#0F1020; --side:#14152A; --surf:#1A1C33; --hov:#23253F; --tx:#E9EAF7; --mu:#9A9DC0; --ac:#8B93FF; --ach:#A5ABFF; --acp:#6E76E8; --acx:#0F1020; --ac2:#FFB38A; --ok:#4ADE9B; --warn:#F5C04A; --er:#F0645F; --info:#7FB2FF; --code:#1A1C33; --codeh:#23253F; --c2:#4ade9b; --c3:#ffb38a; --c4:#7fb2ff; --c5:#84a7ff; --bor:#34375A; --bors:#6c6f86; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 14%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 55%); --focus-ring: var(--ac); }
@@ -312,7 +271,7 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
 [data-theme="plum"][data-mode="light"] { color-scheme: light; --bg:#FBF5F8; --side:#F3E8EE; --surf:#FFFFFF; --hov:#F6ECF1; --tx:#2A1630; --mu:#7A6275; --ac:#B8225A; --ach:#D13A70; --acp:#961A49; --acx:#FFFFFF; --ac2:#B45A1E; --ok:#2F7D55; --warn:#8F5F0A; --er:#C2411A; --info:#3A64A8; --code:#FFFFFF; --codeh:#F6ECF1; --c2:#2f7d55; --c3:#b45a1e; --c4:#3a64a8; --c5:#73598e; --bor:#E6D3DD; --bors:#8c858e; --sidebar: var(--side); --surface: var(--surf); --raised: var(--hov); --border: var(--bor); --border-strong: var(--bors); --fg: var(--tx); --fg-muted: var(--mu); --accent: var(--ac); --accent-hover: var(--ach); --accent-pressed: var(--acp); --on-accent: var(--acx); --accent-2: var(--ac2); --success: var(--ok); --warning: var(--warn); --error: var(--er); --accent-subtle: color-mix(in srgb, var(--ac) 12%, transparent); --accent-2-subtle: color-mix(in srgb, var(--ac2) 16%, transparent); --scrim: rgb(0 0 0 / 35%); --focus-ring: var(--ac); }
 
 [data-theme="ridge"] {
-  --font-display: "Fraunces", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-body: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -322,7 +281,7 @@ html[data-codewrap] .code-lines .code-line > code { flex: 1 1 auto; min-width: 0
   --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 [data-theme="gold"] {
-  --font-display: "Fraunces", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+  --font-display: "Gabarito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-body: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Martian Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -934,91 +893,6 @@ span.sd-fade { display: inline-block; }
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ac) 30%, transparent);
 }
 
-/* Folio alternate interface (`data-ui=folio`): sidebar-free top tabs +
-   editorial Q&A turn sheets + architectural writing dock. Zero colour literals:
-   every surface, spine and ink follows the active theme tokens. */
-html[data-ui=folio] .folio-transcript {
-  counter-reset: folio-turn;
-}
-html[data-ui=folio] .folio-transcript [data-msg-role="user"] {
-  counter-increment: folio-turn;
-  max-width: 100%;
-  width: 100%;
-  margin: 0.75rem 0 0;
-  padding: 0;
-}
-html[data-ui=folio] .folio-transcript [data-msg-role="user"]:first-of-type {
-  margin-top: 0;
-}
-html[data-ui=folio] .folio-transcript .user-msg-wrap {
-  position: relative;
-  align-items: stretch;
-  gap: 0.25rem;
-}
-html[data-ui=folio] .folio-transcript .user-msg-card {
-  border: 0;
-  border-left: 3px solid var(--ac);
-  border-radius: 0.125rem 0.625rem 0.625rem 0.125rem;
-  background: color-mix(in srgb, var(--ac) 7%, var(--bg));
-  box-shadow: none;
-}
-html[data-ui=folio] .folio-transcript .user-msg-card::before {
-  content: "TURN " counter(folio-turn, decimal-leading-zero) "  ·  YOU";
-  display: block;
-  padding: 0.65rem 1.1rem 0;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.625rem;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: var(--ac);
-}
-html[data-ui=folio] .folio-transcript .user-msg-body {
-  padding: 0.35rem 1.1rem 0.75rem !important;
-  font-family: var(--font-display, var(--font-body));
-  font-size: 1.06rem;
-  font-weight: 500;
-  line-height: 1.45;
-  letter-spacing: -0.01em;
-}
-html[data-ui=folio] .folio-transcript .user-msg-actions {
-  position: absolute;
-  top: 0.35rem;
-  right: 0.45rem;
-}
-html[data-ui=folio] .folio-transcript [data-msg-role="assistant"] {
-  border: 1px solid var(--bor);
-  border-radius: 0.75rem;
-  background: var(--surf);
-  padding: 1rem 1.25rem 0.9rem;
-  box-shadow: var(--sh-sm);
-}
-html[data-ui=folio] .composer-shell {
-  border-radius: 0.875rem;
-  border-color: var(--bor);
-  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--ac) 65%, var(--bor)), var(--sh-md);
-}
-html[data-ui=folio] .composer-shell:focus-within {
-  box-shadow: inset 0 2px 0 var(--ac), var(--sh-md);
-}
-html[data-ui=folio][data-flat] .folio-bar,
-html[data-ui=folio][data-flat] .folio-transcript [data-msg-role="assistant"],
-html[data-ui=folio][data-flat] .composer-shell {
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-html[data-ui=folio] .folio-tabs {
-  scrollbar-width: none;
-}
-html[data-ui=folio] .folio-tabs::-webkit-scrollbar {
-  display: none;
-}
-@media (max-width: 639px) {
-  html[data-ui=folio] .folio-transcript [data-msg-role="assistant"] {
-    padding: 0.85rem 0.95rem 0.8rem;
-  }
-}
-
 /* Keep the floating input separate from the transcript without framing
    each reply. Account for the space already reserved by action buttons. */
 .chat-transcript [data-msg-role] {
@@ -1038,25 +912,36 @@ html[data-ui=folio] .folio-tabs::-webkit-scrollbar {
   margin-left: -.25rem;
 }
 .chat-transcript [data-msg-role="assistant"] {
-  position: relative;
   margin-bottom: max(-1rem, calc(-.5 * var(--ui-msg-gap)));
 }
 .chat-transcript .md :is(h2,h3) {
   letter-spacing: -.015em;
   line-height: 1.35;
 }
-.chat-start .composer-input { min-height: 3.75rem; }
+.chat-start .composer-input { min-height: 2.5rem; }
 .chat-start .composer-mask { display: none; }
 .chat-start .composer-bottom-fill { background: transparent; }
 html:not([data-flat]) .chat-start .composer-shell {
   box-shadow: 0 8px 30px -12px color-mix(in srgb, var(--tx) 17%, transparent), var(--sh-sm);
 }
-html:not([data-ui=folio]) .composer-shell:focus-within {
-  border-color: color-mix(in srgb, var(--ac) 40%, var(--bor));
-}
 
-@container (min-width: 32rem) {
-  .chat-transcript [data-msg-role="assistant"] { padding-left: 3rem; }
-  .chat-transcript .reply-mark { display: block; }
+/* A shared canvas on desktop, a solid drawer over the chat on mobile. */
+@media (min-width: 768px) {
+  .side-shell {
+    background: linear-gradient(to right, color-mix(in srgb, var(--side) 45%, var(--bg)) 65%, var(--bg));
+  }
 }
-.chat-transcript { container-type: inline-size; }
+.bookplate {
+  --fur: var(--accent-subtle);
+  --fur-light: var(--surf);
+  --stripe: var(--ac);
+}
+[data-mode=dark] .bookplate .tabby {
+  --fur: color-mix(in srgb, var(--ac) 55%, var(--tx));
+  --fur-light: color-mix(in srgb, var(--tx) 88%, var(--ac));
+  --stripe: color-mix(in srgb, var(--ac) 48%, var(--bg));
+  color: var(--bg);
+}
+[data-mode=dark] .bookplate {
+  color: color-mix(in srgb, var(--tx) 75%, var(--ac));
+}

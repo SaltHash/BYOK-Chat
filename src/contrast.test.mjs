@@ -97,3 +97,23 @@ test('a custom palette seeded from a shipped scale follows that scale', () => {
     }
   }
 })
+
+test('custom edits update inherited colours without losing advanced choices', async () => {
+  const { defaultCustomTheme, normCustomTheme, customThemeColors, themePatch } = await import('./store.ts')
+  for (const base of KEYS) {
+    const seed = defaultCustomTheme(base)
+    const legacy = { ...seed, overrides: { ...THEME_COLORS[base], c2: '#13579b' } }
+    const theme = normCustomTheme(legacy, seed)
+    assert.deepEqual(theme.overrides, { c2: '#13579b' })
+    const flat = customThemeColors({ ...theme, contrast: 0 })
+    const high = customThemeColors({ ...theme, contrast: 100, accent: '#123abc' })
+    assert.equal(flat.side.toLowerCase(), flat.bg.toLowerCase())
+    assert.notEqual(high.side, flat.side)
+    assert.equal(high.ac, '#123abc')
+    assert.equal(high.c2, '#13579b')
+    assert.equal(customThemeColors({ ...seed, text: '#192a3b' }).tx, '#192a3b')
+  }
+  const state = { themeMode: 'system', themeLight: 'gold-day', themeDark: 'gold' }
+  assert.deepEqual(themePatch(state, 'custom', 'light'), { themeLight: 'custom' })
+  assert.deepEqual(themePatch(state, 'custom', 'dark'), { themeDark: 'custom' })
+})

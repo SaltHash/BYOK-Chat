@@ -65,7 +65,7 @@ export const TAB_KEYWORDS: Record<SettingsTabId, string> = {
   memory: 'memory tool mode recall method classifier add stored duplicates categories temporary temp chats recall save',
   widgets: 'widgets panels context meter endpoint status usage scratchpad snippets cost last reply prompts shortcuts draft counter checklist',
   library: 'library sidebar shortcut list entries endpoints playlists qualities commands tools memory widgets show hide',
-  look: 'appearance fonts theme dark light hue saturation brightness sliders display layout max height width message settings model picker palette blur opacity style preset radius rounded sharp bubbly floating density compact comfortable spacious spacing header padding margins gap overrides sidebar composer panel code blocks timestamps actions hover text size scale zoom wrap code lines transparency flat contrast settings tabs vertical horizontal rail bar navigation',
+  look: 'appearance fonts theme dark light hue saturation brightness sliders display layout max height width message settings model picker palette blur opacity style preset radius rounded sharp bubbly density compact comfortable spacious spacing header padding margins gap overrides sidebar composer panel code blocks timestamps actions hover text size scale zoom wrap code lines transparency flat contrast settings tabs vertical horizontal rail bar navigation',
   chats: 'chats conversation replies temporary retention hours immediate expires enter send title auto streaming markdown fade speed model answered log startup open load shown sidebar attachments documents pdf office archives ocr image transcription',
   voice: 'voice dictation microphone speech recognition read aloud speech synthesis language rate auto read',
   keys: 'shortcuts keybinds keyboard reset bindings',
@@ -232,9 +232,8 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'widgets', anchor: 'hide-done', title: 'Checklist: hide completed', keywords: 'hide done completed todos checklist' },
 
   // Appearance
-  { tab: 'look', anchor: 'ui-layout', title: 'Interface layout (Classic / Folio)', keywords: 'interface layout ui classic folio alternative redesign sidebar tabs deck editorial' },
   { tab: 'look', anchor: 'appearance-mode', title: 'Appearance mode (system / light / dark)', keywords: 'system dark light mode theme follow os' },
-  { tab: 'look', anchor: 'style-preset', title: 'Style preset', keywords: 'style preset feel modern sharp bubbly floating corners radius rounded shadows elevation' },
+  { tab: 'look', anchor: 'style-preset', title: 'Style preset', keywords: 'style preset feel modern sharp bubbly corners radius rounded shadows elevation' },
   { tab: 'look', anchor: 'density', title: 'Density', keywords: 'density compact comfortable spacious spacing layout' },
   { tab: 'look', anchor: 'density-advanced', title: 'Advanced spacing', keywords: 'advanced spacing overrides header padding vertical chat margins message gap sidebar composer panel code blocks pixels fine tune' },
   { tab: 'look', anchor: 'high-contrast', title: 'High contrast', keywords: 'high contrast muted text borders readable accessibility theme' },

@@ -22,6 +22,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
   const s = useS(useShallow((st) => ({
     chats: st.chats, skills: st.skills, eps: st.eps, pls: st.pls, cmds: st.cmds,
     features: st.features, prefs: st.prefs, sel: st.sel, rail: st.rail, tools: st.tools, busyChats: st.busyChats,
+    savedThemes: st.savedThemes, applySavedTheme: st.applySavedTheme,
     themeMode: st.themeMode, themeLight: st.themeLight, themeDark: st.themeDark,
     newChat: st.newChat, patch: st.patch,
   })))
@@ -48,8 +49,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     action(Settings, 'Open settings', 'Action', 'preferences configure options overview atlas all settings', () => cfg('overview')),
     action(Settings, 'Close settings', 'Action', 'dismiss settings', () => cfg('')),
     action(PanelRight, 'Toggle widgets panel', 'Action', 'sidebar widgets panel show hide', () => (featOn(s, 'widgets') ? s.patch({ rail: !s.rail }) : cfg('features#feature-widgets'))),
-    action(Maximize2, s.prefs.uiLayout === 'folio' ? 'Toggle conversations deck' : 'Toggle sidebar', 'Action', 'navigation chats sidebar deck show hide', toggleSide),
-    action(Maximize2, s.prefs.uiLayout === 'folio' ? 'Switch to Classic layout' : 'Switch to Folio layout', 'Action', 'interface layout ui classic folio redesign sidebar tabs', () => s.patch({ prefs: { ...s.prefs, uiLayout: s.prefs.uiLayout === 'folio' ? 'classic' : 'folio' } })),
+    action(Maximize2, 'Toggle sidebar', 'Action', 'navigation chats sidebar show hide', toggleSide),
     action(Download, 'Export current chat', 'Action', 'download markdown save', exportChat),
     action(Sparkles, 'Surprise me', 'Action', 'random theme shuffle surprise fun', () => { const keys = (Object.keys(THEMES) as (keyof typeof THEMES)[]).filter((k) => k !== 'custom'); s.patch({ ...themePatch(s, keys[Math.floor(Math.random() * keys.length)]), prefs: { ...s.prefs, fontOverrides: {} } }) }),
     action(Sparkles, 'Fortune cookie', 'Action', 'fortune cookie tip luck random', () => s.patch({ notice: { t: pickFortune() } })),
@@ -79,6 +79,7 @@ export function Palette({ close, cfg, toggleSide }: { close: () => void; cfg: (t
     ...(featOn(s, 'commands') ? s.cmds.map((c) => action(Terminal, `Edit command: /${c.name}`, 'Setting', `edit command slash ${c.name} ${c.desc} template`, () => cfg(`cmds#command-${c.id}`))) : []),
     // Every workspace template.
     ...(featOn(s, 'workspace') ? WORKSPACE_TEMPLATES.map((t) => action(FolderOpen, `Template: ${t.name}`, 'Setting', `template ${t.name} ${t.id} ${t.description} scaffold workspace`, () => cfg(`workspace#template-${t.id}`))) : []),
+    ...s.savedThemes.map(t => action(Pi, t.name, `Saved theme · ${t.mode}`, `theme saved ${t.mode} ${t.name}`, () => s.applySavedTheme(t.id))),
     ...Object.entries(THEMES).map(([k, n]) => action(Pi, n, 'Theme', `theme color ${n}`, () => s.patch({ ...themePatch(s, k as keyof typeof THEMES, resolvedMode), prefs: { ...s.prefs, fontOverrides: {} } }))),
     action(Pi, 'Next theme', 'Action', 'cycle theme appearance colors', () => s.patch({ ...nextThemePatch(s, resolvedMode), prefs: { ...s.prefs, fontOverrides: {} } })),
     action(Cpu, 'Next model', 'Action', 'cycle model endpoint provider', () => { const next = stepModelSelection(s.eps, s.sel, 1); s.patch({ sel: next }) }),

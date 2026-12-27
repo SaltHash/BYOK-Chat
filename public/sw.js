@@ -15,7 +15,7 @@
  *   - /api/* is never cached (responses are personal, and a cached search or
  *     model call would be wrong)
  * Bump CACHE when the shell itself changes. */
-const CACHE = 'byok-shell-v4'
+const CACHE = 'byok-shell-v5'
 /* Every path here must exist in public/ or the whole install is rejected and
  * the app silently loses its offline shell. Individual misses are tolerated
  * below too, so a renamed icon can never break installation again. */

@@ -140,6 +140,28 @@ try {
     await openSettings()
     await openSettings()
 
+    // Exercise the real slider, then check the named palette survives a
+    // family switch, a reload, and selection from the sidebar.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByText('Appearance', { exact: true }).click()
+    const pick = name => page.getByRole('button', { name, exact: true }).click()
+    await pick('Custom')
+    const slider = page.getByRole('slider', { name: 'Custom theme contrast' })
+    const surface = () => page.evaluate(() => globalThis.getComputedStyle(globalThis.document.documentElement).getPropertyValue('--surf'))
+    await slider.press('Home')
+    const soft = await surface()
+    await slider.press('End')
+    const crisp = await surface()
+    if (soft === crisp) throw Error('Custom contrast had no effect')
+    await page.getByLabel('Saved theme name').fill('Smoke palette')
+    await pick('Save')
+    await pick('Gold')
+    await page.getByTitle('Close settings').click()
+    await page.reload()
+    await page.getByTitle(/^Theme: /).click()
+    await page.getByRole('menuitem', { name: 'Smoke palette' }).click()
+    await page.waitForFunction(expected => globalThis.getComputedStyle(globalThis.document.documentElement).getPropertyValue('--surf') === expected, crisp)
+
     const fatal = errors.filter((e) => !/favicon|404/.test(e))
     if (fatal.length) await fail(`page errors:\n${fatal.join('\n')}`)
     console.log('PASS app smoke: sent a message, streamed a reply, ran local tools, opened Settings')

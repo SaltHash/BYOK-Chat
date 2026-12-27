@@ -259,15 +259,15 @@ export const FONT_FALLBACKS = {
 /** Families and their fonts. Fonts belong to the family, never the mode: the
  *  same files paint Twilight and Twilight Light. */
 export const FAMILY_FONTS: Record<'ridge' | 'twilight' | 'gold' | 'verdigris' | 'plum', ThemeFonts> = {
-  ridge: { display: 'Fraunces', body: 'Figtree', mono: 'IBM Plex Mono' },
+  ridge: { display: 'Bricolage Grotesque', body: 'Figtree', mono: 'IBM Plex Mono' },
   twilight: { display: 'Gabarito', body: 'Onest', mono: 'DM Mono' },
-  gold: { display: 'Fraunces', body: 'Instrument Sans', mono: 'Martian Mono' },
+  gold: { display: 'Gabarito', body: 'Instrument Sans', mono: 'Martian Mono' },
   verdigris: { display: 'Bricolage Grotesque', body: 'Hanken Grotesk', mono: 'Spline Sans Mono' },
   plum: { display: 'Young Serif', body: 'Figtree', mono: 'IBM Plex Mono' },
 }
-export const SERIF_FONTS = ['Fraunces', 'Young Serif']
+export const SERIF_FONTS = ['Young Serif']
 export const FONT_CHOICES = {
-  display: ['Gabarito', 'Fraunces', 'Bricolage Grotesque', 'Young Serif'],
+  display: ['Gabarito', 'Bricolage Grotesque', 'Young Serif'],
   body: ['Onest', 'Instrument Sans', 'Hanken Grotesk', 'Figtree'],
   mono: ['DM Mono', 'Martian Mono', 'Spline Sans Mono', 'IBM Plex Mono'],
 } as const
@@ -313,13 +313,8 @@ export type CustomPaletteOptions = {
  *  the deepest step, panels sit closer to the canvas, and hover darkens them.
  *  Both directions keep moving across the full slider and never reach white.
  *
- *  One curve drives every derived colour: `reach` is 0 at 0% (every surface
- *  is the canvas), exactly 1 at the balanced 50% default and 2 at 100%. Each
- *  half eases into the joint, so its slope is zero on both sides of 50% and
- *  dragging across the default never reverses direction abruptly. Surface
- *  amounts scale with diminishing returns toward a per-surface ceiling rather
- *  than overshooting it, which keeps the hierarchy intact at every position
- *  and stops surfaces from saturating at white or black. */
+ *  A linear input keeps small changes around the midpoint visible. Surface
+ *  spread still tapers toward each colour's own ceiling. */
 export function customPalette(opts: CustomPaletteOptions): Record<CustomPaletteKey, string> & { bor: string; bors: string } {
   const accent = normalizeHex(opts.accent, '#d68cf0')
   const text = normalizeHex(opts.text, '#f4ecf8')
@@ -329,12 +324,7 @@ export function customPalette(opts: CustomPaletteOptions): Record<CustomPaletteK
   // same perceived change whatever the hue, unlike an RGB or HSL lift.
   const light = oklchLightness(background) > 0.58
 
-  // Smoothstep is flat at both ends, so the halves meet at 50% without a kink
-  // and the slider has no dead step exactly at its default.
-  const ease = (x: number) => x * x * (3 - 2 * x)
-  const reach = requested <= 0.5
-    ? ease(requested / 0.5)
-    : 1 + ease((requested - 0.5) / 0.5)
+  const reach = requested * 2
 
   /* A balanced amount scaled by the contrast knob: 0 at 0%, the balanced
    * amount at 50%, easing toward `ceiling` above it. Nothing overshoots the

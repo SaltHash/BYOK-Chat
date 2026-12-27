@@ -1,7 +1,7 @@
 /* Visual style system: the "feel" presets and the spacing scale.
  *
  * Two independent axes, both applied to the document root:
- *  - `data-style` picks a radius/shadow scale (Modern, Sharp, Bubbly, Floating).
+ *  - `data-style` picks a radius/shadow scale (Modern, Sharp, Bubbly).
  *    The values themselves live in index.css so the preset is applied before
  *    React mounts and there is exactly one source for the look.
  *  - density + optional per-area overrides resolve to pixel spacing values,
@@ -14,19 +14,9 @@
  */
 import { clamp as clampNum } from './clamp'
 
-export type UiLayout = 'classic' | 'folio'
-export type StylePreset = 'modern' | 'sharp' | 'bubbly' | 'floating'
+export type StylePreset = 'modern' | 'sharp' | 'bubbly'
 export type Density = 'compact' | 'comfortable' | 'spacious'
 
-export const UI_LAYOUT_IDS: UiLayout[] = ['classic', 'folio']
-
-export const UI_LAYOUTS: Record<UiLayout, { label: string; description: string }> = {
-  classic: { label: 'Classic', description: 'Docked sidebar, rounded prompt bubbles, and a floating bottom composer.' },
-  folio: { label: 'Folio', description: 'No sidebar: top thread tabs, a full-screen card deck, and numbered editorial turns.' },
-}
-
-export const normUiLayout = (v: unknown): UiLayout =>
-  v === 'folio' ? 'folio' : 'classic'
 /** Optional pixel overrides for the spacing areas a user can tune. */
 export type SpacingOverrides = {
   headerPad?: number
@@ -63,13 +53,12 @@ export type Spacing = {
   codeHeadPadY: number
 }
 
-export const STYLE_PRESET_IDS: StylePreset[] = ['modern', 'sharp', 'bubbly', 'floating']
+export const STYLE_PRESET_IDS: StylePreset[] = ['modern', 'sharp', 'bubbly']
 
 export const STYLE_PRESETS: Record<StylePreset, { label: string; description: string }> = {
   modern: { label: 'Modern', description: 'Medium corners and quiet elevation.' },
   sharp: { label: 'Sharp', description: 'Square corners, hairline edges, flat surfaces.' },
   bubbly: { label: 'Bubbly', description: 'Very generous rounding and soft, friendly shadows. The default.' },
-  floating: { label: 'Floating', description: 'Panels detach from the edges and float on deep, diffuse shadows.' },
 }
 
 export const DENSITY_IDS: Density[] = ['compact', 'comfortable', 'spacious']

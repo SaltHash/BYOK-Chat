@@ -1,18 +1,19 @@
 # Theming
 
-BYOK Chat ships four theme families, each with a dark and a light palette. A
-family owns its colours **and its type**: switching from Twilight to Gold
+BYOK Chat ships five theme families, each with a dark and a light palette. A
+family owns its colours **and its type**: switching from Ridge to Gold
 changes the palette and all three font roles together.
 
 | Family | Dark key | Light key | Display | Body | Mono |
 | --- | --- | --- | --- | --- | --- |
-| Twilight (default) | `twilight` | `twilight-light` | Gabarito | Onest | DM Mono |
-| Gold | `gold` | `gold-day` | Fraunces | Instrument Sans | Martian Mono |
+| Ridge (default) | `ridge` | `ridge-day` | Bricolage Grotesque | Figtree | IBM Plex Mono |
+| Twilight | `twilight` | `twilight-light` | Gabarito | Onest | DM Mono |
+| Gold | `gold` | `gold-day` | Gabarito | Instrument Sans | Martian Mono |
 | Verdigris | `verdigris` | `verdigris-day` | Bricolage Grotesque | Hanken Grotesk | Spline Sans Mono |
 | Plum & Rose | `plum` | `plum-day` | Young Serif | Figtree | IBM Plex Mono |
 
 Mode is `system`, `light` or `dark`. System follows `prefers-color-scheme` and
-falls back to dark when the media query is unavailable. The default is Twilight
+falls back to dark when the media query is unavailable. The default is Ridge
 plus System.
 
 ## Tokens
@@ -92,7 +93,7 @@ large images dim to 92% brightness in dark modes.
 - Numbers that line up use `font-variant-numeric: tabular-nums`.
 
 Fonts are self-hosted from `public/fonts`, declared with `font-display: swap`
-and real fallbacks (`ui-serif` for Fraunces/Young Serif, system sans otherwise,
+and real fallbacks (`ui-serif` for Young Serif, system sans otherwise,
 `ui-monospace` for mono). A family's type rules live in its
 `[data-theme="<family>"]` block; custom presets set the three variables inline
 from their saved `fonts`.
@@ -108,7 +109,10 @@ from their saved `fonts`.
    `src/persistence.ts`.
 
 Custom themes store three base colours, a 0–100 contrast value and three font
-names. `customPalette()` derives the full token set in OKLCH so every hue gets
+names. Custom keeps separate light and dark drafts. Selecting Custom resumes
+the current mode's draft. Changing its base replaces the three primary colours
+while preserving contrast, typography and explicit advanced choices.
+`customPalette()` derives the full token set in OKLCH so every hue gets
 the same perceived surface ladder: dark surfaces lift, light surfaces tint down
 at the rail and lift panels toward white. Accent hover/pressed stay in the
 accent hue, `accent-2` is a complementary badge hue, and status/syntax colours

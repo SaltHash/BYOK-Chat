@@ -29,7 +29,7 @@ export function Section({ title, hint, children }: { title?: string; hint?: Reac
           {hint && <p className={cx('max-w-[68ch] text-[13px] leading-relaxed text-mu', title && 'mt-0.5')}>{hint}</p>}
         </header>
       )}
-      <div className="settings-section-body divide-y divide-bor/55 rounded-xl border border-bor/70 bg-surf/45 px-4 sm:px-5">{children}</div>
+      <div className="settings-section-body divide-y divide-bor/55 rounded-xl border border-bor/70 bg-surf px-4 sm:px-5">{children}</div>
     </section>
   )
 }

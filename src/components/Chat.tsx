@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Server, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, Lightbulb } from 'lucide-react'
+import { GitBranch, ChevronLeft, ChevronRight, ChevronDown, Cpu, Copy, Check, RefreshCw, Trash2, TriangleAlert, Volume2, Pin, PinOff, Bookmark, Search, ArrowUp, ArrowDown, X, Quote, Lightbulb } from 'lucide-react'
 import { useS, useLive, usable, featOn, previewSysFor, activeWorkspaceForChat, pinnedReplyOf, DEFAULT_REPLY_STATS, type Msg } from '../store'
 import { clampWorkspaceFrac, roundFrac, CHAT_WIDTH } from '../layout'
 import { WINDOW_SIZE, newestWindow, trimWindow } from '../chatWindow'
@@ -26,7 +26,7 @@ import { claimForCitation, collectMessageSources, linkifyCitations, messageForCo
 import { findWritingPath, extractWorkspaceIds, type WorkspaceCallLike } from '../workspace'
 import { normVoice, speak, speechAvailable, voiceOn } from '../voice'
 
-import { WorkspaceCard, ResearchTierPicker, ResearchQuestionsCard, ResearchPlanCard, ResearchProgressCard, ResearchTile, ResearchPanel, ExplainPanel, ProjectOverview, Tutorial, WorkspacePanel, FolioEmptyShelf, ToolTrail, LiveTrail, GeneratedImages, GeneratedFiles, duration, prettyArgs, Payload, ProcessMarker, ProcessStep, fadeStarted, fadePainted, LiveReply, useElapsedSince, ActionIndicator, applySearchHighlights, replyTitle, replyDuration, SentAtt, ReplyBlockView } from './ChatBlocks'
+import { WorkspaceCard, ResearchTierPicker, ResearchQuestionsCard, ResearchPlanCard, ResearchProgressCard, ResearchTile, ResearchPanel, ExplainPanel, ProjectOverview, Tutorial, WorkspacePanel, ToolTrail, LiveTrail, GeneratedImages, GeneratedFiles, duration, prettyArgs, Payload, ProcessMarker, ProcessStep, fadeStarted, fadePainted, LiveReply, useElapsedSince, ActionIndicator, applySearchHighlights, replyTitle, replyDuration, SentAtt, ReplyBlockView } from './ChatBlocks'
 
 const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch, cfg, searchQuery, searchOpen }: { m: Msg; last: boolean; bookmarked: boolean; onOpenWorkspace: (mid: string, workspaceId: string, filePath?: string, view?: 'code' | 'diff') => void; onOpenResearch: (mid: string) => void; cfg: (t: string) => void; searchQuery?: string; searchOpen?: boolean }) {
   // Granular subscriptions: a streamed chunk only changes `chats`, so these
@@ -278,10 +278,6 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
     )
   return (
     <div id={`msg-${m.id}`} data-msg-role="assistant" className={cx('group space-y-2 rounded-xl p-1', !liveChunks?.length && 'msg-row', flash && 'ring-2 ring-ac')}>
-      <svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="reply-mark absolute left-0 top-1 hidden size-8 text-ac" style={{ margin: 0 }}>
-        <path fill="var(--accent-subtle)" d="M4 15 3 5q0-2 2-1l7 5q4-1 8 0l7-5q2-1 2 1l-1 10c5 16-29 16-24 0Z" />
-        <path d="M8 16q2 3 5 0m6 0q2 3 5 0m-9 3h2l-1 1Zm1 1q-1 3-3 1m3-1q1 3 3 1M7 19l-6-1m6 4-5 1m23-4 6-1m-6 4 5 1M16 9v3m-3-3 1 2m5-2-1 2" />
-      </svg>
       <div className="flow-root leading-[1.8]">
         {m.err ? (
           <div className="space-y-3 rounded-xl border border-er/30 bg-er/10 p-4">
@@ -629,7 +625,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
 // A small bookplate for the empty conversation. Inherit the active palette,
 // including custom themes, and leave the reading surface clear after send.
 function Bookplate() {
-  return <svg aria-hidden="true" viewBox="0 0 224 96" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="mx-auto mb-3 h-24 max-w-full text-tx">
+  return <svg aria-hidden="true" viewBox="0 0 224 96" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="bookplate mx-auto mb-3 h-24 max-w-full text-tx">
     <ellipse cx="115" cy="85" rx="94" ry="5" fill="currentColor" opacity=".08" stroke="none" />
     <path d="M20 84h182M10 84h4m194 0h5" />
     {/* An open book with a ribbon folded over the page. */}
@@ -637,15 +633,17 @@ function Bookplate() {
     <path fill="var(--surf)" d="M47 68q28-5 54 2 24-8 57-2-3 6 0 11-32-3-57 2-26-5-54-2Z" />
     <path d="M101 71v8m-49-6q11-2 29 0m30 1q24-5 42-2" strokeWidth="1.2" opacity=".55" />
     <path fill="var(--ac2)" d="M123 72l9-1 1 17-5-4-5 5Z" />
-    {/* Sleeping tabby, curled tail and paws. */}
-    <path fill="var(--accent-subtle)" d="M66 50C72 7 143 4 152 47Q158 66 136 66H71Z" />
-    <path stroke="var(--ac)" strokeWidth="5" d="M105 20l2 7m10-7-1 8m12-4-3 7" />
-    <path fill="var(--ac)" d="M135 43c19-4 27 25-3 25H93c-10 0-10-11 0-11h37q10 0 5-6" />
-    <path fill="var(--surf)" d="M44 47 43 25q0-4 4-2l16 12q8-2 17 0l13-12q4-3 4 1l-1 22c6 11-5 20-25 20-21 0-33-6-27-19Z" />
-    <path fill="var(--ac)" stroke="none" d="m48 30 9 7-8 4Zm44 0-8 7 7 4ZM63 36q7-2 15 0l-2 7-4-6-3 8-2-8-3 6Z" />
-    <path d="M52 49q4 5 9 0m17 0q5 5 10 0m-21 5h5l-2 2Zm3 2q-3 5-6 2m6-2q3 5 6 2M49 55l-13-2m14 6-12 3m51-7 13-2m-12 6 11 3" strokeWidth="1.6" />
-    <path fill="var(--surf)" d="M51 62c-9-1-11 9-3 10h8c8 0 6-10-5-10Zm36 0c10-1 12 9 4 10h-8c-8 0-6-10 4-10Z" />
-    <path d="M50 69v2m5-2v2m30-2v2m5-2v2" strokeWidth="1.3" />
+    <g className="tabby">
+      {/* Sleeping tabby, curled tail and paws. */}
+      <path fill="var(--fur)" d="M66 50C72 7 143 4 152 47Q158 66 136 66H71Z" />
+      <path stroke="var(--stripe)" strokeWidth="5" d="M105 20l2 7m10-7-1 8m12-4-3 7" />
+      <path fill="var(--stripe)" d="M135 43c19-4 27 25-3 25H93c-10 0-10-11 0-11h37q10 0 5-6" />
+      <path fill="var(--fur-light)" d="M44 47 43 25q0-4 4-2l16 12q8-2 17 0l13-12q4-3 4 1l-1 22c6 11-5 20-25 20-21 0-33-6-27-19Z" />
+      <path fill="var(--stripe)" stroke="none" d="m48 30 9 7-8 4Zm44 0-8 7 7 4ZM63 36q7-2 15 0l-2 7-4-6-3 8-2-8-3 6Z" />
+      <path d="M52 49q4 5 9 0m17 0q5 5 10 0m-21 5h5l-2 2Zm3 2q-3 5-6 2m6-2q3 5 6 2M49 55l-13-2m14 6-12 3m51-7 13-2m-12 6 11 3" strokeWidth="1.6" />
+      <path fill="var(--fur-light)" d="M51 62c-9-1-11 9-3 10h8c8 0 6-10-5-10Zm36 0c10-1 12 9 4 10h-8c-8 0-6-10 4-10Z" />
+      <path d="M50 69v2m5-2v2m30-2v2m5-2v2" strokeWidth="1.3" />
+    </g>
     {/* Tea and a few pinpoints of light. */}
     <path d="M192 58c17-3 14 15-1 14" strokeWidth="3" />
     <path fill="var(--surf)" d="M166 54h28q1 25-9 29h-11q-9-5-8-29Z" />
@@ -655,7 +653,7 @@ function Bookplate() {
   </svg>
 }
 
-export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void; folio?: boolean; openDeck?: () => void }) {
+export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void }) {
   /* Narrow slice: subscribe to the active chat reference instead of the full
      `chats` array so background streams and sidebar edits never re-render the
      open transcript. */
@@ -853,7 +851,7 @@ export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side
     const ro = new ResizeObserver(measureComposer)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [measureComposer, empty, folio, project])
+  }, [measureComposer, empty, project])
   // The composer grows as it is typed into. The scroll box reserves room
   // above it (its paddingBottom tracks composerH) so the last rows sit clear
   // of the composer and its fade instead of ending half-faded with no
@@ -1075,19 +1073,15 @@ export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side
   // overlapping dots; every dot still jumps to a real message. The rail only
   // earns its place once the reader has sent a couple of messages, so a single
   // prompt and its reply do not sit behind a lone dot.
-  const { railDots, folioTurns, sentCount } = useMemo(() => {
+  const { railDots, sentCount } = useMemo(() => {
     const all = c?.msgs ?? []
-    const userMsgs = all.filter((m) => m.r === 'user')
-    const sentCount = userMsgs.length
+    const sentCount = all.reduce((n, m) => n + Number(m.r === 'user'), 0)
     const msgs = all.filter((m) => m.r === 'assistant')
     const max = 160
     const railDots = msgs.length <= max
       ? msgs
       : (() => { const step = Math.ceil(msgs.length / max); return msgs.filter((_, i) => i % step === 0 || i === msgs.length - 1) })()
-    const folioTurns = userMsgs.length <= max
-      ? userMsgs
-      : (() => { const step = Math.ceil(userMsgs.length / max); return userMsgs.filter((_, i) => i % step === 0 || i === userMsgs.length - 1) })()
-    return { railDots, folioTurns, sentCount }
+    return { railDots, sentCount }
   }, [c?.msgs])
   // The rail is one Tab stop, not one per reply: arrow keys (and Home/End)
   // move between dots once it has focus, following the roving pattern Seg
@@ -1112,15 +1106,13 @@ export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side
 
   return (
     <main id="conversation" aria-label="Conversation" tabIndex={-1} className="chat-surface flex min-h-0 min-w-0 flex-1 flex-col bg-bg outline-none selection:bg-ac/25">
-      {!folio && (
-        <Header
-          side={side}
-          toggle={toggle}
-          cfg={cfg}
-          pal={pal}
-          title={c?.title ?? (project ? project.name : pendingTemp ? 'Temporary chat' : 'New chat')}
-        />
-      )}
+      <Header
+        side={side}
+        toggle={toggle}
+        cfg={cfg}
+        pal={pal}
+        title={c?.title ?? (project ? project.name : pendingTemp ? 'Temporary chat' : 'New chat')}
+      />
       {pinned && !project && (
         <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl bg-surf/60 px-3 py-1.5">
           <Pin size={13} className="shrink-0 text-ac" aria-hidden="true" />
@@ -1163,35 +1155,15 @@ export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side
             </div>
           )}
           {c && sentCount >= 2 && (
-            folio ? (
-              <nav ref={railRef} aria-label="Turn index" onKeyDown={onRailKey} className="folio-index absolute inset-y-4 left-3 z-20 hidden w-9 flex-col items-start justify-center gap-1 overflow-y-auto py-2 lg:flex">
-                {folioTurns.map((m, i) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    tabIndex={i === 0 ? 0 : -1}
-                    onFocus={() => setRailIdx(i)}
-                    aria-label={`Jump to turn ${i + 1}: ${m.t.replace(/\s+/g, ' ').slice(0, 60)}`}
-                    title={`${String(i + 1).padStart(2, '0')} · ${m.t.replace(/\s+/g, ' ').slice(0, 120)}`}
-                    onClick={() => reveal(m.id)}
-                    className="group flex h-6 w-full items-center gap-1 rounded px-1 font-mono text-[10px] tabular-nums text-mu transition-colors hover:bg-surf hover:text-ac focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/60"
-                  >
-                    <span className="h-px w-1.5 bg-bor transition-all group-hover:w-2.5 group-hover:bg-ac" aria-hidden="true" />
-                    <span>{String(i + 1).padStart(2, '0')}</span>
+            <nav ref={railRef} aria-label="Message rail" onKeyDown={onRailKey} className="absolute inset-y-6 right-2 z-20 hidden w-6 opacity-0 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 md:block">
+              <div className="relative h-full w-full flex flex-col items-center justify-center gap-[6px] overflow-y-auto py-1">
+                {railDots.map((m, i) => (
+                  <button key={m.id} type="button" tabIndex={i === railActive ? 0 : -1} onFocus={() => setRailIdx(i)} aria-label={`Jump to ${m.r === 'user' ? 'your message' : 'reply'}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 60)}`} title={`${m.r === 'user' ? 'You' : (m.by || 'Assistant')}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 120)}`} onClick={() => reveal(m.id)} className="group grid size-6 shrink-0 -my-[7px] place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/60">
+                    <span aria-hidden="true" className={cx('size-[10px] rounded-full transition-[background-color,transform] group-hover:scale-[1.4] group-hover:bg-tx', m.r === 'user' ? 'bg-mu/55' : 'bg-mu/35')} />
                   </button>
                 ))}
-              </nav>
-            ) : (
-              <nav ref={railRef} aria-label="Message rail" onKeyDown={onRailKey} className="absolute inset-y-6 right-2 z-20 hidden w-6 opacity-0 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 md:block">
-                <div className="relative h-full w-full flex flex-col items-center justify-center gap-[6px] overflow-y-auto py-1">
-                  {railDots.map((m, i) => (
-                    <button key={m.id} type="button" tabIndex={i === railActive ? 0 : -1} onFocus={() => setRailIdx(i)} aria-label={`Jump to ${m.r === 'user' ? 'your message' : 'reply'}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 60)}`} title={`${m.r === 'user' ? 'You' : (m.by || 'Assistant')}: ${(m.r === 'assistant' ? (m.toolFinal ?? m.t) : m.t).replace(/\s+/g, ' ').slice(0, 120)}`} onClick={() => reveal(m.id)} className="group grid size-6 shrink-0 -my-[7px] place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/60">
-                      <span aria-hidden="true" className={cx('size-[10px] rounded-full transition-[background-color,transform] group-hover:scale-[1.4] group-hover:bg-tx', m.r === 'user' ? 'bg-mu/55' : 'bg-mu/35')} />
-                    </button>
-                  ))}
-                </div>
-              </nav>
-            )
+              </div>
+            </nav>
           )}
           {/* A temporary chat's own floor carries the faint dotted grid; no
               other chat does, so the two canvases never look alike. */}
@@ -1221,7 +1193,7 @@ export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side
                       </Pill>
                     </div>
                   )}
-                  <div className={cx('mx-auto flex flex-col', folio ? 'folio-transcript' : 'chat-transcript')} style={{ maxWidth: folio ? Math.max(CHAT_WIDTH[s.prefs.chatWidth], 768) : CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: folio ? '14px' : 'var(--ui-msg-gap)' }}>
+                  <div className="chat-transcript mx-auto flex flex-col" style={{ maxWidth: CHAT_WIDTH[s.prefs.chatWidth], padding: 'var(--ui-chat-pad-y) var(--ui-chat-pad-x)', rowGap: 'var(--ui-msg-gap)' }}>
                     <PathSwitch anchor="" className="mx-auto" />
                     {c.msgs.slice(windowFrom).map((m, i) => renderRow(m, windowFrom + i))}
                   </div>
@@ -1234,49 +1206,9 @@ export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side
                   )}
                 </>
               )
-            })() : folio ? (
-              <div className="absolute inset-0 overflow-y-auto px-4 pb-10 pt-8 sm:pt-14">
-                {!readyForChat ? (
-                  <div className="mx-auto max-w-2xl"><Tutorial cfg={cfg} /></div>
-                ) : (
-                  <div className="mx-auto flex max-w-3xl flex-col">
-                    <div className="mb-6 border-b border-bor pb-5">
-                      <div className="mb-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-ac">
-                        <span>{isTemp ? 'Temporary sheet' : 'Folio · New sheet'}</span>
-                      </div>
-                      <h1 className="text-balance font-display text-[2.1rem] font-semibold leading-[1.06] tracking-[-0.03em] text-tx sm:text-[2.75rem]">
-                        {flairLine(new Date(), { temporary: isTemp, seasonal: s.prefs.seasonal, seed: s.chatCount })}
-                      </h1>
-                      {isTemp && <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-mu">{TEMPORARY_NOTE}</p>}
-                    </div>
-                    <div className="w-full">
-                      <Composer cfg={cfg} quote={draftQuote} onClearQuote={() => setDraftQuote('')} />
-                    </div>
-                    {(tiles.length > 0 || !s.eps.length) && (
-                      <div className="mt-5 flex flex-wrap gap-2 px-1">
-                        {!s.eps.length && (
-                          <button type="button" onClick={() => cfg('eps')} className="inline-flex items-center gap-1.5 rounded-full border border-bor bg-surf px-3 py-1.5 text-xs font-medium text-tx hover:border-ac/60">
-                            <Server size={12} className="text-ac" /> Add an endpoint
-                          </button>
-                        )}
-                        {tiles.map((k) => {
-                          const Icon = CI[k.in]
-                          return (
-                            <button key={k.id} type="button" onClick={() => s.patch({ draft: '/' + k.name + ' ' })} className="inline-flex items-center gap-1.5 rounded-full border border-bor bg-surf/70 px-3 py-1.5 text-xs text-tx transition-colors hover:border-ac/60 hover:bg-surf" title={k.desc}>
-                              <Icon size={12} className="text-ac" aria-hidden="true" />
-                              <span className="font-mono">/{k.name}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    )}
-                    {openDeck && <FolioEmptyShelf openDeck={openDeck} />}
-                  </div>
-                )}
-              </div>
-            ) : null}
+            })() : null}
           </div>
-                    {/* The workspace card sits in the corner of the transcript: it
+          {/* The workspace card sits in the corner of the transcript: it
               overlays nothing the reader needs first, and collapses to a
               single line when it would. While the files panel is open the
               card would only repeat its header, so it steps aside. */}
@@ -1294,41 +1226,39 @@ export function Chat({ side, toggle, cfg, pal, folio = false, openDeck }: { side
               />
             </div>
           )}
-          {!(folio && empty) && (
-            <div ref={composerRef} className={cx('absolute inset-x-0 z-10 flex flex-col', empty ? 'chat-start inset-y-0 overflow-y-auto' : 'bottom-0')}>
-              {!atEnd && c && c.msgs.length > 0 && (
-                <button type="button" onClick={() => { const b = box.current; if (b) b.scrollTop = b.scrollHeight; setAtEnd(true) }} className="absolute bottom-full left-1/2 z-0 mb-2 inline-flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-bor bg-surf px-3 py-1 text-xs text-tx shadow-md transition-colors hover:bg-hov focus-visible:ring-2 focus-visible:ring-ac">
-                  <ChevronDown size={13} className="text-ac" />Jump to latest
-                </button>
-              )}
-              {empty && (
-                <div className="mt-auto shrink-0 pt-4">
-                  <Bookplate />
-                  <div className={cx('px-4 text-center text-balance font-display text-[1.75rem] font-medium leading-[1.15] tracking-[-0.02em] text-tx sm:text-[2rem]', isTemp ? 'mb-2' : 'mb-6')}>
-                    {flairLine(new Date(), { temporary: isTemp, seasonal: s.prefs.seasonal, seed: s.chatCount })}
-                  </div>
-                  {isTemp && <div className="mb-6 px-8 text-center text-xs leading-relaxed text-mu">{TEMPORARY_NOTE}</div>}
+          <div ref={composerRef} className={cx('absolute inset-x-0 z-10 flex flex-col', empty ? 'chat-start inset-y-0 overflow-y-auto' : 'bottom-0')}>
+            {!atEnd && c && c.msgs.length > 0 && (
+              <button type="button" onClick={() => { const b = box.current; if (b) b.scrollTop = b.scrollHeight; setAtEnd(true) }} className="absolute bottom-full left-1/2 z-0 mb-2 inline-flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-bor bg-surf px-3 py-1 text-xs text-tx shadow-md transition-colors hover:bg-hov focus-visible:ring-2 focus-visible:ring-ac">
+                <ChevronDown size={13} className="text-ac" />Jump to latest
+              </button>
+            )}
+            {empty && (
+              <div className="mt-auto shrink-0 pt-4">
+                <Bookplate />
+                <div className={cx('px-4 text-center text-balance font-display text-[1.75rem] font-medium leading-[1.15] tracking-[-0.02em] text-tx sm:text-[2rem]', isTemp ? 'mb-2' : 'mb-6')}>
+                  {flairLine(new Date(), { temporary: isTemp, seasonal: s.prefs.seasonal, seed: s.chatCount })}
                 </div>
-              )}
-              <div className="shrink-0">
-                <Composer cfg={cfg} quote={draftQuote} onClearQuote={() => setDraftQuote('')} />
+                {isTemp && <div className="mb-6 px-8 text-center text-xs leading-relaxed text-mu">{TEMPORARY_NOTE}</div>}
               </div>
-              {empty && <div className="mb-auto flex shrink-0 flex-wrap justify-center gap-x-2 px-4 pb-6">
-                {!readyForChat && <details className="w-full max-w-xl text-sm">
-                  <summary className="cursor-pointer py-2 text-center text-mu hover:text-tx">How to connect a model</summary>
-                  <Tutorial cfg={cfg} />
-                </details>}
-                {readyForChat && tiles.map(k => {
-                  const Icon = CI[k.in]
-                  return <button key={k.id} type="button" title={k.desc}
-                    className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-full px-3 text-sm text-mu transition-colors hover:bg-hov hover:text-tx"
-                    onClick={() => { s.patch({ draft: '/' + k.name + ' ' }); focusComposer() }}>
-                    <Icon size={14} className="shrink-0 text-ac" /><span className="truncate">/{k.name}</span>
-                  </button>
-                })}
-              </div>}
+            )}
+            <div className="shrink-0">
+              <Composer cfg={cfg} quote={draftQuote} onClearQuote={() => setDraftQuote('')} />
             </div>
-          )}
+            {empty && <div className="mb-auto flex shrink-0 flex-wrap justify-center gap-x-2 px-4 pb-6">
+              {!readyForChat && <details className="w-full max-w-xl text-sm">
+                <summary className="cursor-pointer py-2 text-center text-mu hover:text-tx">How to connect a model</summary>
+                <Tutorial cfg={cfg} />
+              </details>}
+              {readyForChat && tiles.map(k => {
+                const Icon = CI[k.in]
+                return <button key={k.id} type="button" title={k.desc}
+                  className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-full px-3 text-sm text-mu transition-colors hover:bg-hov hover:text-tx"
+                  onClick={() => { s.patch({ draft: '/' + k.name + ' ' }); focusComposer() }}>
+                  <Icon size={14} className="shrink-0 text-ac" /><span className="truncate">/{k.name}</span>
+                </button>
+              })}
+            </div>}
+          </div>
         </div>
         {workspaceMsg && workspace && workspacePanel && (
           <>

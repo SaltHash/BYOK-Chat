@@ -3,7 +3,7 @@
 /** Settings retired from the UI. Persisted, imported, exported and synced
  *  copies drop them so an old value cannot reappear as a dead key. */
 export const RETIRED_FIELDS = {
-  prefs: ['customSearch', 'pinContextPercent', 'paletteMax', 'settingsWidth', 'settingsHeight', 'modelPickerHeight', 'modalBlur', 'fontBody', 'fontMono', 'fontHeader', 'chatLayout', 'treeEp', 'treeModel'],
+  prefs: ['customSearch', 'pinContextPercent', 'paletteMax', 'settingsWidth', 'settingsHeight', 'modelPickerHeight', 'modalBlur', 'fontBody', 'fontMono', 'fontHeader', 'chatLayout', 'uiLayout', 'treeEp', 'treeModel'],
   search: ['timeoutMs', 'maxSnippetChars', 'maxRetries', 'retryBaseMs', 'fetchTimeoutMs', 'fetchMaxChars', 'fetchMaxRetries', 'fetchRetryBaseMs'],
   docPrefs: ['perFileChars', 'totalChars', 'privateNames'],
   codeRun: ['timeoutMs', 'maxOutput', 'pyodideUrl'],
@@ -11,6 +11,7 @@ export const RETIRED_FIELDS = {
 export const withoutRetiredFields = <T extends Record<string, unknown>>(section: keyof typeof RETIRED_FIELDS, v: T): T => {
   const out = { ...v }
   for (const k of RETIRED_FIELDS[section]) delete out[k]
+  if (section === 'prefs' && out.stylePreset === 'floating') Object.assign(out, { stylePreset: 'modern' })
   return out
 }
 export const withoutRetiredPrefs = <T extends Record<string, unknown>>(v: T): T => withoutRetiredFields('prefs', v)

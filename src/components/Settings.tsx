@@ -163,7 +163,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
       <DialogPanel padded={false} gap={false} style={{ width: `min(${settingsWidth}px, 100%)`, height: `min(${settingsHeight}px, 92dvh)` }} className="settings-root overflow-hidden">
         {/* Top Command Bar: unified across desktop and mobile so search and the
             Atlas are always one click or one "/" keystroke away. */}
-        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-bor bg-side px-4 sm:h-16 sm:px-5">
+        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-bor/60 bg-bg px-4 sm:h-16 sm:px-5">
           <button
             type="button"
             onClick={() => navigateTo('overview')}
@@ -193,7 +193,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
 
         <div className={cx('flex min-h-0 flex-1', settingsTabs === 'horizontal' && 'flex-col')}>
           {/* Desktop Navigation Rail (hidden when the horizontal tab bar is chosen) */}
-          <nav aria-label="Settings sections" className={cx('hidden w-56 shrink-0 flex-col border-r border-bor bg-side md:flex lg:w-60', settingsTabs === 'horizontal' && 'md:hidden')}>
+          <nav aria-label="Settings sections" className={cx('hidden w-56 shrink-0 flex-col border-r border-bor bg-bg md:flex lg:w-60', settingsTabs === 'horizontal' && 'md:hidden')}>
             <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-3">
               <button
                 type="button"
@@ -202,7 +202,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                 className={cx(
                   'group relative mb-2.5 flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
                   !searching && isOverview
-                    ? 'border-bor/80 bg-surf font-medium text-tx'
+                    ? 'border-transparent bg-hov font-medium text-tx'
                     : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
                 )}
               >
@@ -236,7 +236,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                           className={cx(
                             'group relative flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
                             isActive
-                              ? 'border-bor/80 bg-surf font-medium text-tx'
+                              ? 'border-transparent bg-hov font-medium text-tx'
                               : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
                           )}
                         >
@@ -254,14 +254,14 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
           </nav>
 
           {settingsTabs === 'horizontal' && (
-            <nav aria-label="Settings sections" className="hidden shrink-0 items-center gap-0.5 overflow-x-auto border-b border-bor bg-side px-4 py-2 md:flex">
+            <nav aria-label="Settings sections" className="hidden shrink-0 items-center gap-0.5 overflow-x-auto border-b border-bor bg-bg px-4 py-2 md:flex">
               <button
                 type="button"
                 onClick={() => navigateTo('overview')}
                 aria-current={!searching && isOverview ? 'page' : undefined}
                 className={cx(
                   'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
-                  !searching && isOverview ? 'border-bor/80 bg-surf font-medium text-tx' : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
+                  !searching && isOverview ? 'border-transparent bg-hov font-medium text-tx' : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
                 )}
               >
                 <LayoutGrid size={14} aria-hidden="true" className={!searching && isOverview ? 'text-ac' : 'text-mu'} />All settings
@@ -284,7 +284,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                         title={SETTINGS_TAB_HINTS[k]}
                         className={cx(
                           'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50',
-                          isActive ? 'border-bor/80 bg-surf font-medium text-tx' : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
+                          isActive ? 'border-transparent bg-hov font-medium text-tx' : 'border-transparent text-mu hover:bg-hov/60 hover:text-tx',
                         )}
                       >
                         <I size={14} aria-hidden="true" className={isActive ? 'text-ac' : 'text-mu'} />
@@ -310,7 +310,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                     aria-current={isOverview ? 'page' : undefined}
                     className={cx(
                       'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-                      isOverview ? 'border-ac/50 bg-surf text-tx' : 'border-bor bg-surf/50 text-mu hover:text-tx',
+                      isOverview ? 'border-ac/50 bg-surf text-tx' : 'border-bor bg-surf text-mu hover:text-tx',
                     )}
                   >
                     <LayoutGrid size={14} aria-hidden="true" className={isOverview ? 'text-ac' : 'text-mu'} />
@@ -382,7 +382,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                               key={link.anchor}
                               type="button"
                               onClick={() => navigateTo(`${active}#${link.anchor}`)}
-                              className="rounded-full border border-bor/75 bg-surf/65 px-2.5 py-0.5 text-[11px] leading-5 text-mu transition-colors hover:border-ac/50 hover:bg-hov hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                              className="rounded-full border border-bor/75 bg-surf px-2.5 py-0.5 text-[11px] leading-5 text-mu transition-colors hover:border-ac/50 hover:bg-hov hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
                             >
                               {link.title.replace(/^Feature:\s*/, '')}
                             </button>
@@ -392,7 +392,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                     </header>
 
                     {disabledFeature ? (
-                      <div className="rounded-xl border border-bor/70 bg-surf/45 p-6">
+                      <div className="rounded-xl border border-bor/70 bg-surf p-6">
                         <h4 className="font-display text-lg font-semibold text-tx">{featureLabel} is off</h4>
                         <p className="mt-1 max-w-prose text-sm leading-relaxed text-mu">Its settings are hidden until you turn the feature back on. Your saved choices stay as they are.</p>
                         <Btn v="solid" className="mt-4" onClick={() => setTab(`features#feature-${disabledFeature}`)}>Open Features</Btn>
@@ -410,7 +410,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                             type="button"
                             onClick={() => navigateTo(prevTab)}
                             onPointerEnter={() => warmTab(prevTab)}
-                            className="group flex items-center gap-2.5 rounded-xl border border-bor/70 bg-surf/45 px-3.5 py-2.5 text-left transition-colors hover:border-ac/45 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                            className="group flex items-center gap-2.5 rounded-xl border border-bor/70 bg-surf px-3.5 py-2.5 text-left transition-colors hover:border-ac/45 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
                           >
                             <ArrowLeft size={14} aria-hidden="true" className="text-mu transition-transform group-hover:-translate-x-0.5 group-hover:text-tx" />
                             <span>
@@ -424,7 +424,7 @@ export function Settings({ tab, setTab }: { tab: string; setTab: (t: string) => 
                             type="button"
                             onClick={() => navigateTo(nextTab)}
                             onPointerEnter={() => warmTab(nextTab)}
-                            className="group flex items-center gap-2.5 rounded-xl border border-bor/70 bg-surf/45 px-3.5 py-2.5 text-right transition-colors hover:border-ac/45 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
+                            className="group flex items-center gap-2.5 rounded-xl border border-bor/70 bg-surf px-3.5 py-2.5 text-right transition-colors hover:border-ac/45 hover:bg-hov/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/50"
                           >
                             <span>
                               <span className="block text-[10px] font-medium uppercase tracking-wider text-mu">Next</span>

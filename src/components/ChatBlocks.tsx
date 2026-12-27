@@ -37,7 +37,6 @@ export const ExplainPanel = retryable(() => import('./ExplainPanel').then((m) =>
 export const ProjectOverview = retryable(() => import('./ProjectOverview').then((m) => ({ default: m.ProjectOverview })))
 export const Tutorial = retryable(() => import('./Extra').then((m) => ({ default: m.Tutorial })))
 export const WorkspacePanel = retryable(() => import('./Workspace').then((m) => ({ default: m.WorkspacePanel })))
-export const FolioEmptyShelf = retryable<{ openDeck: () => void }>(() => import('./FolioShell').then((m) => ({ default: m.FolioEmptyShelf })), { fallback: null })
 import { linkifyCitations, stripCitations, type CiteSource } from '../citations'
 import { imageRefsFromRounds, imageSrc, type GeneratedImage } from '../imagegen'
 import { fileRefsFromRounds } from '../sandbox'

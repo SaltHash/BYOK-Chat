@@ -126,3 +126,10 @@ test('current-version state survives migration with defaults filled (v31)', () =
   assert.equal(p.chats[0].title, 'Keep me')
   assert.ok(p.customDarkColors && typeof p.customDarkColors === 'object')
 })
+
+test('v41 retires the alternate layout, floating style and old display type', () => {
+  const { prefs } = migratePersisted({ prefs: { uiLayout: 'folio', stylePreset: 'floating', fontOverrides: { display: 'Fraunces', mono: 'DM Mono' } } }, 40)
+  assert.ok(!('uiLayout' in prefs))
+  assert.equal(prefs.stylePreset, 'modern')
+  assert.deepEqual(prefs.fontOverrides, { mono: 'DM Mono' })
+})

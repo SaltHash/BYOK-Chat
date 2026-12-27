@@ -132,6 +132,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
      free and keeps the call sites unchanged. */
   const s = useS(useShallow((st) => ({
     chats: st.chats, chat: st.chat, newChatPending: st.newChatPending, busyChats: st.busyChats, doneChats: st.doneChats, projects: st.projects, activeProject: st.activeProject, prefs: st.prefs, projectSuggestions: st.projectSuggestions, organizeBusy: st.organizeBusy,
+    savedThemes: st.savedThemes, applySavedTheme: st.applySavedTheme,
     themeMode: st.themeMode, themeLight: st.themeLight, themeDark: st.themeDark, customLightColors: st.customLightColors, customDarkColors: st.customDarkColors, libraryShow: st.libraryShow,
     eps: st.eps, pls: st.pls, qualities: st.qualities, cmds: st.cmds, tools: st.tools, memories: st.memories, widgets: st.widgets, features: st.features,
     patch: st.patch, newChat: st.newChat, renameProject: st.renameProject, delProject: st.delProject, openProject: st.openProject, moveChat: st.moveChat, promoteChat: st.promoteChat, organizeChats: st.organizeChats, acceptProjectSuggestion: st.acceptProjectSuggestion, dismissProjectSuggestion: st.dismissProjectSuggestion,
@@ -251,6 +252,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   const resolvedMode = useResolvedMode(s.themeMode)
   const th = resolvedMode === 'light' ? [...LIGHT_THEMES, 'custom'] : [...DARK_THEMES, 'custom']
   const thCur = resolvedMode === 'light' ? s.themeLight : s.themeDark
+  const menuThemes = themeMenu ? s.savedThemes.filter(t => t.mode === resolvedMode) : []
   const thNext = th[(th.indexOf(thCur) + 1) % th.length]
   const libFeature: Record<string, FeatureId> = { pls: 'playlists', prompts: 'prompts', cmds: 'commands', tools: 'tools', memory: 'memory', widgets: 'widgets' }
   const show = s.libraryShow ?? DEFAULT_LIBRARY_SHOW
@@ -579,7 +581,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
     onNavigate()
   }
   return (
-    <aside ref={asideRef} aria-label="Chats and projects" style={{ width: safeWidth, maxWidth: '90vw', padding: 'var(--ui-side-pad)', gap: 'var(--ui-side-gap)' }} className="side-shell z-20 flex min-w-0 shrink-0 flex-col border-r border-bor bg-side max-md:fixed max-md:inset-y-0 max-md:left-0">
+    <aside ref={asideRef} aria-label="Chats and projects" style={{ width: safeWidth, maxWidth: '90vw', padding: 'var(--ui-side-pad)', gap: 'var(--ui-side-gap)' }} className="side-shell z-20 flex min-w-0 shrink-0 flex-col bg-side max-md:fixed max-md:inset-y-0 max-md:left-0">
       <div className="flex gap-2">
         <button
           type="button"
@@ -768,8 +770,8 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         }} /></span>
       </div>
       {themeMenu && (
-        <ContextMenu menuRef={themeMenuRef} label="Choose a theme" onKeyDown={themeMenuKeys}
-          left={Math.max(8, Math.min(themeMenu.x - 208, (typeof window !== 'undefined' ? window.innerWidth : 0) - 216))} top={Math.max(8, themeMenu.y - 8 - (th.length * 40 + 40))}>
+        <ContextMenu menuRef={themeMenuRef} label="Choose a theme" onKeyDown={themeMenuKeys} className="max-h-[min(65dvh,28rem)] overflow-y-auto"
+          left={Math.max(8, Math.min(themeMenu.x - 208, (typeof window !== 'undefined' ? window.innerWidth : 0) - 216))} top={Math.max(8, themeMenu.y - 8 - Math.min(window.innerHeight * 0.65, 448, (th.length + menuThemes.length) * 40 + 104))}>
           <div className="px-2.5 pb-1 text-xs font-medium text-mu">{resolvedMode === 'light' ? 'Light themes' : 'Dark themes'}</div>
           {th.map((k) => {
             const active = k === thCur
@@ -785,6 +787,16 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
               </button>
             )
           })}
+          {menuThemes.length > 0 && <div className="mt-1 border-t border-bor px-2.5 py-2 text-xs font-medium text-mu">Saved themes</div>}
+          {menuThemes.map(t => (
+            <button key={t.id} role="menuitem" className={item} onClick={() => { s.applySavedTheme(t.id); setThemeMenu(null) }}>
+              <span aria-hidden="true" className="size-4 shrink-0 rounded-full border border-bor" style={{ background: t.theme.accent }} />
+              <span className="truncate">{t.name}</span>
+            </button>
+          ))}
+          <button role="menuitem" className={item} onClick={() => { setThemeMenu(null); cfg('look#theme-picker') }}>
+            <Settings size={16} />Manage themes
+          </button>
         </ContextMenu>
       )}
       {menu && (

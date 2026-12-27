@@ -41,11 +41,9 @@ test('pre-paint boot applies the saved light family before React mounts', () => 
   assert.match(properties['--font-display'], /Bricolage Grotesque/)
 })
 
-test('pre-paint boot applies the saved Folio layout attribute before React mounts', () => {
+test('removed layout preferences are ignored before React mounts', () => {
   const { root } = boot(JSON.stringify({ state: { prefs: { uiLayout: 'folio' } } }))
-  assert.equal(root.dataset.ui, 'folio')
-  const classic = boot(JSON.stringify({ state: { prefs: { uiLayout: 'classic' } } }))
-  assert.equal(classic.root.dataset.ui, undefined)
+  assert.equal(root.dataset.ui, undefined)
 })
 
 test('pre-paint boot falls back to Ridge dark for missing or invalid themes', () => {
@@ -62,5 +60,12 @@ test('pre-paint boot falls back to Ridge dark for missing or invalid themes', ()
     assert.equal(root.style.backgroundColor, '#161210')
     assert.equal(root.style.colorScheme, 'dark')
     assert.equal(attributes.content, '#161210')
+  }
+})
+
+test('pre-paint display fonts agree with Ridge and Gold after a font upgrade', () => {
+  for (const [family, display] of [['ridge', 'Bricolage Grotesque'], ['gold', 'Gabarito']]) {
+    const { properties } = boot(JSON.stringify({ state: { themeMode: 'dark', themeDark: family, prefs: { fontOverrides: { display: 'Fraunces' } } } }))
+    assert.ok(properties['--font-display'].startsWith(`"${display}"`))
   }
 })

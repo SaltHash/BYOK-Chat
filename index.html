@@ -39,13 +39,13 @@
         const serif = 'ui-serif, Georgia, Cambria, "Times New Roman", serif'
         const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
         const familyFonts = {
-          ridge: ['Fraunces', 'Figtree', 'IBM Plex Mono'],
+          ridge: ['Bricolage Grotesque', 'Figtree', 'IBM Plex Mono'],
           twilight: ['Gabarito', 'Onest', 'DM Mono'],
-          gold: ['Fraunces', 'Instrument Sans', 'Martian Mono'],
+          gold: ['Gabarito', 'Instrument Sans', 'Martian Mono'],
           verdigris: ['Bricolage Grotesque', 'Hanken Grotesk', 'Spline Sans Mono'],
           plum: ['Young Serif', 'Figtree', 'IBM Plex Mono'],
         }
-        const serifFonts = ['Fraunces', 'Young Serif']
+        const serifFonts = ['Young Serif']
         const fontStack = (name, role) => {
           const clean = typeof name === 'string' ? name.replace(/["']/g, '') : ''
           if (!clean) return role === 'mono' ? mono : role === 'display' ? sans : sans
@@ -56,7 +56,7 @@
         const applyFonts = (fonts, family) => {
           const fallback = familyFonts[family] || familyFonts.ridge
           const merged = { ...(fonts || {}), ...(bootFontOverrides || {}) }
-          const display = merged.display || fallback[0]
+          const display = merged.display && merged.display !== 'Fraunces' ? merged.display : fallback[0]
           const body = merged.body || fallback[1]
           const monoFont = merged.mono || fallback[2]
           root.style.setProperty('--font-display', fontStack(display, 'display'))
@@ -83,7 +83,6 @@
           const mode = storedMode === 'system' ? (prefersDark ? 'dark' : 'light') : storedMode
           const fo = state.prefs && typeof state.prefs === 'object' ? state.prefs.fontOverrides : null
           if (fo && typeof fo === 'object') bootFontOverrides = fo
-          if (state.prefs && state.prefs.uiLayout === 'folio') root.dataset.ui = 'folio'
           const stored = mode === 'light' ? state.themeLight : state.themeDark
           if (stored === 'custom') {
             const colors = mode === 'light' ? state.customLightColors : state.customDarkColors
