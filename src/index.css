@@ -1018,3 +1018,45 @@ html[data-ui=folio] .folio-tabs::-webkit-scrollbar {
     padding: 0.85rem 0.95rem 0.8rem;
   }
 }
+
+/* Keep the floating input separate from the transcript without framing
+   each reply. Account for the space already reserved by action buttons. */
+.chat-transcript [data-msg-role] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-transcript .user-msg-card {
+  border-color: transparent;
+  border-radius: 1.4rem 1.4rem .55rem 1.4rem;
+  background: color-mix(in srgb, var(--ac) 11%, var(--bg));
+  box-shadow: none;
+}
+.chat-transcript [data-msg-role="user"] {
+  margin-bottom: max(-1.25rem, calc(-.65 * var(--ui-msg-gap)));
+}
+.chat-transcript .reply-actions {
+  margin-left: -.25rem;
+}
+.chat-transcript [data-msg-role="assistant"] {
+  position: relative;
+  margin-bottom: max(-1rem, calc(-.5 * var(--ui-msg-gap)));
+}
+.chat-transcript .md :is(h2,h3) {
+  letter-spacing: -.015em;
+  line-height: 1.35;
+}
+.chat-start .composer-input { min-height: 3.75rem; }
+.chat-start .composer-mask { display: none; }
+.chat-start .composer-bottom-fill { background: transparent; }
+html:not([data-flat]) .chat-start .composer-shell {
+  box-shadow: 0 8px 30px -12px color-mix(in srgb, var(--tx) 17%, transparent), var(--sh-sm);
+}
+html:not([data-ui=folio]) .composer-shell:focus-within {
+  border-color: color-mix(in srgb, var(--ac) 40%, var(--bor));
+}
+
+@container (min-width: 32rem) {
+  .chat-transcript [data-msg-role="assistant"] { padding-left: 3rem; }
+  .chat-transcript .reply-mark { display: block; }
+}
+.chat-transcript { container-type: inline-size; }

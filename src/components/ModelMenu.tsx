@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { ChevronRight, Cpu, ListMusic, Settings, Star } from 'lucide-react'
+import { ChevronRight, Cpu, Info, ListMusic, Settings, SlidersHorizontal, Star, X } from 'lucide-react'
 import { useS, featOn, helperRef, toggleFavRef, type Ep } from '../store'
 import { modelDetails, modelEffort, modelFilters, modelNameOf, modelsOf, stripLabPrefix, type ModelFilter } from '../models'
-import { Item, RangeSlider, SearchInput, Seg, cx } from './ui'
+import { Item, SearchInput, Seg, cx } from './ui'
 
 export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void }) {
   const s = useS(useShallow(({ eps, pls, sel, prefs, favs, effort, features, patch }) =>
@@ -35,6 +35,8 @@ export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: 
    * thinking about which provider serves them, hence the setting. */
   const favSub = (x: Ep) => (s.prefs.hideFavoriteProvider ? '' : x.name)
   const [filters, setFilters] = useState<ModelFilter[]>([])
+  const [showFilters, setShowFilters] = useState(false)
+  const [detailRef, setDetailRef] = useState('')
   const filtering = !!query || filters.length > 0
   const catalog = useMemo(() => {
     const available = new Set<ModelFilter>()
@@ -69,32 +71,49 @@ export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: 
   }) : []
   const favModels = favs.flatMap(ref => favorites.get(ref) ?? [])
   const playlists = t === 'pl' ? s.pls.filter(x => x.name.toLowerCase().includes(query)) : []
+  const detailGroup = detailRef && groups.find(group => group.models.some(row => row.ref === detailRef))
+  const detail = favorites.get(detailRef) ?? (detailGroup ? detailGroup.models.find(row => row.ref === detailRef) : undefined)
   // A model row gets a star so it can be favorited without leaving the menu.
   const modelRow = ({ x, model, ref, summary }: Row, favorite = false) => {
     const { title, sub, full } = labelOf(x, model)
+    const secondary = favorite ? favSub(x) : sub
     const selected = s.sel?.k === 'ep' && s.sel.id === x.id && s.sel.model === model
     return <Item key={ref} off={x.on === false} on={selected} aria-pressed={selected}
-      className={cx(selected && 'bg-ac/10 text-ac')} sub={favorite ? favSub(x) : sub}
+      className={cx('h-10', selected && 'bg-ac/10 text-ac')}
+      action={<button type="button" title="Model details" aria-label={`Details for ${full}`} aria-expanded={detailRef === ref}
+        className={cx('grid size-8 place-items-center rounded-md hover:bg-surf focus-visible:opacity-100', detailRef === ref ? 'text-ac' : 'text-mu [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100')}
+        onClick={() => setDetailRef(detailRef === ref ? '' : ref)}><Info size={15} /></button>}
       title={[full, summary].filter(Boolean).join('\n')}
       star={{ on: favSet.has(ref), set: () => s.patch({ favs: toggleFavRef(s.favs, ref) }) }}
       onClick={() => { s.patch({ sel: { k: 'ep', id: x.id, model } }); close() }}>
-      <span className="block truncate font-medium">{title}</span>
-      {summary && <span className="mt-0.5 block whitespace-normal text-balance text-xs tabular-nums text-mu">{summary}</span>}
+      <span className="flex items-baseline gap-2">
+        <span className="truncate font-medium">{title}</span>
+        {secondary && <span className="ml-auto max-w-[40%] shrink-0 truncate text-xs text-mu">{secondary}</span>}
+      </span>
     </Item>
   }
   const activeEp = t === 'ep' && s.sel?.k === 'ep' && s.sel.model ? s.eps.find((x) => x.id === s.sel?.id) : undefined
   const activeModel = activeEp && s.sel?.model
   const { levels: effortChoices, current: activeEffort } = modelEffort(activeEp, activeModel, activeModel ? s.effort[activeModel] : undefined)
-  const effortIndex = effortChoices.indexOf(activeEffort)
   const effortLabel = activeEp && activeModel ? labelOf(activeEp, activeModel).title : ''
   const toggleProvider = (id: string) => s.patch({ prefs: { ...s.prefs, collapsedProviders: collapsed.includes(id) ? collapsed.filter((x) => x !== id) : [...collapsed, id] } })
   return (
-    /* A fixed height, not a max: switching to Playlists, typing a search or
-     * opening the effort slider must not resize the picker under the pointer. */
-    <div className="flex flex-col overflow-y-auto" style={{ height: 'min(480px, var(--pop-height, 85dvh))' }}>
-      {plsOn && <Seg label="Model source" v={t} set={setT} opts={[['ep', 'Models', Cpu], ['pl', 'Playlists', ListMusic]]} />}
-      <div className="my-2"><SearchInput value={q} set={setQ} label="Search models and playlists" placeholder={t === 'ep' ? 'Search models or providers' : 'Search playlists'} clear /></div>
-      {t === 'ep' && catalog.available.size > 0 && <div role="group" aria-label="Reported model capabilities" className="mb-2 flex flex-wrap gap-1 px-1">
+    <div className="flex min-w-0 flex-col overflow-y-auto" style={{ height: 'min(420px, var(--pop-height, 85dvh))' }}>
+      <div className="flex shrink-0 items-center gap-1">
+        <div className="min-w-0 flex-1">
+          {plsOn ? <Seg label="Model source" v={t} set={setT} opts={[['ep', 'Models', Cpu], ['pl', 'Playlists', ListMusic]]} /> : <span className="px-2 text-sm font-medium">Models</span>}
+        </div>
+        <button type="button" title={t === 'pl' ? 'Manage playlists' : 'Manage endpoints'}
+          className="grid size-9 shrink-0 place-items-center rounded-lg text-mu hover:bg-hov hover:text-tx"
+          onClick={() => { close(); cfg(t === 'pl' ? 'pls' : 'eps') }}><Settings size={16} /></button>
+      </div>
+      <div className="my-1 flex shrink-0 items-center gap-1">
+        <div className="min-w-0 flex-1"><SearchInput value={q} set={setQ} label="Search models and playlists" placeholder={t === 'ep' ? 'Search models' : 'Search playlists'} clear /></div>
+        {t === 'ep' && catalog.available.size > 0 && <button type="button" title="Filter models" aria-label="Filter models" aria-expanded={showFilters}
+          className={cx('flex h-9 items-center gap-1 rounded-lg px-2 text-xs hover:bg-hov', filters.length || showFilters ? 'bg-ac/10 text-ac' : 'text-mu')}
+          onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal size={16} />{filters.length || null}</button>}
+      </div>
+      {t === 'ep' && showFilters && <div role="group" aria-label="Reported model capabilities" className="mb-2 flex flex-wrap gap-1 px-1">
         {modelFilters.filter(f => catalog.available.has(f)).map(f => {
           const active = filters.includes(f)
           return <button key={f} type="button" aria-pressed={active}
@@ -102,22 +121,16 @@ export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: 
             onClick={() => setFilters(active ? filters.filter(v => v !== f) : [...filters, f])}>{f}</button>
         })}
       </div>}
-      {/* One reported level is not a choice, so the slider stays hidden. */}
-      {activeModel && effortChoices.length > 1 && <div className="shrink-0 border-b border-bor px-2.5 py-3" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-1 flex items-center justify-between text-xs"><span className="truncate pr-2 font-medium text-tx">Effort · {effortLabel}</span><span className="text-ac capitalize">{activeEffort}</span></div>
-        <RangeSlider label={`${effortLabel} reasoning effort`} min={0} max={effortChoices.length - 1} step={1} value={effortIndex} valueText={effortChoices[effortIndex]} set={(n) => s.patch({ effort: { ...s.effort, [activeModel]: effortChoices[n] } })} className="mt-1 w-full" />
-        <div className="mt-1 flex justify-between text-xs capitalize text-mu"><span>{effortChoices[0]}</span><span>{effortChoices.at(-1)}</span></div>
-      </div>}
       <div className="min-h-24 flex-1 overflow-y-auto">
       {t === 'ep' && favsOn && favModels.length > 0 && <>
         <div className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-xs font-semibold text-ac"><Star size={12} fill="currentColor" />Favorites<span className="ml-auto font-normal normal-case opacity-70">{favModels.length}</span></div>
         {favModels.map(row => modelRow(row, true))}
         <div className="mx-2 my-1 border-t border-bor" />
       </>}
-      {playlists.map(x => <Item key={x.id} icon={ListMusic} on={s.sel?.k === 'pl' && s.sel.id === x.id}
+      {playlists.map(x => <Item key={x.id} className="h-10" icon={ListMusic} on={s.sel?.k === 'pl' && s.sel.id === x.id}
         sub={`${x.e.length} models`} onClick={() => { s.patch({ sel: { k: 'pl', id: x.id } }); close() }}>{x.name}</Item>)}
       {groups.map(({ x, models, playlist, count }) => {
-        if (playlist) return <Item key={x.id} icon={Cpu} off={x.on === false} on={s.sel?.id === x.id && !s.sel?.model}
+        if (playlist) return <Item key={x.id} className="h-10" icon={Cpu} off={x.on === false} on={s.sel?.id === x.id && !s.sel?.model}
           sub={`${count} model playlist`} onClick={() => { s.patch({ sel: { k: 'ep', id: x.id } }); close() }}>{x.name}</Item>
         const isCollapsed = !filtering && collapsed.includes(x.id)
         return <div key={x.id}>
@@ -136,9 +149,21 @@ export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: 
         </> : t === 'ep' ? 'Add an endpoint to choose a model.' : 'Create a playlist to group models.'}
       </div>}
       </div>
-      <div className="shrink-0 border-t border-bor px-1 pt-2">
-        <Item icon={Settings} className="bg-hov/70 hover:bg-hov" onClick={() => { close(); cfg(t === 'pl' && plsOn ? 'pls' : 'eps') }}>{t === 'pl' ? 'Manage playlists' : 'Manage endpoints'}</Item>
-      </div>
+      {detail && <div className="flex max-h-32 shrink-0 items-start gap-2 overflow-y-auto border-t border-bor p-2 text-xs" role="status">
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <div className="font-medium">{modelNameOf(detail.x, detail.model)}</div>
+          <div className="mt-1 text-mu">{detail.model}</div>
+          {detail.summary && <div className="mt-1 leading-relaxed text-mu">{detail.summary}</div>}
+        </div>
+        <button type="button" title="Close details" className="rounded-md p-1 hover:bg-hov" onClick={() => setDetailRef('')}><X size={15} /></button>
+      </div>}
+      {activeModel && effortChoices.length > 1 && <label className="flex shrink-0 items-center justify-between gap-2 border-t border-bor px-3 py-2 text-xs text-mu">
+        <span className="truncate">Effort · {effortLabel}</span>
+        <select className="max-w-[45%] rounded-md bg-hov px-2 py-1 capitalize text-tx" value={activeEffort}
+          onChange={e => s.patch({ effort: { ...s.effort, [activeModel]: e.target.value } })}>
+          {effortChoices.map(level => <option key={level} value={level}>{level}</option>)}
+        </select>
+      </label>}
     </div>
   )
 }

@@ -92,10 +92,20 @@ try {
     // Exercise the lazy picker and search across provider, alias and context.
     await page.getByRole('button', { name: /^(Choose a model|Demo stream)$/ }).click()
     const search = page.getByLabel('Search models and playlists')
+    await search.waitFor()
+    const rows = page.locator('button[aria-pressed]').filter({ hasText: /Demo stream|Scripted mock/ })
+    const sizes = await rows.evaluateAll(buttons => buttons.map(({ parentElement: row }) => ({
+      height: row.offsetHeight, overflow: row.scrollWidth > row.clientWidth,
+    })))
+    if (sizes.length !== 2 || sizes.some(s => s.overflow || s.height !== sizes[0].height)) {
+      throw Error('Uneven or overflowing model rows: ' + JSON.stringify(sizes))
+    }
     await search.fill('no-such-model')
     await page.getByText('Clear search and filters').click()
     await search.fill('local demo 128k')
-    await page.getByRole('button', { name: /Demo stream.*128K context/ }).click()
+    await page.getByRole('button', { name: 'Details for Demo stream' }).click()
+    await page.getByText('128K context', { exact: false }).first().waitFor()
+    await page.locator('button[aria-pressed]').filter({ hasText: 'Demo stream' }).click()
     await search.waitFor({ state: 'detached' })
 
     await composer.click()

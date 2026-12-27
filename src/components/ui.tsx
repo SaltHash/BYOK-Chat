@@ -342,19 +342,28 @@ export function Pop({ trigger, children, up, right, w = 'w-72', scroll = true, a
   useLayoutEffect(() => {
     const anchor = triggerRef.current, panel = menuRef.current
     if (!o || !anchor || !panel || !up) return
+    const bounds = anchor.closest('.chat-start')
     const fit = () => {
       const rect = anchor.getBoundingClientRect()
+      const area = bounds?.getBoundingClientRect()
+      if (area) panel.style.maxWidth = `${area.width - 16}px`
       const left = right ? rect.right - panel.offsetWidth : rect.left
-      const limit = document.documentElement.clientWidth - panel.offsetWidth - 8
-      panel.style.translate = `${Math.max(8, Math.min(left, limit)) - left}px 0`
-      panel.style.setProperty('--pop-height', `${Math.max(0, rect.top - 32)}px`)
+      const limit = (area?.right ?? document.documentElement.clientWidth) - panel.offsetWidth - 8
+      panel.style.translate = `${Math.max((area?.left ?? 0) + 8, Math.min(left, limit)) - left}px 0`
+      panel.style.setProperty('--pop-height', `${Math.max(0, rect.top - (area?.top ?? 0) - 32)}px`)
     }
     fit()
     window.addEventListener('resize', fit)
     const observer = new ResizeObserver(fit)
     observer.observe(anchor)
     observer.observe(panel)
-    return () => { observer.disconnect(); window.removeEventListener('resize', fit) }
+    if (bounds) observer.observe(bounds)
+    bounds?.addEventListener('scroll', fit)
+    return () => {
+      observer.disconnect()
+      bounds?.removeEventListener('scroll', fit)
+      window.removeEventListener('resize', fit)
+    }
   }, [o, up, right])
   useEffect(() => {
     if (!o || !autoFocus) return
