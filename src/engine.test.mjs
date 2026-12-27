@@ -1737,3 +1737,34 @@ test('an OpenAI-compatible content array of parts is flattened, not stringified'
     assert.doesNotMatch(fromStream.text, /\[object/)
   } finally { globalThis.fetch = original }
 })
+
+test('invalid calls get repair hints without asking for permission or running', async () => {
+  const approved = []
+  const calls = [
+    ['memory', { action: 'save' }],
+    ['ask', { question: 'Which?', options: 'yes', allowText: false }],
+    ['ask', { question: 'Which?', allowText: 'false' }],
+    ['calc', { expression: '1', typo: true }],
+    ['calc', { expression: '2+2' }],
+  ].map(([name, args], i) => ({ id: String(i), name, arguments: JSON.stringify(args) }))
+  const results = await executeToolCalls(calls, enabled, {}, { approve: c => { approved.push(c.id); return true } })
+  assert.deepEqual(approved, ['4'])
+  assert.match(results[0].result, /action.*add.*update/)
+  assert.match(results[1].result, /options.*array/)
+  assert.match(results[2].result, /allowText.*boolean/)
+  assert.match(results[3].result, /typo.*expression/)
+  assert.equal(results[4].result, '4')
+})
+
+test('stop prevents late approvals and queued tool calls from starting', async () => {
+  const ac = new AbortController()
+  const ran = [], approved = []
+  const calls = ['a', 'b', 'c'].map(id => ({ id, name: 'calc', arguments: '{"expression":"1"}' }))
+  const results = await executeToolCalls(calls, enabled, { calc: () => ran.push(true) }, {
+    signal: ac.signal, maxParallel: 2,
+    approve: async c => { approved.push(c.id); if (c.id === 'b') ac.abort(); return true },
+  })
+  assert.deepEqual(approved, ['a', 'b'])
+  assert.deepEqual(ran, [])
+  assert.ok(results.every(r => r.error && !r.denied))
+})

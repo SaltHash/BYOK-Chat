@@ -89,7 +89,15 @@ try {
     }
     await page.waitForTimeout(300)
 
-    // First run on localhost seeds the local test endpoint and selects it.
+    // Exercise the lazy picker and search across provider, alias and context.
+    await page.getByRole('button', { name: /^(Choose a model|Demo stream)$/ }).click()
+    const search = page.getByLabel('Search models and playlists')
+    await search.fill('no-such-model')
+    await page.getByText('Clear search and filters').click()
+    await search.fill('local demo 128k')
+    await page.getByRole('button', { name: /Demo stream.*128K context/ }).click()
+    await search.waitFor({ state: 'detached' })
+
     await composer.click()
     await composer.fill('Say hello from the smoke test')
     await page.getByTitle('Send', { exact: true }).click()

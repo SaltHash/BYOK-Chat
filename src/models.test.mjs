@@ -65,3 +65,18 @@ test('modelSupports reads per-model modalities and assumes support when unknown'
   ]) assert.equal(modelSupports(e, model, kind), want, `${model} ${kind}`)
   assert.equal(modelSupports({}, 'x', 'img'), true)
 })
+
+test('picker filters require published capabilities and distinguish free from unknown', async () => {
+  const { modelDetails, modelEffort } = await import('./models.ts')
+  const ep = {
+    modelModalities: { a: ['image', 'file'] }, modelContext: { a: 128000 },
+    modelParams: { a: ['tools'] }, prices: { a: { input: 0, output: 0 }, b: { input: 0.25, output: 3 } },
+    modelEfforts: { a: ['High', 'low', 'LOW'] },
+  }
+  assert.deepEqual(modelDetails(ep, 'a').filters, ['Images', 'PDF', 'Tools', 'Free'])
+  assert.match(modelDetails(ep, 'a').summary, /128K/)
+  assert.match(modelDetails(ep, 'b').summary, /\$0\.25.*\$3\.00/)
+  assert.deepEqual(modelDetails(ep, 'c'), { filters: [], summary: '' })
+  assert.deepEqual(modelEffort(ep, 'a', 'High'), { levels: ['LOW', 'High'], current: 'High' })
+  assert.equal(modelEffort(ep, 'a', 'missing').current, 'LOW')
+})

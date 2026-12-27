@@ -44,11 +44,9 @@ effort.
   labels, not names), so keep that and show the mapping only with the result.
   Recommend "best value" and "best ceiling" separately, and offer "use this
   model for a new chat" once per-chat models land.
-- **Model picker as a decision tool** — the picker shows names and providers.
-  Add context window, input/output price, vision and file support, and measured
-  median latency from local usage, plus a "fits this draft" badge and filters
-  for capability and budget. Most of the data already exists in endpoint
-  metadata and the usage ledger.
+- **Model picker** — context, input/output prices, image, PDF, tool and free
+  filters are available when the endpoint reports them. Add measured median
+  latency from local usage, a draft fit estimate and a configurable price cap.
 
 ### Keep the thread, not just the transcript
 

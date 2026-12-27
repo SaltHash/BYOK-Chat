@@ -179,3 +179,37 @@ export const priceText = (n: number): string => {
   const keep = trimmed.length >= 2 ? trimmed : decimals.slice(0, 2)
   return `${n < 0 ? '-' : ''}${whole}.${keep}`
 }
+
+export const contextLabel = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(2).replace(/\.00$/, '')}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}K` : String(n)
+
+export const modelFilters = ['Images', 'PDF', 'Tools', 'Free'] as const
+export type ModelFilter = typeof modelFilters[number]
+
+/** Discovery is opt-in evidence here. The send path remains permissive when
+ * a provider hasn't published its capabilities. */
+export function modelDetails(ep: Ep, id: string) {
+  const filters: ModelFilter[] = []
+  if (ep.modelModalities?.[id]?.length) {
+    if (modelSupports(ep, id, 'img')) filters.push('Images')
+    if (modelSupports(ep, id, 'pdf')) filters.push('PDF')
+  }
+  if (ep.modelParams?.[id]?.includes('tools')) filters.push('Tools')
+  const context = ep.modelContext?.[id]
+  const price = ep.prices?.[id]
+  const parts = context && context > 0 ? [`${contextLabel(context)} context`] : []
+  if (price && Number.isFinite(price.input) && Number.isFinite(price.output)) {
+    if (!price.input && !price.output) filters.push('Free')
+    else parts.push(`$${priceText(price.input)} in / $${priceText(price.output)} out per 1M`)
+  }
+  return { filters, summary: [...parts, ...filters].join(' · ') }
+}
+
+const effortRank: Record<string, number> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 }
+
+export function modelEffort(ep?: Ep, id?: string, stored?: string) {
+  const reported = id ? ep?.modelEfforts?.[id] : undefined
+  if (!reported?.length) return { levels: [], current: '' }
+  const levels = [...new Map(reported.filter(Boolean).map(x => [x.toLowerCase(), x])).values()]
+    .sort((a, b) => (effortRank[a.toLowerCase()] ?? 50) - (effortRank[b.toLowerCase()] ?? 50))
+  return { levels, current: stored && levels.includes(stored) ? stored : levels[0] ?? '' }
+}

@@ -1,15 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Plus, FileUp, FileText, ArrowUp, Square, ChevronRight, ListMusic, ListPlus, Cpu, ScrollText, Settings, Search, BookOpen, X, TriangleAlert, Wrench, Link as LinkIcon, ScanText, Loader2, Mic, Star, GripVertical, Check, Globe, Pencil, Undo2, Eye, Feather } from 'lucide-react'
-import { useS, usable, modelsOf, modelNameOf, featOn, normDocs, normSearch, fetchOptsOf, helperRef, splitHelperRef, toggleFavRef, type Att, type Ep } from '../store'
-import { stripLabPrefix } from '../models'
+import { Plus, FileUp, FileText, ArrowUp, Square, ChevronRight, ListMusic, ListPlus, Cpu, ScrollText, Settings, Search, BookOpen, X, TriangleAlert, Wrench, Link as LinkIcon, ScanText, Loader2, Mic, GripVertical, Check, Globe, Pencil, Undo2, Eye, Feather } from 'lucide-react'
+import { useS, usable, modelNameOf, featOn, normDocs, normSearch, fetchOptsOf, type Att } from '../store'
+import { retryable } from '../chunkLoad'
+import { modelEffort, stripLabPrefix } from '../models'
 import { DEFAULT_QUALITY_FAVS, normQualities, normQualityFavs, type PromptQuality } from '../flair'
 import { CI } from '../meta'
 import { composerWidth } from '../layout'
 import { can, readAtts, ocrImage, fetchPage, pdfAttAsText } from '../engine'
 import { DOC_PER_FILE_CHARS, DOC_TOTAL_CHARS, fitDoc } from '../docsPrefs'
 import { isPill, mentionsOf, tokenizeMentions, type Mention, type Seg as MentionSeg } from '../mentions'
-import { Btn, Input, Item, Menu, Pop, Seg, SearchInput, RangeSlider, ImageLightbox, PdfLightbox, TextLightbox, cx, type Ic } from './ui'
+import { Btn, Input, Item, Menu, Pop, ImageLightbox, PdfLightbox, TextLightbox, cx, type Ic } from './ui'
 import { SortableList } from './dnd'
 import { MentionBanner, MentionInfo, QuoteBanner } from './Mention'
 import { ToolAccessButton, ToolApprovalPrompt, QuestionPrompt } from './ToolAccess'
@@ -176,108 +177,7 @@ function insertText(root: HTMLElement, text: string) {
   setCaret(root, start + plain.length)
 }
 
-function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void }) {
-  const s = useS(useShallow((st) => { const { chats, ...rest } = st; void chats; return rest }))
-  const plsOn = featOn(s, 'playlists')
-  const [t, setT] = useState<'pl' | 'ep'>(plsOn ? s.sel?.k ?? 'ep' : 'ep')
-  const [q, setQ] = useState('')
-  const query = q.trim().toLowerCase()
-  const favs = Array.isArray(s.favs) ? s.favs : []
-  const favSet = new Set(favs)
-  const favsOn = s.prefs.favoritesSection !== false
-  const hideFavs = favsOn && s.prefs.hideFavoritesInProviders !== false
-  const collapsed = s.prefs.collapsedProviders ?? []
-  const labelOf = (x: Ep, model: string) => {
-    const primary = s.prefs.modelPrimary ?? 'name'
-    const secondary = s.prefs.modelSecondary ?? 'none'
-    const alias = modelNameOf(x, model)
-    // The picker groups rows under the provider heading, so a lab name that
-    // opens the model name is noise here. `full` keeps it for the tooltip.
-    const owners = [x.name, x.endpointId, model.split('/')[0]]
-    const full = (primary === 'name' ? alias : model).replace(/^~+/, '')
-    const title = stripLabPrefix(full, owners)
-    const rawSub = secondary === 'provider' ? x.name : secondary === 'none' || secondary === primary ? '' : (secondary === 'name' ? alias : model).replace(/^~+/, '')
-    const sub = secondary === 'provider' ? rawSub : stripLabPrefix(rawSub, owners)
-    return { title, sub, full }
-  }
-  /* Favorites are addressed by endpoint, so the provider is shown beside a
-   * starred model by default. Some people star models precisely to stop
-   * thinking about which provider serves them, hence the setting. */
-  const favSub = (x: Ep) => (s.prefs.hideFavoriteProvider ? '' : x.name)
-  const matches = (x: Ep, model: string) => !query || x.name.toLowerCase().includes(query) || model.toLowerCase().includes(query) || modelNameOf(x, model).toLowerCase().includes(query)
-  // A model row gets a star so it can be favorited without leaving the menu.
-  const modelRow = (x: Ep, model: string, keyPrefix = '') => {
-    const { title, sub, full } = labelOf(x, model)
-    const favorite = favSet.has(helperRef(x.id, model))
-    return <Item key={`${keyPrefix}${x.id}:${model}`} icon={Cpu} off={x.on === false} on={s.sel?.id === x.id && s.sel?.model === model} sub={keyPrefix ? favSub(x) : sub} title={title !== full ? full : undefined} star={{ on: favorite, set: () => s.patch({ favs: toggleFavRef(s.favs, helperRef(x.id, model)) }) }} onClick={() => { s.patch({ sel: { k: 'ep', id: x.id, model } }); close() }}>{title}</Item>
-  }
-  const L: any[] = (t === 'pl' && plsOn ? s.pls : s.eps).filter((x) => x.name.toLowerCase().includes(query) || (t === 'ep' && modelsOf(x as Ep).some((model) => matches(x as Ep, model))))
-  // Favorites are addressed by endpoint + model, so a starred model keeps its
-  // identity when it also appears in a provider group.
-  const favModels = (t === 'ep' ? favs : []).flatMap((ref) => {
-    const [id, model] = splitHelperRef(ref)
-    const x = s.eps.find((e) => e.id === id)
-    return x && model && modelsOf(x).includes(model) ? [{ x, model }] : []
-  }).filter(({ x, model }) => matches(x, model))
-  const activeEp = t === 'ep' && s.sel?.k === 'ep' && s.sel.model ? s.eps.find((x) => x.id === s.sel?.id) : undefined
-  const activeModel = activeEp && s.sel?.model
-  const efforts: string[] = activeModel ? activeEp?.modelEfforts?.[activeModel] ?? [] : []
-  const effortRank: Record<string, number> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 }
-  // Dedupe case-insensitively: a provider list that already contains "none"
-  // must not produce a second, synthetic one.
-  const effortLevels = [...new Map(efforts.filter(Boolean).map((x) => [x.toLowerCase(), x])).values()]
-    .sort((a, b) => (effortRank[a.toLowerCase()] ?? 50) - (effortRank[b.toLowerCase()] ?? 50))
-  // The level is always the reader's own choice: there is no automatic
-  // selection, so the slider only exists for models that report levels.
-  const effortChoices = effortLevels
-  const storedEffort = activeModel ? s.effort[activeModel] : undefined
-  const effortValue = storedEffort && effortChoices.includes(storedEffort) ? storedEffort : (effortLevels[0] ?? '')
-  const effortIndex = Math.max(0, effortChoices.indexOf(effortValue))
-  const activeEffort = effortChoices[effortIndex] ?? ''
-  const toggleProvider = (id: string) => s.patch({ prefs: { ...s.prefs, collapsedProviders: collapsed.includes(id) ? collapsed.filter((x) => x !== id) : [...collapsed, id] } })
-  return (
-    /* A fixed height, not a max: switching to Playlists, typing a search or
-     * opening the effort slider must not resize the picker under the pointer. */
-    <div className="flex flex-col" style={{ height: 'min(480px, 85dvh)' }}>
-      {plsOn && <Seg label="Model source" v={t} set={setT} opts={[['ep', 'Models', Cpu], ['pl', 'Playlists', ListMusic]]} />}
-      <div className="my-2"><SearchInput value={q} set={setQ} label="Search models and playlists" placeholder="Search" /></div>
-      {/* One reported level is not a choice, so the slider stays hidden. */}
-      {activeModel && effortChoices.length > 1 && <div className="shrink-0 border-b border-bor px-2.5 py-3" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-1 flex items-center justify-between text-xs"><span className="truncate pr-2 font-medium text-tx">Effort · {stripLabPrefix(modelNameOf(activeEp!, activeModel), [activeEp!.name, activeEp!.endpointId, activeModel.split('/')[0]])}</span><span className="text-ac capitalize">{activeEffort}</span></div>
-        <RangeSlider label={`${stripLabPrefix(modelNameOf(activeEp!, activeModel), [activeEp!.name, activeEp!.endpointId, activeModel.split('/')[0]])} reasoning effort`} min={0} max={effortChoices.length - 1} step={1} value={effortIndex} valueText={effortChoices[effortIndex]} set={(n) => s.patch({ effort: { ...s.effort, [activeModel]: effortChoices[n] } })} className="mt-1 w-full" />
-        <div className="mt-1 flex justify-between text-xs capitalize text-mu"><span>{effortChoices[0]}</span><span>{effortChoices.at(-1)}</span></div>
-      </div>}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-      {t === 'ep' && favsOn && favModels.length > 0 && <>
-        <div className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-ac"><Star size={12} fill="currentColor" />Favorites<span className="ml-auto font-normal normal-case opacity-70">{favModels.length}</span></div>
-        {favModels.map(({ x, model }) => modelRow(x, model, 'fav:'))}
-        <div className="mx-2 my-1 border-t border-bor" />
-      </>}
-      {L.map((x) => {
-        if (t === 'pl' || (plsOn && x.modelsMode === 'playlist')) return <Item key={x.id} icon={t === 'pl' ? ListMusic : Cpu} off={x.on === false} on={s.sel?.id === x.id && !s.sel?.model} sub={t === 'pl' ? `${x.e.length} models` : `${modelsOf(x).length} model playlist`} onClick={() => { s.patch({ sel: { k: t, id: x.id } }); close() }}>{x.name}</Item>
-        const models = modelsOf(x).filter((model) => {
-          if (hideFavs && favSet.has(helperRef(x.id, model))) return false
-          return !query || x.name.toLowerCase().includes(query) || matches(x, model)
-        })
-        if (!models.length) return null
-        const isCollapsed = collapsed.includes(x.id)
-        return <div key={x.id}>
-          <button type="button" aria-expanded={!isCollapsed} onClick={() => toggleProvider(x.id)} className="group flex w-full items-center gap-1.5 rounded-md px-3 pb-1 pt-2 text-left text-xs font-semibold uppercase tracking-wide text-mu hover:text-tx">
-            <ChevronRight size={12} className={cx('shrink-0 transition-transform', !isCollapsed && 'rotate-90')} />
-            <span className="min-w-0 flex-1 truncate">{x.name}</span>
-            <span className="font-normal normal-case opacity-70">{models.length}</span>
-          </button>
-          {!isCollapsed && models.map((model) => modelRow(x, model))}
-        </div>
-      })}
-      {!L.length && <p className="px-2.5 py-3 text-sm text-mu">{query ? 'No matches. Try another search.' : 'No models available. Add an endpoint in Settings.'}</p>}
-      </div>
-      <div className="shrink-0 border-t border-bor px-1 pt-2">
-        <Item icon={Settings} className="bg-hov/70 hover:bg-hov" onClick={() => { close(); cfg(t === 'pl' && plsOn ? 'pls' : 'eps') }}>Manage…</Item>
-      </div>
-    </div>
-  )
-}
+const ModelMenu = retryable(() => import('./ModelMenu'), { loading: <div className="p-4 text-sm text-mu">Loading models…</div> })
 
 export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => void; quote?: string; onClearQuote?: () => void }) {
   const s = useS(useShallow((st) => { const { chats, ...rest } = st; void chats; return rest }))
@@ -923,7 +823,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
           <MentionInfo m={active.m} cmds={s.cmds} className="absolute" style={{ left: `clamp(8.5rem, ${active.left}px, calc(100% - 8.5rem))`, top: Math.max(active.top - 10, 4), transform: 'translate(-50%, -100%)' }} />
         )}
         <input ref={fi} type="file" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = '' }} />
-        <div className="mt-2 flex items-center gap-1">
+        <div className="@container mt-2 flex flex-wrap items-center gap-1">
           <Pop up w="w-64" trigger={() => <Btn icon={Plus} title="Attach files or manage tools" className="rounded-full" />}>
             {(close) => (
               <>
@@ -961,26 +861,18 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             </button>
           )}
           <Pop up w="w-[26rem]" scroll={false} trigger={(o) => {
-            const activeEp = s.sel?.k === 'ep' && s.sel?.id ? s.eps.find((e) => e.id === s.sel!.id) : undefined
-            const activeModel = s.sel?.k === 'ep' && s.sel.model ? s.sel.model : undefined
-            const effortsArr = activeModel ? activeEp?.modelEfforts?.[activeModel] ?? [] : []
-            const effortRank: Record<string, number> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 }
-            const effortLevels = [...new Map(effortsArr.filter(Boolean).map((x) => [x.toLowerCase(), x])).values()]
-              .sort((a, b) => (effortRank[a.toLowerCase()] ?? 50) - (effortRank[b.toLowerCase()] ?? 50))
-            // Without reported levels there is no effort to label.
-            const allChoices = effortLevels
-            const stored = activeModel ? s.effort[activeModel] : undefined
-            const currentEffort = stored && allChoices.includes(stored) ? stored : (effortLevels[0] ?? '')
+            const selected = s.sel?.k === 'ep' ? s.sel.model : undefined
+            const { current: currentEffort } = modelEffort(ep, selected, selected ? s.effort[selected] : undefined)
             // The closed chip drops the lab name too. The full name stays on
             // the tooltip, so nothing is lost that the picker row dropped.
-            const fullName = sel ? (activeModel ? modelNameOf(sel as any, activeModel) : sel.name) : 'Choose a model'
-            const shortName = activeModel ? stripLabPrefix(fullName, [(sel as any)?.name, (sel as any)?.endpointId, activeModel.split('/')[0]]) : fullName
+            const fullName = ep && selected ? modelNameOf(ep, selected) : sel ? sel.name : 'Choose a model'
+            const shortName = selected ? stripLabPrefix(fullName, [ep?.name, ep?.endpointId, selected.split('/')[0]]) : fullName
             return (
-            <button className={chip} title={shortName !== fullName ? fullName : undefined}>
-              {s.sel?.k === 'pl' && featOn(s, 'playlists') ? <ListMusic size={16} /> : <Cpu size={16} />}
-              <span className="max-w-24 truncate sm:max-w-40">{shortName}</span>
-              {activeModel && currentEffort ? <span className="ml-1 shrink-0 text-sm text-mu capitalize leading-none opacity-60">{currentEffort}</span> : null}
-              <ChevronRight size={14} className={cx('transition-transform', o && 'rotate-90')} />
+            <button aria-expanded={o} className={chip} title={fullName}>
+              <span className="@[17rem]:hidden @[22rem]:block">{s.sel?.k === 'pl' && featOn(s, 'playlists') ? <ListMusic size={16} /> : <Cpu size={16} />}</span>
+              <span className="sr-only @[17rem]:not-sr-only @[17rem]:max-w-14 @[17rem]:truncate @[22rem]:max-w-24 @[32rem]:max-w-40">{shortName}</span>
+              {currentEffort ? <span className="ml-1 hidden shrink-0 text-sm text-mu capitalize leading-none opacity-60 @[36rem]:inline">{currentEffort}</span> : null}
+              <ChevronRight size={14} className={cx('hidden transition-transform @[22rem]:block', o && 'rotate-90')} />
             </button>
             )
           }}>{(close) => <ModelMenu close={close} cfg={cfg} />}</Pop>
@@ -990,7 +882,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
             <button className={chip} title={qualityCount ? `${qualityCount} qualities on` : s.globalPrompt?.on ? 'Global prompt on' : 'Prompt and qualities'} aria-label="Prompt and qualities">
               <ScrollText size={16} />
               {(qualityCount > 0 || s.globalPrompt?.on) && (
-                <span className="max-w-20 truncate sm:max-w-32">{qualityCount ? `${qualityCount} ${qualityCount === 1 ? 'quality' : 'qualities'} on` : 'Main prompt'}</span>
+                <span className="hidden max-w-32 truncate @[32rem]:inline">{qualityCount ? `${qualityCount} ${qualityCount === 1 ? 'quality' : 'qualities'} on` : 'Main prompt'}</span>
               )}
             </button>
             )

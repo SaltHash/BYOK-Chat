@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Plus, Trash2, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Eye, EyeOff, Play, ShieldCheck, Check, CircleCheck, CircleX, Cpu, Route, GripVertical, Server, ListMusic, ScrollText, Terminal, TrendingUp, Search, Pencil, Database, Lock, LockOpen, Star, TriangleAlert } from 'lucide-react'
-import { discoveredModelPatch, modelListEdit, priceText, tierAllowed } from '../models'
+import { contextLabel, discoveredModelPatch, modelListEdit, priceText, tierAllowed } from '../models'
 import { useS, useSConfig, PRE, BLANK, normSearch, modelsOf, modelNameOf, helperRef, helperPlRef, helperFlowModelsOf, isPlaylistRef, splitHelperRef, favRef, toggleFavRef, MODEL_TIERS, HELPER_TASKS, HELPER_REQUIRED, helperAutoEffort, type HelperTask, type ModelPrice } from '../store'
 import { stream } from '../engine'
 import { TestRow, TestAllEndpoints } from './Extra'
@@ -442,7 +442,6 @@ const modelIdCompare = (a: string, b: string) => {
   }
   return bb.length - aa.length
 }
-const contextLabel = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(2).replace(/\.00$/, '')}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}K` : String(n)
 
 function ProviderStat({ icon: I, title, children }: { icon: Ic; title: string; children: ReactNode }) {
   return <span title={title} className="inline-flex min-w-0 items-center gap-1 rounded-md border border-bor bg-surf px-1.5 py-1 text-[11px] text-mu"><I size={11} className="shrink-0" aria-hidden="true" /><span className="truncate">{children}</span></span>

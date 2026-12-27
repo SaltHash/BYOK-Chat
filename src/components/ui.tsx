@@ -337,6 +337,25 @@ export function Pop({ trigger, children, up, right, w = 'w-72', scroll = true, a
   const r = useRef<HTMLDivElement>(null), triggerRef = useRef<HTMLDivElement>(null), menuRef = useRef<HTMLDivElement>(null)
   const flip = (v: boolean) => { setO(v); onOpenChange?.(v) }
   useEscapeClose(() => { flip(false); triggerRef.current?.querySelector<HTMLElement>('button')?.focus() }, o)
+  // The composer can sit halfway down an empty chat. Size its picker to
+  // the space above the trigger and keep both edges inside narrow screens.
+  useLayoutEffect(() => {
+    const anchor = triggerRef.current, panel = menuRef.current
+    if (!o || !anchor || !panel || !up) return
+    const fit = () => {
+      const rect = anchor.getBoundingClientRect()
+      const left = right ? rect.right - panel.offsetWidth : rect.left
+      const limit = document.documentElement.clientWidth - panel.offsetWidth - 8
+      panel.style.translate = `${Math.max(8, Math.min(left, limit)) - left}px 0`
+      panel.style.setProperty('--pop-height', `${Math.max(0, rect.top - 32)}px`)
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    const observer = new ResizeObserver(fit)
+    observer.observe(anchor)
+    observer.observe(panel)
+    return () => { observer.disconnect(); window.removeEventListener('resize', fit) }
+  }, [o, up, right])
   useEffect(() => {
     if (!o || !autoFocus) return
     menuRef.current?.querySelector<HTMLElement>('button:not([disabled])')?.focus()
@@ -350,7 +369,7 @@ export function Pop({ trigger, children, up, right, w = 'w-72', scroll = true, a
   return (
     <div ref={r} className="relative">
       <div ref={triggerRef} onClick={() => flip(!o)} onKeyDown={(e) => { if (e.key === 'ArrowDown' && !o) { e.preventDefault(); flip(true) } }}>{trigger(o)}</div>
-      {o && <div ref={menuRef} onKeyDown={(e) => { if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return; const target = e.target as HTMLElement; if (target.closest('input,textarea,select,[role="slider"],[contenteditable="true"]')) return; const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])')).filter(item => item.getClientRects().length > 0); if (!items.length) return; e.preventDefault(); const index = items.indexOf(document.activeElement as HTMLButtonElement); const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : index < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items[next].focus() }} className={cx('absolute z-30 max-w-[calc(100vw-1rem)]', w, up ? 'bottom-full mb-2' : 'top-full mt-2', right ? 'right-0' : 'left-0')}><Menu className={cx(scroll ? 'max-h-96 overflow-y-auto overscroll-contain' : 'overflow-hidden')}>{children(() => flip(false))}</Menu></div>}
+      {o && <div ref={menuRef} onKeyDown={(e) => { if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return; const target = e.target as HTMLElement; if (target.closest('input,textarea,select,[role="slider"],[contenteditable="true"]')) return; const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])')).filter(item => item.getClientRects().length > 0); if (!items.length) return; e.preventDefault(); const index = items.indexOf(document.activeElement as HTMLButtonElement); const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : index < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items[next].focus() }} className={cx('absolute z-30 max-w-[calc(100vw-1rem)]', w, up ? 'bottom-full mb-2' : 'top-full mt-2', right ? 'right-0' : 'left-0')}><Menu className={cx(scroll ? 'max-h-[min(24rem,var(--pop-height,85dvh))]' : 'max-h-[calc(var(--pop-height,85dvh)+1rem)]', 'overflow-y-auto overscroll-contain')}>{children(() => flip(false))}</Menu></div>}
     </div>
   )
 }

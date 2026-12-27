@@ -629,7 +629,7 @@ export const TOOL_REGISTRY: Record<string, ToolSpec> = {
   },
   generate_image: { description: 'Generate image(s) from a detailed visual prompt when the user asks for artwork/photos (not text diagrams).', parameters: { type: 'object', properties: { prompt: textArg('Visual description.'), size: textArg('Optional size (e.g. 1024x1024).'), count: { type: 'integer', minimum: 1, maximum: 4, description: 'Image count (1-4).' } }, required: ['prompt'], additionalProperties: false }, run: () => { throw Error('Image generation is not available in this context.') } },
   run_code: { description: 'Run a fresh JS or Python snippet and return stdout/result. Pass attached filenames in `files` and created filenames in `outputs` to save them in the workspace. No network or uninstalled packages.', parameters: { type: 'object', properties: { language: { type: 'string', enum: ['javascript', 'python'] }, code: textArg('Complete snippet (console.log/print or last expr).'), files: { type: 'array', maxItems: 8, description: 'Attached files to mount.', items: { type: 'string' } }, outputs: { type: 'array', maxItems: 8, description: 'Created files to save.', items: { type: 'string' } } }, required: ['language', 'code'], additionalProperties: false }, run: () => { throw Error('Code execution is not available in this context.') } },
-  workspace_upsert: { description: 'Read/edit Workspace files (one file per call, one call per file; never paste file bodies in prose).', skill: 'workspaces', schemaInSkill: true, parameters: { type: 'object', properties: { workspaceId: textArg('Existing workspace ID to work in.'), createNew: { type: 'boolean', description: 'Create a new workspace (requires workspaceName). Only for a separate project.' }, workspaceName: textArg('Name for the new workspace (required if createNew).'), revisionName: textArg('Short label for this change, e.g. "Add auth form". Required for actions that change files.'), action: { type: 'string', enum: ['create', 'update', 'delete', 'continue', 'patch', 'read', 'list', 'search', 'diff', 'move'], description: 'What to do. Inspections (read, list, search, diff) never change the workspace.' }, path: textArg('File path, e.g. src/app.py. For list and search, an optional folder prefix. Required for every other action.'), language: textArg('Programming language for syntax highlighting, e.g. python.'), content: textArg('Full body for create/update; a unified diff or -/+ hunks for patch; a proposed body for diff. Omitted for delete, move, read, list and search.'), template: textArg('Starter template id: static-site, python-script, or markdown-notes (use with createNew).'), startLine: { type: 'integer', minimum: 1, description: 'read: first line (1-based). Defaults to the start of the file.' }, endLine: { type: 'integer', minimum: 1, description: 'read: last line, inclusive. A read returns at most 400 lines.' }, query: textArg('search: the text to find. A bare | separates alternatives, so foo|bar finds either; escape it as \\| for a literal pipe.'), regex: { type: 'boolean', description: 'search: treat query as a full regular expression.' }, caseSensitive: { type: 'boolean', description: 'search: match case exactly.' }, glob: textArg('list/search: only paths matching this glob, e.g. src/**/*.ts.'), contextLines: { type: 'integer', minimum: 0, maximum: 3, description: 'search: unchanged lines to include around each match.' }, maxResults: { type: 'integer', minimum: 1, maximum: 200, description: 'search: maximum matches to return (default 50).' }, to: textArg('move: the new path for the file.'), against: textArg('diff: path of the file to compare against (default: the previous revision).'), dryRun: { type: 'boolean', description: 'patch: return the diff without saving anything.' } }, required: ['action'], additionalProperties: false },
+  workspace_upsert: { description: 'Read/edit Workspace files (one file per call, one call per file; never paste file bodies in prose).', skill: 'workspaces', schemaInSkill: true, parameters: { type: 'object', properties: { workspaceId: textArg('Existing workspace ID to work in.'), createNew: { type: 'boolean', description: 'Create a new workspace (requires workspaceName). Only for a separate project.' }, workspaceName: textArg('Name for the new workspace (required if createNew).'), revisionName: textArg('Short label for this change, e.g. "Add auth form". Required for actions that change files.'), action: { type: 'string', enum: WORKSPACE_ACTIONS, description: 'What to do. Inspections (read, list, search, diff) never change the workspace.' }, path: textArg('File path, e.g. src/app.py. For list and search, an optional folder prefix. Required for every other action.'), language: textArg('Programming language for syntax highlighting, e.g. python.'), content: textArg('Full body for create/update; a unified diff or -/+ hunks for patch; a proposed body for diff. Omitted for delete, move, read, list and search.'), template: textArg('Starter template id: static-site, python-script, or markdown-notes (use with createNew).'), startLine: { type: 'integer', minimum: 1, description: 'read: first line (1-based). Defaults to the start of the file.' }, endLine: { type: 'integer', minimum: 1, description: 'read: last line, inclusive. A read returns at most 400 lines.' }, query: textArg('search: the text to find. A bare | separates alternatives, so foo|bar finds either; escape it as \\| for a literal pipe.'), regex: { type: 'boolean', description: 'search: treat query as a full regular expression.' }, caseSensitive: { type: 'boolean', description: 'search: match case exactly.' }, glob: textArg('list/search: only paths matching this glob, e.g. src/**/*.ts.'), contextLines: { type: 'integer', minimum: 0, maximum: 3, description: 'search: unchanged lines to include around each match.' }, maxResults: { type: 'integer', minimum: 1, maximum: 200, description: 'search: maximum matches to return (default 50).' }, to: textArg('move: the new path for the file.'), against: textArg('diff: path of the file to compare against (default: the previous revision).'), dryRun: { type: 'boolean', description: 'patch: return the diff without saving anything.' } }, required: ['action'], additionalProperties: false },
     rejected: { files: 'This tool changes one file per call: send path, action and content for a single file. Make one workspace_upsert call per file instead of a files array.' },
     run: ({ action, path, workspaceId, createNew, workspaceName, revisionName, query }: { action?: string; path?: string; workspaceId?: string; createNew?: boolean; workspaceName?: string; revisionName?: string; query?: string }) => {
     if (typeof action !== 'string' || !(WORKSPACE_ACTIONS as readonly string[]).includes(action)) throw Error(`action must be one of: ${WORKSPACE_ACTIONS.join(', ')}`)
@@ -669,16 +669,15 @@ export function setDynamicTools(specs: Record<string, ToolSpec>): void {
  *  the call in `executeTool`. */
 export const SKILL_BACKED_SCHEMA = { type: 'object', additionalProperties: true }
 
+const toolOrder = new Map(TOOLS.map(([name], index) => [name, index]))
+
 export function toolsFor(enabled: Record<string, boolean>, provider: Ep['type'], skills?: readonly string[]) {
   // NOTE: tools are resolved from the registries (not just the user-facing
   // TOOLS list) so model-decided capabilities like use_skill stay callable
   // without appearing in Settings → Tools.
   const names = [...Object.keys(TOOL_REGISTRY), ...Object.keys(DYNAMIC_TOOLS)].filter((name) => enabled[name] === true)
   // Keep the user-facing order first, then hidden capabilities.
-  names.sort((a, b) => {
-    const ia = TOOLS.findIndex(([name]) => name === a), ib = TOOLS.findIndex(([name]) => name === b)
-    return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib)
-  })
+  names.sort((a, b) => (toolOrder.get(a) ?? Infinity) - (toolOrder.get(b) ?? Infinity))
   // A tool whose manual is a skill points at it instead of sending it: the
   // field guide is read when the tool is about to be used, not on every turn.
   // With no use_skill there is nothing to point at, so the full schema returns.
@@ -713,36 +712,58 @@ export function capToolResult(result: string): string {
 }
 
 export async function executeTool(call: ToolCall, enabled: Record<string, boolean>, handlers: Record<string, (args: any) => unknown | Promise<unknown>> = {}): Promise<ToolResult> {
-  const started = performance.now()
+  const prepared = prepareTool(call, enabled, handlers)
+  return typeof prepared === 'function' ? prepared() : prepared
+}
+
+// Parse once before prompting. Only a valid call can produce a runnable handler.
+function prepareTool(call: ToolCall, enabled: Record<string, boolean>, handlers: Record<string, (args: any) => unknown | Promise<unknown>>) {
+  const failure = (error: unknown, ms = 0): ToolResult => ({
+    ...call, result: capToolResult(error instanceof Error && error.message || 'Tool execution failed'), error: true, ms,
+  })
   try {
-    const spec = TOOL_REGISTRY[call.name] ?? DYNAMIC_TOOLS[call.name]
+    const spec = Object.hasOwn(TOOL_REGISTRY, call.name) ? TOOL_REGISTRY[call.name] : Object.hasOwn(DYNAMIC_TOOLS, call.name) ? DYNAMIC_TOOLS[call.name] : undefined
     if (!spec) throw Error(`Unknown tool: ${call.name}`)
     if (enabled[call.name] !== true) throw Error(`Tool ${call.name} is disabled`)
     let args: unknown
     try { args = JSON.parse(call.arguments || '{}') } catch { throw Error('Tool arguments are not valid JSON') }
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error('Tool arguments must be a JSON object')
-    const properties = (spec.parameters.properties ?? {}) as Record<string, { type?: string }>
+    const properties = (spec.parameters.properties ?? {}) as Record<string, { type?: string; enum?: unknown[] }>
     const required = (spec.parameters.required ?? []) as string[]
     const strict = spec.parameters.additionalProperties === false
-    for (const key of required) if (!(key in args)) throw Error(`Missing required argument: ${key}`)
+    for (const key of required) if (!Object.hasOwn(args, key)) throw Error(`Missing required argument: ${key}`)
     for (const [key, value] of Object.entries(args)) {
-      const prop = properties[key]
+      const prop = Object.hasOwn(properties, key) ? properties[key] : undefined
       // External schemas (MCP) are often permissive: only reject unknown keys
       // when the schema explicitly forbids them.
       if (!prop) {
         // A deliberately unsupported argument gets a message that tells the
         // model how to proceed, instead of a bare "unknown key".
         const refused = spec.rejected?.[key]
-        if (refused) throw Error(refused)
-        if (strict) throw Error(`Invalid argument: ${key}`)
+        if (typeof refused === 'string') throw Error(refused)
+        if (strict) throw Error(`Invalid argument: ${key}. Accepted fields: ${Object.keys(properties).join(', ') || 'none'}.`)
         continue
       }
-      if ((prop.type === 'string' && typeof value !== 'string') || (prop.type === 'number' && typeof value !== 'number') || (prop.type === 'integer' && !Number.isInteger(value))) throw Error(`Invalid argument: ${key}`)
+      const type = prop.type
+      const invalid = type === 'integer' ? !Number.isInteger(value)
+        : type === 'array' ? !Array.isArray(value)
+        : type === 'object' ? !value || typeof value !== 'object' || Array.isArray(value)
+        : type === 'number' ? !Number.isFinite(value)
+        : (type === 'string' || type === 'boolean') && typeof value !== type
+      if (invalid) throw Error(`Invalid argument: ${key}. Expected ${type}.`)
+      if (Array.isArray(prop.enum) && prop.enum.every(v => typeof v === 'string') && !prop.enum.includes(value)) {
+        throw Error(`${key} must be one of: ${prop.enum.join(', ')}.`)
+      }
     }
-    const raw = String(await (handlers[call.name] ? handlers[call.name](args) : spec.run(args)))
-    const result = capToolResult(raw)
-    return { ...call, result, ...(raw.length > MAX_TOOL_RESULT_CHARS ? { truncated: true } : {}), ms: Math.round(performance.now() - started) }
-  } catch (error: any) { return { ...call, result: error?.message || 'Tool execution failed', error: true, ms: Math.round(performance.now() - started) } }
+    const run = Object.hasOwn(handlers, call.name) ? handlers[call.name] : spec.run
+    return async (): Promise<ToolResult> => {
+      const started = performance.now()
+      try {
+        const raw = String(await run(args))
+        return { ...call, result: capToolResult(raw), ...(raw.length > MAX_TOOL_RESULT_CHARS ? { truncated: true } : {}), ms: Math.round(performance.now() - started) }
+      } catch (error) { return failure(error, Math.round(performance.now() - started)) }
+    }
+  } catch (error) { return failure(error) }
 }
 
 /* Run one round's tool calls. Calls named in `serialize` execute one at a time
@@ -753,7 +774,7 @@ export async function executeToolCalls(
   calls: ToolCall[],
   enabled: Record<string, boolean>,
   handlers: Record<string, (args: any) => unknown | Promise<unknown>> = {},
-  opts: { serialize?: string[]; maxParallel?: number; approve?: (call: ToolCall) => boolean | Promise<boolean> } = {},
+  opts: { signal?: AbortSignal; serialize?: string[]; maxParallel?: number; approve?: (call: ToolCall) => boolean | Promise<boolean> } = {},
 ): Promise<ToolResult[]> {
   const serialize = new Set(opts.serialize ?? [])
   const out: ToolResult[] = new Array(calls.length)
@@ -770,10 +791,10 @@ export async function executeToolCalls(
   let stopped = false
   const runOne = async (i: number) => {
     const call = calls[i]
-    if (stopped) {
-      out[i] = { ...call, result: 'The run was stopped before this tool call could start, so it was not executed.', error: true, ms: 0 }
-      return
-    }
+    const cancelled = (): ToolResult => ({ ...call, result: 'The run was stopped before this tool call could start, so it was not executed.', error: true, ms: 0 })
+    if (stopped || opts.signal?.aborted) { out[i] = cancelled(); return }
+    const prepared = prepareTool(call, enabled, handlers)
+    if (typeof prepared !== 'function') { out[i] = prepared; return }
     if (opts.approve) {
       let approved: boolean
       try { approved = await opts.approve(call) }
@@ -787,7 +808,7 @@ export async function executeToolCalls(
         return
       }
     }
-    out[i] = await executeTool(call, enabled, handlers)
+    out[i] = stopped || opts.signal?.aborted ? cancelled() : await prepared()
   }
   for (const i of serialIdx) await runOne(i)
   // Bounded concurrency for everything else, preserving call order in `out`.
@@ -1821,7 +1842,7 @@ export async function runToolLoop(e: Ep, sys: string, messages: (rounds: { text:
       break
     }
     roundCount++
-    const calls = await executeToolCalls(x.toolCalls, enabled, handlers, execTools)
+    const calls = await executeToolCalls(x.toolCalls, enabled, handlers, { ...execTools, signal: ac.signal })
     rounds.push({ text: x.text, calls })
     onRound(rounds)
     pendingSep = true
