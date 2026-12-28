@@ -3,6 +3,22 @@ import assert from 'node:assert/strict'
 
 const r = await import('./recall.ts')
 
+test('chat search scopes preserve the right message and title priority', () => {
+  const chats = [
+    { id: 'a', title: 'Notes', msgs: [
+      { id: 'p', r: 'user', t: 'Find 京都' },
+      { id: 'r', r: 'assistant', t: '京都 '.repeat(120) },
+    ] },
+    { id: 'b', title: '京都', msgs: [] },
+  ]
+  const search = scope => r.searchChats(chats, '京都', 30, scope)
+  assert.deepEqual(search('all').map(h => h.chatId), ['b', 'a'])
+  assert.deepEqual(search('titles').map(h => h.msgId), [null])
+  assert.deepEqual(search('user').map(h => h.msgId), ['p'])
+  assert.deepEqual(search('assistant').map(h => h.msgId), ['r'])
+  assert.equal(search('user')[0].match, '京都')
+})
+
 test('ranking puts the best match first and ignores zero scores', () => {
   const docs = [
     { id: 'a', text: 'unrelated words here' },

@@ -51,6 +51,18 @@ export function chatExcerpt(chat: Pick<Chat, 'title' | 'msgs'>): string {
   return firstUser.replace(/\s+/g, ' ').trim().slice(0, 240)
 }
 
+/** Bucket once in saved order. Callers choose which chats are visible. */
+export function chatsByProject(chats: Chat[]) {
+  const groups = new Map<string, Chat[]>()
+  for (const c of chats) {
+    if (!c.project) continue
+    const group = groups.get(c.project)
+    if (group) group.push(c)
+    else groups.set(c.project, [c])
+  }
+  return groups
+}
+
 export function projectActivityAt(project: Project, chats: Chat[]): number {
   let latest = project.createdAt ?? 0
   for (const c of chats) {
@@ -65,7 +77,8 @@ export function projectActivityAt(project: Project, chats: Chat[]): number {
  *  keep their saved order. Pure; returns the input when sorting is off. */
 export function sortProjectsByActivity(projects: Project[], chats: Chat[], enabled = true): Project[] {
   if (!enabled || projects.length < 2) return projects
-  const ranked = projects.map((p, i) => ({ p, i, at: projectActivityAt(p, chats) }))
+  const groups = chatsByProject(chats)
+  const ranked = projects.map((p, i) => ({ p, i, at: projectActivityAt(p, groups.get(p.id) ?? []) }))
   ranked.sort((a, b) => b.at - a.at || a.i - b.i)
   return ranked.map((x) => x.p)
 }

@@ -731,7 +731,8 @@ function prepareTool(call: ToolCall, enabled: Record<string, boolean>, handlers:
     const properties = (spec.parameters.properties ?? {}) as Record<string, { type?: string; enum?: unknown[] }>
     const required = (spec.parameters.required ?? []) as string[]
     const strict = spec.parameters.additionalProperties === false
-    for (const key of required) if (!Object.hasOwn(args, key)) throw Error(`Missing required argument: ${key}`)
+    const missing = required.filter(key => !Object.hasOwn(args, key))
+    if (missing.length) throw Error(`Missing required argument${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}`)
     for (const [key, value] of Object.entries(args)) {
       const prop = Object.hasOwn(properties, key) ? properties[key] : undefined
       // External schemas (MCP) are often permissive: only reject unknown keys
@@ -1530,6 +1531,7 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
   // Provider `index` → the slot the call actually landed in. Needed for
   // providers that reuse an index for a second call, or omit it entirely.
   const callSlots = new Map<number, number>()
+  const slotsById = new Map<string, number>()
   let lastCallIdx = -1
 
   /* Reported spend (USD) from the provider, when supplied. OpenRouter sends
@@ -1611,23 +1613,17 @@ export async function stream(e: Ep, sys: string, ms: Wire[], on: (t: string) => 
       if (choice?.finish_reason) finish = String(choice.finish_reason)
       const got = choice?.delta?.tool_calls ?? choice?.message?.tool_calls
       if (Array.isArray(got)) for (const t of got) {
-        // Some OpenAI-compatible providers omit `index` on continuation
-        // fragments, or reuse index 0 for a second call: fragments without an
-        // id continue the previous call, a different id starts a fresh slot.
-        const freshIndex = () => { let n = 0; while (calls.has(n)) n++; return n }
-        let i: number
-        if (typeof t.index === 'number') {
-          const mapped = callSlots.get(t.index)
-          const prev = mapped != null ? calls.get(mapped) : calls.get(t.index)
-          if (!prev || !prev.id) i = t.index
-          else if (t.id && prev.id === t.id) i = mapped ?? t.index
-          else if (!t.id) i = mapped ?? t.index
-          else i = freshIndex()
-          callSlots.set(t.index, i)
-        } else {
-          const prev = lastCallIdx >= 0 ? calls.get(lastCallIdx) : undefined
-          i = prev && (!t.id || prev.id === t.id) ? lastCallIdx : freshIndex()
+        // An explicit ID survives interleaving, missing indexes and index
+        // reuse. Anonymous fragments follow their index or the latest call.
+        const indexed = typeof t.index === 'number'
+        const previous = indexed ? callSlots.get(t.index) : lastCallIdx
+        let i = t.id ? slotsById.get(t.id) : undefined
+        if (i === undefined) {
+          const prev = previous === undefined ? undefined : calls.get(previous)
+          i = previous !== undefined && prev && (!t.id || !prev.id) ? previous : calls.size
         }
+        if (indexed) callSlots.set(t.index, i)
+        if (t.id) slotsById.set(t.id, i)
         const old = calls.get(i) ?? { id: '', name: '', arguments: '' }
         if (t.id) old.id = t.id
         const nm = t.function?.name

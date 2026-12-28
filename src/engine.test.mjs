@@ -242,6 +242,28 @@ test('streaming OpenAI tool-call fragments are accumulated before execution', as
   } finally { globalThis.fetch = original }
 })
 
+test('a tool can recover all missing fields from one error', async () => {
+  const result = await executeTool({ id: 'missing', name: 'show_artifact', arguments: '{}' }, { show_artifact: true })
+  assert.equal(result.error, true)
+  assert.match(result.result, /Missing required arguments: title, html/)
+})
+
+test('parallel tool fragments follow their IDs across reused and absent indexes', async () => {
+  const original = globalThis.fetch
+  const fragments = [
+    { index: 0, id: 'a', function: { name: 'calc', arguments: '{"expression":"' } },
+    { index: 0, id: 'b', function: { name: 'calc', arguments: '{"expression":"' } },
+    { id: 'a', function: { arguments: '1+2"}' } },
+    { index: 0, function: { arguments: '4+5"}' } },
+  ]
+  const events = fragments.map(call => 'data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [call] } }] }))
+  globalThis.fetch = async () => new Response([...events, 'data: [DONE]', ''].join('\n'), { headers: { 'content-type': 'text/event-stream' } })
+  try {
+    const result = await stream(openai, '', [{ role: 'user', content: 'add' }], () => {}, new AbortController(), {}, toolsFor({ calc: true }, 'openai'))
+    assert.deepEqual(result.toolCalls.map(c => [c.id, JSON.parse(c.arguments).expression]), [['a', '1+2'], ['b', '4+5']])
+  } finally { globalThis.fetch = original }
+})
+
 test('generation timing counts only visible content deltas, never idle gaps', async () => {
   const original = globalThis.fetch
   let push

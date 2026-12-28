@@ -1244,7 +1244,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
             <div className="shrink-0">
               <Composer cfg={cfg} quote={draftQuote} onClearQuote={() => setDraftQuote('')} />
             </div>
-            {empty && <div className="mb-auto flex shrink-0 flex-wrap justify-center gap-x-2 px-4 pb-6">
+            {empty && <div className="mx-auto mb-auto flex w-full max-w-2xl shrink-0 flex-wrap justify-center gap-2 px-4 pb-6">
               {!readyForChat && <details className="w-full max-w-xl text-sm">
                 <summary className="cursor-pointer py-2 text-center text-mu hover:text-tx">How to connect a model</summary>
                 <Tutorial cfg={cfg} />
@@ -1252,7 +1252,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
               {readyForChat && tiles.map(k => {
                 const Icon = CI[k.in]
                 return <button key={k.id} type="button" title={k.desc}
-                  className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-full px-3 text-sm text-mu transition-colors hover:bg-hov hover:text-tx"
+                  className="flex min-h-9 min-w-0 max-w-full items-center gap-2 rounded-full border border-bor/60 bg-surf/50 px-3 text-sm text-mu transition-colors hover:border-ac/40 hover:bg-hov hover:text-tx"
                   onClick={() => { s.patch({ draft: '/' + k.name + ' ' }); focusComposer() }}>
                   <Icon size={14} className="shrink-0 text-ac" /><span className="truncate">/{k.name}</span>
                 </button>
