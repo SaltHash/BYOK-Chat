@@ -242,6 +242,12 @@ test('streaming OpenAI tool-call fragments are accumulated before execution', as
   } finally { globalThis.fetch = original }
 })
 
+test('a tool can recover all missing fields from one error', async () => {
+  const result = await executeTool({ id: 'missing', name: 'show_artifact', arguments: '{}' }, { show_artifact: true })
+  assert.equal(result.error, true)
+  assert.match(result.result, /Missing required arguments: title, html/)
+})
+
 test('parallel tool fragments follow their IDs across reused and absent indexes', async () => {
   const original = globalThis.fetch
   const fragments = [

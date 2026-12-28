@@ -732,7 +732,7 @@ function prepareTool(call: ToolCall, enabled: Record<string, boolean>, handlers:
     const required = (spec.parameters.required ?? []) as string[]
     const strict = spec.parameters.additionalProperties === false
     const missing = required.filter(key => !Object.hasOwn(args, key))
-    if (missing.length) throw Error(`Missing required argument: ${missing.join(', ')}`)
+    if (missing.length) throw Error(`Missing required argument${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}`)
     for (const [key, value] of Object.entries(args)) {
       const prop = Object.hasOwn(properties, key) ? properties[key] : undefined
       // External schemas (MCP) are often permissive: only reject unknown keys

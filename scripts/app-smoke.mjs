@@ -122,6 +122,17 @@ try {
     await page.getByText('Say hello from the smoke test', { exact: false }).first()
       .waitFor({ timeout: 10_000 })
 
+    // Scope the same query to each side of the conversation.
+    const history = page.getByLabel('Search titles and messages')
+    const chats = page.getByRole('navigation', { name: 'Chats', exact: true })
+    await history.fill('smoke')
+    await chats.getByRole('button', { name: 'You', exact: true }).click()
+    await chats.locator('mark').filter({ hasText: 'smoke' }).first().waitFor()
+    await chats.getByRole('button', { name: 'Replies', exact: true }).click()
+    await history.fill('machine')
+    await chats.locator('mark').filter({ hasText: 'machine' }).first().waitFor()
+    await history.press('Escape')
+    await chats.getByRole('group', { name: 'Search in' }).waitFor({ state: 'detached' })
     // Opening Settings loads its chunk through `retryable`, and the
     // Endpoints tab it opens by default is another lazy chunk inside it.
     // A panel component stored bare in state was once invoked by React as

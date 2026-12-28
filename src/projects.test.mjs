@@ -2,12 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   autoFileChats, bestProjectForChat, organizeLocally, parseOrganizerReply, mergeOrganizerPlan,
-  sortProjectsByActivity, sortChatsByActivity, suggestNewProjects, canAutoFile,
+  chatsByProject, sortProjectsByActivity, sortChatsByActivity, suggestNewProjects, canAutoFile,
 } from './projects.ts'
 
 const msg = (id, t, at = 1) => ({ id, r: 'user', t, at })
 const chat = (id, title, t = title, at = 1, extra = {}) => ({ id, title, msgs: [msg(`${id}-m`, t, at)], ...extra })
 const project = (id, name, extra = {}) => ({ id, name, open: true, createdAt: 0, ...extra })
+
+test('project groups retain saved order without uncategorized chats', () => {
+  const a = chat('a', 'A', '', 1, { project: 'p' })
+  const b = chat('b', 'B', '', 2, { project: 'p' })
+  const groups = chatsByProject([a, chat('c', 'C'), b])
+  assert.equal(groups.size, 1)
+  assert.deepEqual(groups.get('p'), [a, b])
+})
 
 test('a new chat files into the project whose topic it matches', () => {
   const projects = [

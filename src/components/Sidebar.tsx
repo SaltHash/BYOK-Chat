@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { Plus, Clock, PanelLeftClose, Pin, Pencil, Trash2, Server, ListMusic, ScrollText, Terminal, Wrench, Settings, Palette, PanelRight, Folder, FolderPlus, FolderMinus, ChevronRight, Bookmark, Download, Archive, ArchiveRestore, MoreVertical, Check, X, ListChecks, LockKeyhole, Sparkles } from 'lucide-react'
 import { useS, chatMd, dl, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLORS, themeKeyOf, themePatch, DEFAULT_LIBRARY_SHOW, featOn, type Chat, type FeatureId } from '../store'
 import { searchChats, type SearchScope } from '../recall'
-import { sortChatsByActivity, sortProjectsByActivity } from '../projects'
+import { chatsByProject, sortChatsByActivity, sortProjectsByActivity } from '../projects'
 import { useApprovals } from '../toolApprovals'
 import { useQuestions } from '../questions'
 import { bookmarkEntries } from '../bookmarks'
@@ -240,14 +240,10 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   const marks = useMemo(() => bookmarkEntries(s.chats), [s.chats])
   const activitySort = s.prefs.projectActivitySort !== false
   const orderedProjects = useMemo(() => sortProjectsByActivity(s.projects, s.chats, activitySort), [s.projects, s.chats, activitySort])
-  const projectCounts = useMemo(() => {
-    const m = new Map<string, number>()
-    // Count only what the project actually lists: pinned and temporary chats
-    // are rendered in their own sections, so counting them here made the
-    // badge disagree with the visible rows.
-    for (const c of s.chats) if (c.project && !c.pin && !c.temporary && !c.archived) m.set(c.project, (m.get(c.project) ?? 0) + 1)
-    return m
-  }, [s.chats])
+  const projectRows = useMemo(
+    () => chatsByProject(L.filter(c => !c.pin && !c.temporary)),
+    [L],
+  )
   const hits = useMemo(() => k ? searchChats(L, k, 30, scope) : [], [L, k, scope])
   const jump = (chatId: string, msgId: string | null) => {
     s.patch({ chat: chatId, flashMsg: msgId, activeProject: '' }); onNavigate()
@@ -553,13 +549,13 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   // lists everything regardless; the settings turn each exception off.
   const keepStreaming = s.prefs.tempShowStreaming !== false
   const keepFinished = s.prefs.tempShowDone !== false
-  const tempVisible = tempOpen ? temporary
+  const tempVisible = tempOpen || tempBase === temporary ? temporary
     : keepStreaming || keepFinished ? temporary.filter((c) =>
       tempBase.includes(c)
       || (keepStreaming && s.busyChats?.[c.id] === true)
       || (keepFinished && s.doneChats?.[c.id] === true))
     : tempBase
-  const tempMore = temporary.filter((c) => !tempVisible.includes(c)).length
+  const tempMore = temporary.length - tempVisible.length
   /* Two row shapes on purpose: a menu item sits on a `surf` popup and highlights
    * with `hov`, while a sidebar row sits on `side` and steps up to `surf` — the
    * same ladder the chat rows above it use. One shared class made the library
@@ -641,7 +637,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
                     <span className="fade-name font-medium">{c.title}</span>
                   </span>
                   {!h.title && (h.pre || h.match) && (
-                    <span className="mt-1 block truncate text-xs text-mu">{h.pre}<mark className="rounded-sm bg-ac/25 px-0.5 text-tx">{h.match}</mark>{h.post}</span>
+                    <span className="mt-1 line-clamp-2 break-words text-xs leading-relaxed text-mu">{h.pre.length > 16 ? '…' + h.pre.slice(-16) : h.pre}<mark className="rounded-sm bg-ac/25 px-0.5 text-tx">{h.match}</mark>{h.post}</span>
                   )}
                 </button>
               )
@@ -691,10 +687,11 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
           ))}
           {orderedProjects.length > 0 && <div className="side-rows">
           {orderedProjects.map((f) => {
-            const l = sortChatsByActivity(L.filter((c) => c.project === f.id && !c.pin), activitySort)
+            const group = projectRows.get(f.id) ?? []
             // Projects stay collapsed unless they are the context the reader is
             // in: the open project home, or a chat that belongs to the project.
-            const o = s.activeProject === f.id || s.chats.find((c) => c.id === s.chat)?.project === f.id
+            const o = s.activeProject === f.id || curChat?.project === f.id
+            const l = o ? sortChatsByActivity(group, activitySort) : group
             const active = s.activeProject === f.id
             return (
               <div key={f.id} ref={registerZone(f.id)} className="rounded-lg">
@@ -705,8 +702,8 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
                       aria-expanded={o} className="side-item flex min-w-0 flex-1 items-center gap-2 px-2.5 text-left">
                       <span className="relative grid shrink-0 place-items-center" aria-hidden="true">
                         <Folder size={20} className={active ? 'text-ac' : 'text-mu'} />
-                        <span className={cx('absolute inset-0 flex items-center justify-center pt-px text-[9px] font-semibold leading-none', active ? 'text-ac' : 'text-mu')}>{projectCounts.get(f.id) ?? 0}</span>
-                      </span><span className="min-w-0 truncate">{f.name}<span className="sr-only"> ({projectCounts.get(f.id) ?? 0} chats)</span></span>
+                        <span className={cx('absolute inset-0 flex items-center justify-center pt-px text-[9px] font-semibold leading-none', active ? 'text-ac' : 'text-mu')}>{group.length}</span>
+                      </span><span className="min-w-0 truncate">{f.name}<span className="sr-only"> ({group.length} chats)</span></span>
                       <ChevronRight size={14} className={cx('shrink-0 text-mu transition-transform', o && 'rotate-90')} />
                     </button>
                   )}
