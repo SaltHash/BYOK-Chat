@@ -928,7 +928,8 @@ html:not([data-flat]) .chat-start .composer-shell {
 /* A shared canvas on desktop, a solid drawer over the chat on mobile. */
 @media (min-width: 768px) {
   .side-shell {
-    background: linear-gradient(to right, color-mix(in srgb, var(--side) 45%, var(--bg)) 65%, var(--bg));
+    background: var(--bg);
+    border-right: 1px solid color-mix(in srgb, var(--bor) 65%, transparent);
   }
 }
 .bookplate {

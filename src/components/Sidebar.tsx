@@ -1,6 +1,7 @@
+import { createPortal } from 'react-dom'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Plus, Clock, PanelLeftClose, Pin, Pencil, Trash2, Server, ListMusic, ScrollText, Terminal, Wrench, Settings, Palette, PanelRight, Folder, FolderPlus, FolderMinus, ChevronRight, Bookmark, Download, Archive, ArchiveRestore, MoreVertical, Check, X, ListChecks, LockKeyhole, Sparkles } from 'lucide-react'
+import { Plus, Clock, PanelLeftClose, Pin, Pencil, Trash2, Server, ListMusic, ScrollText, Terminal, Wrench, Settings, Palette, PanelRight, Folder, FolderPlus, FolderMinus, ChevronDown, ChevronRight, Bookmark, Download, Archive, ArchiveRestore, Ellipsis, Check, X, ListChecks, LockKeyhole, Sparkles } from 'lucide-react'
 import { useS, chatMd, dl, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLORS, themeKeyOf, themePatch, DEFAULT_LIBRARY_SHOW, featOn, type Chat, type FeatureId } from '../store'
 import { searchChats, type SearchScope } from '../recall'
 import { chatsByProject, sortChatsByActivity, sortProjectsByActivity } from '../projects'
@@ -17,6 +18,62 @@ import { stepInsertion } from '../dndShared'
 
 const act = 'grid size-7 place-items-center rounded-md text-mu hover:text-tx'
 
+function SectionToggle({ label, expanded, toggle, count }: { label: string; expanded: boolean; toggle: () => void; count?: number }) {
+  return (
+    <button type="button" aria-expanded={expanded} onClick={toggle}
+      className="flex min-h-7 flex-1 items-center gap-1.5 rounded-md px-2.5 text-left text-xs font-semibold text-mu hover:text-tx">
+      {label}
+      <ChevronRight size={13} className={cx('motion-safe:transition-transform', expanded && 'rotate-90')} />
+      {!expanded && count !== undefined && <span className="ml-auto tabular-nums">{count}</span>}
+    </button>
+  )
+}
+
+function NewChatButton({ temporary, start }: { temporary: boolean; start: (temporary: boolean) => void }) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const keys = useMenuNav(open, menu, () => setOpen(false), () => trigger.current?.focus())
+  useEffect(() => {
+    if (!open) return
+    const dismiss = (e: PointerEvent) => {
+      if (e.target instanceof Node && !trigger.current?.contains(e.target) && !menu.current?.contains(e.target)) setOpen(false)
+    }
+    window.addEventListener('pointerdown', dismiss)
+    return () => window.removeEventListener('pointerdown', dismiss)
+  }, [open])
+  const choose = (temp: boolean) => { setOpen(false); start(temp) }
+  const Icon = temporary ? Clock : Plus
+  return (
+    <div className="relative flex min-w-0 flex-1 items-center rounded-lg bg-ac text-acx">
+      <button onClick={() => choose(temporary)} title={temporary ? 'New temporary chat' : 'New chat'}
+        className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-l-lg px-2.5 text-sm font-semibold hover:bg-acx/10">
+        <Icon size={17} /><span className="truncate">New chat</span>
+      </button>
+      <span className="h-4 w-px bg-acx/30" />
+      <button ref={trigger} aria-label="Choose chat type" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="grid size-10 place-items-center rounded-r-lg hover:bg-acx/10"><ChevronDown size={16} /></button>
+      {open && (
+        <div ref={menu} role="menu" aria-label="Chat type" onKeyDown={keys} className="menu-surface absolute left-0 top-full z-30 mt-1 w-full min-w-44 rounded-xl bg-surf p-1.5 text-tx">
+          <Item role="menuitem" icon={Plus} onClick={() => choose(false)}>Regular chat</Item>
+          <Item role="menuitem" icon={Clock} onClick={() => choose(true)}>Temporary chat</Item>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ArchiveItem({ chat, close }: { chat: Chat; close: () => void }) {
+  const shift = useShiftHeld()
+  return (
+    <Item role="menuitem" icon={shift ? Trash2 : chat.archived ? ArchiveRestore : Archive}
+      title="Hold Shift to delete permanently" className={shift ? 'text-er' : undefined}
+      onClick={(e) => { useS.getState().chatOp(chat.id, shift && e.shiftKey ? 'del' : 'archive'); close() }}>
+      {shift ? 'Delete permanently' : chat.archived ? 'Restore from archive' : 'Archive'}
+    </Item>
+  )
+}
+
 function Name({ v, save, done }: { v: string; save: (t: string) => void; done: () => void }) {
   const [t, setT] = useState(v)
   const cancel = useRef(false)
@@ -29,9 +86,9 @@ function Name({ v, save, done }: { v: string; save: (t: string) => void; done: (
 }
 
 type RowDnd = { register: (id: string) => (el: HTMLDivElement | null) => void; handle: (chat: Chat, container: string, index: number) => { className: string; tabIndex: number; role: string; 'aria-label': string; 'aria-pressed': boolean; onPointerDown: (e: React.PointerEvent) => void; onKeyDown: (e: React.KeyboardEvent) => void }; activeId: string | null }
-type RowProps = { c: Chat; mv: (id: string, x: number, y: number) => void; del: (id: string, shift: boolean) => void; dnd: RowDnd | null; container: string; index: number; /** Whether Shift is currently held, which swaps archive for permanent delete. */ shift: boolean; /** Close the drawer after navigation on narrow screens. */ onNavigate: () => void; /** Extra trailing label (temporary chats show the time they have left). */ time?: string }
+type RowProps = { c: Chat; mv: (id: string, x: number, y: number) => void; dnd: RowDnd | null; container: string; index: number; /** Close the drawer after navigation on narrow screens. */ onNavigate: () => void; /** Extra trailing label (temporary chats show the time they have left). */ time?: string }
 
-function RowBody({ c, mv, del, dnd, container, index, shift, onNavigate, time }: RowProps) {
+function RowBody({ c, mv, dnd, container, index, onNavigate, time }: RowProps) {
   // The only store fields a row renders are whether it is the open chat and
   // whether it is still replying; the actions are stable and read on demand, so
   // a streamed chunk or a keystroke in the composer does not re-render the list.
@@ -80,7 +137,7 @@ function RowBody({ c, mv, del, dnd, container, index, shift, onNavigate, time }:
   return (
     <div ref={dnd ? dnd.register(c.id) : undefined} data-chat-row={c.id}
       title={dnd ? 'Drag to move to a project' : finished ? 'Finished while you were away' : busy ? 'Replying in the background' : undefined}
-      className={cx('side-row group relative flex items-center rounded-lg pr-1 text-sm transition-colors', dnd && 'dnd-handle cursor-grab', selected ? 'bg-hov font-medium text-tx' : 'text-tx/80 hover:bg-surf hover:text-tx', dragging && 'opacity-25')}>
+      className={cx('side-row group relative flex items-center rounded-lg pr-1 text-sm transition-colors', dnd && 'dnd-handle cursor-grab', selected ? 'bg-ac/15 font-medium text-tx' : 'text-tx/90 hover:bg-surf hover:text-tx', dragging && 'opacity-25')}>
       {ed ? <Name v={c.title} save={(t) => useS.getState().rename(c.id, t)} done={() => setEd(false)} /> : (
         <button {...dragProps} onDoubleClick={() => setEd(true)} onClick={() => { useS.getState().patch({ chat: c.id, activeProject: '' }); onNavigate() }} aria-current={selected ? 'page' : undefined} className="side-item flex min-w-0 flex-1 items-center gap-2.5 px-2.5 text-left">
           {c.pin && <Pin size={15} className="shrink-0 text-ac" />}
@@ -98,32 +155,36 @@ function RowBody({ c, mv, del, dnd, container, index, shift, onNavigate, time }:
         </button>
       )}
       {time && <span title={c.expiresAt ? `Deletes in ${time}` : 'Deletes when you leave'} className="shrink-0 text-xs text-mu">{time}</span>}
-      <span className="dnd-actions hidden shrink-0 max-md:flex md:group-hover:flex md:group-focus-within:flex">
-        <button aria-label={shift ? `Permanently delete ${c.title}` : c.archived ? `Restore ${c.title} from archive` : `Archive ${c.title}`} title={shift ? 'Delete chat permanently' : c.archived ? 'Restore from archive' : 'Archive chat (hold Shift to delete permanently)'} onClick={(e) => del(c.id, e.shiftKey)} className={cx(act, shift ? 'hover:text-er' : 'hover:text-tx')}>{shift ? <Trash2 size={14} /> : c.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>
-        <button ref={moreRef} aria-label={`More actions for ${c.title}`} title="More actions" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right, y: r.bottom + 4 }) }} className={act}><MoreVertical size={14} /></button>
-      </span>
+      <button ref={moreRef} aria-label={`More actions for ${c.title}`} title="More actions" aria-haspopup="menu" aria-expanded={!!menu}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setMenu({ x: r.right, y: r.bottom + 4 })
+        }}
+        className={cx(act, 'dnd-actions shrink-0 motion-safe:transition-opacity', !selected && !menu && 'md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 pointer-coarse:opacity-100')}>
+        <Ellipsis size={16} />
+      </button>
       {/* One left-edge pill per row: still for a reply that finished while the
           row was closed, shining for one that is still running. */}
       {!busy && finished && <span aria-hidden="true" className="row-edge pointer-events-none" />}
       {busy && <span aria-hidden="true" data-live="" className="row-edge pointer-events-none" />}
-      {menu && (
+      {menu && createPortal(
         <ContextMenu menuRef={menuRef} label={`Actions for ${c.title}`} left={menuLeft} top={menuTop} onKeyDown={menuKeys} className="dnd-actions">
           <Item role="menuitem" icon={Pencil} onClick={() => { setEd(true); setMenu(null) }}>Rename</Item>
           <Item role="menuitem" icon={Download} title="Export this chat (.md + .json)" onClick={() => { exportThis(); setMenu(null) }}>Export (.md + .json)</Item>
           <Item role="menuitem" icon={Folder} onClick={() => { mv(c.id, menuLeft, menuTop); setMenu(null) }}>Move to project</Item>
           <Item role="menuitem" icon={Pin} onClick={() => { useS.getState().chatOp(c.id, 'pin'); setMenu(null) }}>{c.pin ? 'Unpin' : 'Pin'}</Item>
-          <Item role="menuitem" icon={c.archived ? ArchiveRestore : Archive} title={c.archived ? 'Restore from archive' : 'Archive chat (kept, hidden from the main list)'} onClick={() => { useS.getState().chatOp(c.id, 'archive'); setMenu(null) }}>{c.archived ? 'Restore from archive' : 'Archive'}</Item>
+          <ArchiveItem chat={c} close={() => setMenu(null)} />
           {c.temporary && <Item role="menuitem" icon={Bookmark} onClick={() => { useS.getState().promoteChat(c.id); setMenu(null) }}>Save as permanent chat</Item>}
           <Item role="menuitem" icon={Trash2} className="hover:text-er" onClick={() => { useS.getState().chatOp(c.id, 'del'); setMenu(null) }}>Delete permanently</Item>
-        </ContextMenu>
+        </ContextMenu>, document.body
       )}
     </div>
   )
 }
 
 const Row = memo(RowBody, (a, b) =>
-  a.container === b.container && a.index === b.index && a.dnd === b.dnd && a.mv === b.mv && a.del === b.del && a.onNavigate === b.onNavigate && a.time === b.time
-  && a.shift === b.shift && a.c.id === b.c.id && a.c.title === b.c.title && a.c.pin === b.c.pin && a.c.temporary === b.c.temporary && a.c.archived === b.c.archived)
+  a.container === b.container && a.index === b.index && a.dnd === b.dnd && a.mv === b.mv && a.onNavigate === b.onNavigate && a.time === b.time
+  && a.c.id === b.c.id && a.c.title === b.c.title && a.c.pin === b.c.pin && a.c.temporary === b.c.temporary && a.c.archived === b.c.archived)
 
 export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; toggle: () => void; cfg: (t: string) => void; width?: number }) {
   /* Narrow slice: the sidebar shows chat metadata, project names and library
@@ -131,7 +192,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
      re-render the whole list. Actions are stable, so subscribing to them is
      free and keeps the call sites unchanged. */
   const s = useS(useShallow((st) => ({
-    chats: st.chats, chat: st.chat, newChatPending: st.newChatPending, busyChats: st.busyChats, doneChats: st.doneChats, projects: st.projects, activeProject: st.activeProject, prefs: st.prefs, projectSuggestions: st.projectSuggestions, organizeBusy: st.organizeBusy,
+    chats: st.chats, chat: st.chat, busyChats: st.busyChats, doneChats: st.doneChats, projects: st.projects, activeProject: st.activeProject, prefs: st.prefs, projectSuggestions: st.projectSuggestions, organizeBusy: st.organizeBusy,
     savedThemes: st.savedThemes, applySavedTheme: st.applySavedTheme,
     themeMode: st.themeMode, themeLight: st.themeLight, themeDark: st.themeDark, customLightColors: st.customLightColors, customDarkColors: st.customDarkColors, libraryShow: st.libraryShow,
     eps: st.eps, pls: st.pls, qualities: st.qualities, cmds: st.cmds, tools: st.tools, memories: st.memories, widgets: st.widgets, features: st.features,
@@ -163,10 +224,12 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
     const row = Array.from(document.querySelectorAll<HTMLElement>('[data-chat-row]')).find((el) => el.dataset.chatRow === menu?.id)
     row?.querySelector<HTMLButtonElement>('button[aria-label^="More actions"]')?.focus()
   })
-  const shiftHeld = useShiftHeld()
   const [newModal, setNewModal] = useState(false)
-  // The temporary section shows only `prefs.tempShow` chats by default and is
-  // capped at a fraction of the sidebar's height, past which it scrolls.
+  const [collapsed, setCollapsed] = useState({ pinned: false, projects: false, recent: false, temporary: false, library: true })
+  const section = (key: keyof typeof collapsed, label: string, count?: number) => (
+    <SectionToggle label={label} count={count} expanded={!collapsed[key]}
+      toggle={() => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))} />
+  )
   const [tempOpen, setTempOpen] = useState(false)
   const [marksAll, setMarksAll] = useState(false)
   const [sideH, setSideH] = useState(0)
@@ -502,9 +565,6 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
     },
   }), [endDrag, liveMembers])
 
-  const del = useCallback((id: string, permanent: boolean) => {
-    useS.getState().chatOp(id, permanent ? 'del' : 'archive')
-  }, [])
   /** A narrow-screen drawer must get out of the way after navigation; on
    *  desktop the sidebar stays exactly where it is. */
   const onNavigate = useCallback(() => {
@@ -524,7 +584,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
     const items: ReactNode[] = []
     shown.forEach(({ c, index }, i) => {
       if (i === drop) items.push(<DndPlaceholder key="__drop" height={box?.h ?? 40} radius={box?.radius} />)
-      items.push(<Row key={c.id} c={c} mv={mv} del={del} dnd={dnd} container={container} index={index} shift={shiftHeld} onNavigate={onNavigate} />)
+      items.push(<Row key={c.id} c={c} mv={mv} dnd={dnd} container={container} index={index} onNavigate={onNavigate} />)
     })
     if (drop === shown.length) items.push(<DndPlaceholder key="__drop" height={box?.h ?? 40} radius={box?.radius} />)
     return items
@@ -549,12 +609,12 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   // lists everything regardless; the settings turn each exception off.
   const keepStreaming = s.prefs.tempShowStreaming !== false
   const keepFinished = s.prefs.tempShowDone !== false
-  const tempVisible = tempOpen || tempBase === temporary ? temporary
+  const tempVisible = !collapsed.temporary && (tempOpen || tempBase === temporary) ? temporary
     : keepStreaming || keepFinished ? temporary.filter((c) =>
-      tempBase.includes(c)
+      (!collapsed.temporary && tempBase.includes(c))
       || (keepStreaming && s.busyChats?.[c.id] === true)
       || (keepFinished && s.doneChats?.[c.id] === true))
-    : tempBase
+    : collapsed.temporary ? [] : tempBase
   const tempMore = temporary.length - tempVisible.length
   /* Two row shapes on purpose: a menu item sits on a `surf` popup and highlights
    * with `hov`, while a sidebar row sits on `side` and steps up to `surf` — the
@@ -562,43 +622,19 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
    * highlight twice as loud as every row beside it. */
   const item = 'side-item group flex w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm hover:bg-hov'
   const libRow = 'side-item group flex w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors hover:bg-surf'
+  const curChat = s.chats.find((c) => c.id === s.chat)
   const safeWidth = clampSidebarWidth(width)
-  /* One chat button. Opening it from a chat starts a chat of the default kind;
-   * pressed while a new chat is on screen, it flips that chat between temporary
-   * and regular instead. `newChatTemp` is the current kind, so the icon shows the
-   * kind the click gives you: plus for permanent, clock for temporary. */
-  const curChat = s.chat ? s.chats.find((c) => c.id === s.chat) : undefined
-  const inNewChat = !curChat || curChat.msgs.length === 0
-  const defaultTemp = s.prefs.temporaryByDefault === true
-  const newChatTemp = inNewChat
-    ? curChat ? curChat.temporary === true : s.newChatPending ? s.newChatPending === 'temporary' : defaultTemp
-    : defaultTemp
-  const iconTemp = inNewChat ? !newChatTemp : newChatTemp
-  const startChat = () => {
-    s.newChat(inNewChat ? !newChatTemp : defaultTemp)
+  const startChat = (temporary: boolean) => {
+    changeQuery('')
+    setShowArchived(false)
+    s.newChat(temporary)
     focusComposer()
     onNavigate()
   }
   return (
-    <aside ref={asideRef} aria-label="Chats and projects" style={{ width: safeWidth, maxWidth: '90vw', padding: 'var(--ui-side-pad)', gap: 'var(--ui-side-gap)' }} className="side-shell z-20 flex min-w-0 shrink-0 flex-col bg-side max-md:fixed max-md:inset-y-0 max-md:left-0">
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={startChat}
-          title={inNewChat
-            ? newChatTemp ? 'Convert to permanent' : 'Convert to temporary'
-            : newChatTemp ? 'New temporary chat' : 'New chat'}
-          className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-tx transition-colors hover:bg-hov focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40"
-        >
-          {/* Both marks share one slot and cross over: the outgoing one turns and
-           * shrinks as the incoming one arrives, so one button reads as the pair
-           * it replaced without either glyph popping. */}
-          <span aria-hidden="true" className="relative grid size-4 shrink-0 place-items-center">
-            <Plus size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', iconTemp ? '-rotate-90 scale-50 opacity-0' : 'rotate-0 scale-100 opacity-100')} />
-            <Clock size={16} className={cx('absolute transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', iconTemp ? 'rotate-0 scale-100 opacity-100' : 'rotate-90 scale-50 opacity-0')} />
-          </span>
-          {inNewChat ? (newChatTemp ? 'Convert to permanent' : 'Convert to temporary') : 'New chat'}
-        </button>
+    <aside ref={asideRef} aria-label="Chats and projects" style={{ width: safeWidth, maxWidth: '90vw', padding: 'var(--ui-side-pad)', gap: 'var(--ui-side-gap)' }} className="side-shell sd-fade-body z-20 flex min-w-0 shrink-0 flex-col bg-side max-md:fixed max-md:inset-y-0 max-md:left-0">
+      <div className="flex items-center gap-2">
+        <NewChatButton temporary={!!s.prefs.temporaryByDefault} start={startChat} />
         <Btn icon={PanelLeftClose} title="Hide sidebar" onClick={toggle} />
       </div>
       <SearchInput value={q} set={changeQuery} clear label="Search titles and messages"
@@ -649,8 +685,8 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         {showArchived ? (
           <div ref={registerZone('archived')}>
             <div className="px-2.5 pb-1 text-xs font-medium text-mu">Archived chats</div>
-            <div className="side-rows">{rows(L, 'archived')}</div>
-            {!L.length && <p className="px-2.5 py-2 text-sm text-mu">No archived chats. Use the archive button on a chat to move it here.</p>}
+            <div className="side-rows sd-fade-body">{rows(L, 'archived')}</div>
+            {!L.length && <p className="px-2.5 py-2 text-sm text-mu">{k ? 'No archived chats match.' : 'No archived chats. Choose Archive from a chat’s menu to move it here.'}</p>}
           </div>
         ) : (<>
         {!!needs.length && (
@@ -659,22 +695,25 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
               <span>Needs you</span>
               <span className="tabular-nums">{needs.length}</span>
             </div>
-            <div className="side-rows">
-              {needs.map((c) => <Row key={`need-${c.id}`} c={c} mv={mv} del={del} dnd={null} container="needs" index={0} shift={shiftHeld} onNavigate={onNavigate} />)}
+            <div className="side-rows sd-fade-body">
+              {needs.map((c) => <Row key={`need-${c.id}`} c={c} mv={mv} dnd={null} container="needs" index={0} onNavigate={onNavigate} />)}
             </div>
           </div>
         )}
         <NeedsYouTray />
-        {!!pinned.length && <div><div className="px-2.5 pb-1 text-xs font-medium text-mu">Pinned</div><div className="side-rows">{rows(pinned, 'pinned')}</div></div>}
-        <div className="rounded-lg">
-          <div className="flex items-center justify-between px-2.5 pb-1 text-xs font-medium text-mu">
-            <span>Projects</span>
+        {!!pinned.length && <div>
+          <div className="flex">{section('pinned', 'Pinned', pinned.length)}</div>
+          {!collapsed.pinned && <div className="side-rows sd-fade-body">{rows(pinned, 'pinned')}</div>}
+        </div>}
+        <div>
+          <div className="flex items-center pr-1 text-xs font-medium text-mu">
+            {s.projects.length ? section('projects', 'Projects', s.projects.length) :
+              <button onClick={() => setNewModal(true)} className="flex flex-1 items-center gap-2 px-2.5 py-2 hover:text-tx"><FolderPlus size={16} />New project</button>}
             <span className="flex items-center gap-0.5">
               <button aria-label="Organize chats into projects" title="Organize chats into projects and suggest new ones" disabled={s.organizeBusy} onClick={() => void s.organizeChats()} className="-my-1 grid size-6 place-items-center rounded-md hover:text-tx disabled:opacity-50"><Sparkles size={14} className={cx(s.organizeBusy && 'animate-pulse')} /></button>
-              <button aria-label="New project" title="New project" onClick={() => setNewModal(true)} className="-my-1 grid size-6 place-items-center rounded-md hover:text-tx"><FolderPlus size={14} /></button>
+              {!!s.projects.length && <button aria-label="New project" title="New project" onClick={() => setNewModal(true)} className="-my-1 grid size-6 place-items-center rounded-md hover:text-tx"><FolderPlus size={14} /></button>}
             </span>
           </div>
-          {!s.projects.length && <p className="px-2.5 py-1 text-xs text-mu/70">No projects yet.</p>}
           {s.projectSuggestions.slice(0, 2).map((sg) => (
             <div key={sg.id} className="mt-1.5 rounded-xl border border-bor bg-surf/50 p-2.5 text-xs">
               <div className="truncate font-medium text-tx">{sg.name}</div>
@@ -685,7 +724,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
               </div>
             </div>
           ))}
-          {orderedProjects.length > 0 && <div className="side-rows">
+          {orderedProjects.length > 0 && (!collapsed.projects || dragId) && <div className="side-rows sd-fade-body">
           {orderedProjects.map((f) => {
             const group = projectRows.get(f.id) ?? []
             // Projects stay collapsed unless they are the context the reader is
@@ -700,10 +739,9 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
                     <button onClick={() => { s.openProject(f.id); onNavigate() }} onDoubleClick={() => setFe(f.id)}
                       title="Open the project overview"
                       aria-expanded={o} className="side-item flex min-w-0 flex-1 items-center gap-2 px-2.5 text-left">
-                      <span className="relative grid shrink-0 place-items-center" aria-hidden="true">
-                        <Folder size={20} className={active ? 'text-ac' : 'text-mu'} />
-                        <span className={cx('absolute inset-0 flex items-center justify-center pt-px text-[9px] font-semibold leading-none', active ? 'text-ac' : 'text-mu')}>{group.length}</span>
-                      </span><span className="min-w-0 truncate">{f.name}<span className="sr-only"> ({group.length} chats)</span></span>
+                      <Folder size={16} className={active ? 'shrink-0 text-ac' : 'shrink-0 text-mu'} />
+                      <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                      <span className="text-xs tabular-nums text-mu">{group.length}<span className="sr-only"> chats</span></span>
                       <ChevronRight size={14} className={cx('shrink-0 text-mu transition-transform', o && 'rotate-90')} />
                     </button>
                   )}
@@ -712,24 +750,36 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
                     <button aria-label={`Delete ${f.name} project`} title="Delete project (its chats are kept)" onClick={() => setProjectId(f.id)} className={cx(act, 'hover:text-er')}><Trash2 size={14} /></button>
                   </span>
                 </div>
-                {o && <div className="ml-3"><div className="side-rows">{rows(l, f.id)}{!l.length && !dragId && <p className="px-2.5 py-1 text-xs text-mu/70">Drop chats here.</p>}</div></div>}
+                {o && <div className="ml-4 border-l border-bor pl-2"><div className="side-rows sd-fade-body">{rows(l, f.id)}{!l.length && !dragId && <p className="px-2.5 py-1 text-xs text-mu/70">Drop chats here.</p>}</div></div>}
               </div>
             )
           })}
           </div>}
         </div>
-        <div ref={registerZone('')} className="rounded-lg">
-          <div className="px-2.5 pb-1 text-xs font-medium text-mu">Uncategorized</div>
-          <div className="side-rows">{rows(free, '')}</div>
-          {!free.length && <p className="px-2.5 py-1 text-xs text-mu/70">{!s.chats.length ? 'No chats yet.' : 'No uncategorized chats.'}</p>}
-        </div>
+        {temporary.length > 0 && (
+          <div className="flex flex-col rounded-lg" style={{ maxHeight: tempMaxH }}>
+            <div className="flex shrink-0">{section('temporary', 'Temporary chats', temporary.length)}</div>
+            <div className="side-rows sd-fade-body min-h-0 overflow-y-auto">
+              {tempVisible.map((c) => <Row key={c.id} c={c} mv={mv} dnd={null} container="temporary" index={0} onNavigate={onNavigate} time={timeLeft(c)} />)}
+            </div>
+            {!collapsed.temporary && (tempMore > 0 || tempOpen) && (
+              <button onClick={() => setTempOpen((v) => !v)} aria-expanded={tempOpen} className={cx('shrink-0 rounded-lg px-2.5 text-left text-xs font-medium text-mu hover:bg-surf hover:text-tx', tempVisible.length > 0 ? 'mt-0.5 py-1.5' : 'py-1')}>
+                {tempOpen ? 'Show less' : `Show more (${tempMore})`}
+              </button>
+            )}
+          </div>
+        )}
+        {(free.length > 0 || dragId) && <div ref={registerZone('')}>
+          <div className="flex">{section('recent', 'Recent', free.length)}</div>
+          {(!collapsed.recent || dragId) && <div className="side-rows sd-fade-body">{rows(free, '')}</div>}
+        </div>}
         {!!marks.length && (
           <div>
             <div className="flex items-center justify-between px-2.5 pb-1 text-xs font-medium text-mu">
               <span>Bookmarks</span>
               <span className="tabular-nums">{marks.length}</span>
             </div>
-            <div className="side-rows">
+            <div className="side-rows sd-fade-body">
               {(marksAll ? marks : marks.slice(0, 4)).map((b) => (
                 <div key={b.msgId} className="group flex items-center rounded-lg pr-1 text-sm transition-colors hover:bg-surf">
                   <button onClick={() => jump(b.chatId, b.msgId)} title={`${b.chatTitle}: ${b.text}`} className="side-item flex min-w-0 flex-1 items-start gap-2 px-2.5 text-left">
@@ -750,35 +800,23 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
             )}
           </div>
         )}
-        {temporary.length > 0 && (
-        <div className="flex flex-col rounded-lg" style={{ maxHeight: tempMaxH }}>
-          <div className="shrink-0 px-2.5 pb-1 text-xs font-medium text-mu">Temporary chats</div>
-          <div className="side-rows min-h-0 overflow-y-auto">
-            {tempVisible.map((c) => <Row key={c.id} c={c} mv={mv} del={del} dnd={null} container="temporary" index={0} shift={shiftHeld} onNavigate={onNavigate} time={timeLeft(c)} />)}
-            {!temporary.length && <p className="px-2.5 py-1 text-xs text-mu/70">Nothing here yet.</p>}
-          </div>
-          {(tempMore > 0 || tempOpen) && (
-            <button onClick={() => setTempOpen((v) => !v)} aria-expanded={tempOpen} className={cx('shrink-0 rounded-lg px-2.5 text-left text-xs font-medium text-mu/70 hover:bg-surf hover:text-tx', tempVisible.length > 0 ? 'mt-0.5 py-1.5' : 'py-1')}>
-              {tempOpen ? 'Show less' : `Show more (${tempMore})`}
-            </button>
-          )}
-        </div>
-        )}
         </>)}
         </>
         )}
       </nav>
-      {featOn(s, 'library') && (
-      <div className="space-y-0.5">
-        <div className="px-2.5 pb-1 text-xs font-medium text-mu">Library</div>
-        {library.map(([key, l, I, n]) => (
-          <button key={key} onClick={() => cfg(key)} className={libRow}>
-            <I size={16} className="text-mu transition-colors group-hover:text-tx" /><span className="flex-1 text-left">{l}</span>{n !== null && <span className="text-xs text-mu">{n}</span>}
-          </button>
-        ))}
-      </div>
+      {featOn(s, 'library') && library.length > 0 && (
+        <div className="space-y-0.5">
+          <div className="flex">{section('library', 'Library')}</div>
+          {!collapsed.library && <div className="max-h-[30dvh] overflow-y-auto">
+              {library.map(([key, l, I, n]) => (
+                <button key={key} onClick={() => cfg(key)} className={libRow}>
+                  <I size={16} className="text-mu transition-colors group-hover:text-tx" /><span className="flex-1 text-left">{l}</span>{n !== null && <span className="text-xs text-mu">{n}</span>}
+                </button>
+              ))}
+          </div>}
+        </div>
       )}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 border-t border-bor pt-2">
         <Btn icon={Settings} className="flex-1 justify-start" onClick={() => cfg('overview')}>Settings</Btn>
         <Btn icon={showArchived ? ArchiveRestore : Archive} title={showArchived ? 'Back to chats' : 'Show archived chats'} aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)} />
         <span ref={themeTriggerRef} className="inline-flex"><Btn icon={Palette} title={`Theme: ${THEMES[themeKeyOf(s)]} · Shift-click to cycle`} aria-haspopup="menu" aria-expanded={!!themeMenu} onClick={(e) => {
@@ -820,7 +858,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
       )}
       {menu && (
         <ContextMenu menuRef={projectMenuRef} label="Move chat to a project" onKeyDown={projectMenuKeys} left={Math.min(menu.x, Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 0) - 216))} top={Math.min(menu.y, Math.max(8, (typeof window !== 'undefined' ? window.innerHeight : 0) - (60 + (s.projects.length + 1) * 36)))}>
-          <button role="menuitem" onClick={() => { s.moveChat(menu.id, ''); setMenu(null) }} className={item}><FolderMinus size={16} className="text-mu transition-colors group-hover:text-tx" />Uncategorized</button>
+          <button role="menuitem" onClick={() => { s.moveChat(menu.id, ''); setMenu(null) }} className={item}><FolderMinus size={16} className="text-mu transition-colors group-hover:text-tx" />Recent</button>
           {orderedProjects.map((f) => <button key={f.id} role="menuitem" onClick={() => { s.moveChat(menu.id, f.id); setMenu(null) }} className={item}><Folder size={16} className="text-mu transition-colors group-hover:text-tx" /><span className="truncate">{f.name}</span></button>)}
           {!s.projects.length && <p className="px-2.5 py-2 text-xs text-mu">Create a project first with the project button.</p>}
         </ContextMenu>
