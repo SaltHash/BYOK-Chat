@@ -151,14 +151,24 @@ export type ChatHit = { chatId: string; msgId: string | null; title: boolean; sc
 
 const SNIPPET_RADIUS = 90
 
-function snippetFor(text: string, queryTerms: string[]): { pre: string; match: string; post: string } | null {
+export type SearchScope = 'all' | 'titles' | 'user' | 'assistant'
+
+function messageMatch(text: string, terms: string[]) {
   const lower = text.toLowerCase()
-  let at = -1, term = ''
-  for (const t of queryTerms) {
-    const i = lower.indexOf(t)
-    if (i >= 0 && (at < 0 || i < at)) { at = i; term = t }
+  let at = Infinity, term = '', score = 0
+  for (const t of terms) {
+    let i = lower.indexOf(t)
+    if (i < 0) continue
+    if (i < at) { at = i; term = t }
+    while (i >= 0) {
+      score++
+      i = lower.indexOf(t, i + t.length)
+    }
   }
-  if (at < 0) return null
+  return score ? { text, at, term, score } : null
+}
+
+function snippetFor({ text, at, term }: NonNullable<ReturnType<typeof messageMatch>>) {
   const start = Math.max(0, at - SNIPPET_RADIUS), end = Math.min(text.length, at + term.length + SNIPPET_RADIUS)
   return {
     pre: (start > 0 ? '…' : '') + text.slice(start, at),
@@ -169,36 +179,44 @@ function snippetFor(text: string, queryTerms: string[]): { pre: string; match: s
 
 /** Rank chats for a query: title matches first, then the best message match
  *  per chat (one hit per chat, with a text snippet). Empty query → []. */
-export function searchChats(chats: ChatLike[], query: string, max = 30): ChatHit[] {
-  const q = query.trim()
+export function searchChats(chats: ChatLike[], query: string, max = 30, scope: SearchScope = 'all'): ChatHit[] {
+  const q = query.trim().toLowerCase()
   if (!q) return []
-  const terms = tokenize(q)
-  if (!terms.length) return []
-  const hits: (ChatHit & { at: number })[] = []
+  const terms = [...new Set(tokenize(q))]
+  // Keep exact searches for short terms, symbols and non-Latin text.
+  if (!terms.length) terms.push(q)
+  const hits: (ChatHit & { at: number; titleHit: boolean })[] = []
   chats.forEach((c, at) => {
-    const titleHit = terms.some((t) => c.title.toLowerCase().includes(t))
-    let best: { msgId: string; score: number; snip: { pre: string; match: string; post: string } } | null = null
-    for (const m of c.msgs) {
-      const snip = snippetFor(m.t, terms)
-      if (!snip) continue
-      const score = terms.reduce((s, t) => s + (m.t.toLowerCase().split(t).length - 1), 0)
-      if (!best || score > best.score) best = { msgId: m.id, score, snip }
+    const title = c.title.toLowerCase()
+    const titleHit = (scope === 'all' || scope === 'titles') && terms.some(t => title.includes(t))
+    let best: ReturnType<typeof messageMatch> = null
+    let msgId: string | null = null
+    if (scope !== 'titles') {
+      for (const m of c.msgs) {
+        if (scope !== 'all' && scope !== m.r) continue
+        const match = messageMatch(m.t, terms)
+        if (match && (!best || match.score > best.score)) {
+          best = match
+          msgId = m.id
+        }
+      }
     }
     if (!titleHit && !best) return
+    const snip = best && snippetFor(best)
     const score = (titleHit ? 100 : 0) + (best?.score ?? 0)
     hits.push({
       chatId: c.id,
-      msgId: best?.msgId ?? null,
+      msgId, titleHit,
       title: titleHit && !best,
       score,
-      pre: best?.snip.pre ?? '',
-      match: best?.snip.match ?? (titleHit ? c.title : ''),
-      post: best?.snip.post ?? '',
+      pre: snip?.pre ?? '',
+      match: snip?.match ?? (titleHit ? c.title : ''),
+      post: snip?.post ?? '',
       at,
     })
   })
-  hits.sort((a, b) => b.score - a.score || a.at - b.at)
-  return hits.slice(0, Math.max(1, max)).map(({ at: _at, ...h }) => h)
+  hits.sort((a, b) => Number(b.titleHit) - Number(a.titleHit) || b.score - a.score || a.at - b.at)
+  return hits.slice(0, Math.max(1, max)).map(({ at: _at, titleHit: _titleHit, ...h }) => h)
 }
 
 /* ---- Classifier-decision cache ---- */

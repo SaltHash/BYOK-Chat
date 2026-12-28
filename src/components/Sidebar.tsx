@@ -1,8 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Plus, Clock, PanelLeftClose, Pin, Pencil, Trash2, Server, ListMusic, ScrollText, Terminal, Wrench, Settings, Palette, PanelRight, Folder, FolderPlus, FolderMinus, ChevronRight, Bookmark, Download, Archive, ArchiveRestore, MoreVertical, Check, X, ListChecks, LockKeyhole, Sparkles } from 'lucide-react'
 import { useS, chatMd, dl, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLORS, themeKeyOf, themePatch, DEFAULT_LIBRARY_SHOW, featOn, type Chat, type FeatureId } from '../store'
-import { searchChats } from '../recall'
+import { searchChats, type SearchScope } from '../recall'
 import { sortChatsByActivity, sortProjectsByActivity } from '../projects'
 import { useApprovals } from '../toolApprovals'
 import { useQuestions } from '../questions'
@@ -141,6 +141,13 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   const approvals = useApprovals((q) => q.queue)
   const [clock, setClock] = useState(Date.now())
   const [q, setQ] = useState('')
+  const [scope, setScope] = useState<SearchScope>('all')
+  const k = useDeferredValue(q.trim())
+  const searching = k !== q.trim()
+  const changeQuery = (value: string) => {
+    setQ(value)
+    if (!value.trim()) setScope('all')
+  }
   // Archived chats are kept out of every normal section and only rendered in
   // their own view, so the sidebar stays a to-do list of live conversations.
   const [showArchived, setShowArchived] = useState(false)
@@ -202,12 +209,10 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
     addEventListener('mousedown', f)
     return () => removeEventListener('mousedown', f)
   }, [themeMenu])
-  const k = q.toLowerCase()
-  // Filter and partition in single passes, memoized: the list only changes
-  // when chats or the query change, not on every unrelated store write.
+  // Normal history and ranked search share the same archive boundary.
   const L = useMemo(
-    () => s.chats.filter((c) => (showArchived ? c.archived === true : c.archived !== true) && (!k || c.title.toLowerCase().includes(k) || c.msgs.some((m) => m.t.toLowerCase().includes(k)))),
-    [s.chats, k, showArchived],
+    () => s.chats.filter(c => !!c.archived === showArchived),
+    [s.chats, showArchived],
   )
   // Chats blocked on a permission or a mid-turn question are a to-do list, not
   // history: they sit above Pinned in every normal view. Search keeps its own
@@ -243,9 +248,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
     for (const c of s.chats) if (c.project && !c.pin && !c.temporary && !c.archived) m.set(c.project, (m.get(c.project) ?? 0) + 1)
     return m
   }, [s.chats])
-  // Ranked message search (BM25): one hit per chat with a text snippet.
-  // Jump-to-message sets flashMsg, which Chat highlights and scrolls to.
-  const hits = useMemo(() => (k ? searchChats(s.chats.filter((c) => (showArchived ? c.archived === true : c.archived !== true)), q, 30) : []), [s.chats, q, k, showArchived])
+  const hits = useMemo(() => k ? searchChats(L, k, 30, scope) : [], [L, k, scope])
   const jump = (chatId: string, msgId: string | null) => {
     s.patch({ chat: chatId, flashMsg: msgId, activeProject: '' }); onNavigate()
   }
@@ -602,11 +605,32 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         </button>
         <Btn icon={PanelLeftClose} title="Hide sidebar" onClick={toggle} />
       </div>
-      <SearchInput value={q} set={setQ} label="Search titles and messages" placeholder="Search titles and messages" />
+      <SearchInput value={q} set={changeQuery} clear label="Search titles and messages"
+        placeholder={showArchived ? 'Search archived chats' : 'Search chats'}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape' && q) {
+            e.stopPropagation()
+            changeQuery('')
+          } else if (e.key === 'Enter' && hits[0] && !searching) {
+            e.preventDefault()
+            jump(hits[0].chatId, hits[0].msgId)
+          }
+        }} />
       <nav ref={navRef} aria-label="Chats" data-dnd-scroll="" className="-mx-1 flex-1 space-y-3 overflow-y-auto px-1">
         {k ? (
-          <div>
-            <div className="px-2.5 pb-1 text-xs font-medium text-mu">{hits.length ? `Top matches (${hits.length})` : 'No matches'}</div>
+          <div aria-busy={searching}>
+            <div role="group" aria-label="Search in" className="mb-3 flex flex-wrap gap-1 rounded-xl bg-surf/60 p-1">
+              {([['all', 'All'], ['titles', 'Titles'], ['user', 'You'], ['assistant', 'Replies']] as const).map(([key, label]) =>
+                <button key={key} type="button" aria-pressed={scope === key} onClick={() => setScope(key)}
+                  className={cx('min-h-8 flex-1 rounded-lg px-1.5 text-xs font-medium transition-colors',
+                    scope === key ? 'bg-hov text-tx' : 'text-mu hover:text-tx')}>{label}</button>
+              )}
+            </div>
+            <div role="status" className="px-2.5 pb-1 text-xs font-medium text-mu">
+              {hits.length ? `Top matches (${hits.length})` : 'No matches'}
+            </div>
+            {!hits.length && scope !== 'all' && <button className="px-2.5 py-2 text-sm text-ac hover:underline" onClick={() => setScope('all')}>Search all fields</button>}
             <div className="side-rows">{hits.map((h) => {
               const c = s.chats.find((x) => x.id === h.chatId)
               if (!c) return null
@@ -616,7 +640,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
                     {c.pin ? <Pin size={13} className="shrink-0 text-ac" /> : <span aria-hidden="true" className="size-[13px] shrink-0" />}
                     <span className="fade-name font-medium">{c.title}</span>
                   </span>
-                  {(h.pre || h.match) && (
+                  {!h.title && (h.pre || h.match) && (
                     <span className="mt-1 block truncate text-xs text-mu">{h.pre}<mark className="rounded-sm bg-ac/25 px-0.5 text-tx">{h.match}</mark>{h.post}</span>
                   )}
                 </button>
@@ -630,7 +654,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
           <div ref={registerZone('archived')}>
             <div className="px-2.5 pb-1 text-xs font-medium text-mu">Archived chats</div>
             <div className="side-rows">{rows(L, 'archived')}</div>
-            {!L.length && <p className="px-2.5 py-2 text-sm text-mu">{k ? 'No archived chats match.' : 'No archived chats. Use the archive button on a chat to move it here.'}</p>}
+            {!L.length && <p className="px-2.5 py-2 text-sm text-mu">No archived chats. Use the archive button on a chat to move it here.</p>}
           </div>
         ) : (<>
         {!!needs.length && (
@@ -668,11 +692,9 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
           {orderedProjects.length > 0 && <div className="side-rows">
           {orderedProjects.map((f) => {
             const l = sortChatsByActivity(L.filter((c) => c.project === f.id && !c.pin), activitySort)
-            if (k && !l.length) return null
             // Projects stay collapsed unless they are the context the reader is
             // in: the open project home, or a chat that belongs to the project.
-            // Search temporarily reveals every matching project.
-            const o = !!k || s.activeProject === f.id || s.chats.find((c) => c.id === s.chat)?.project === f.id
+            const o = s.activeProject === f.id || s.chats.find((c) => c.id === s.chat)?.project === f.id
             const active = s.activeProject === f.id
             return (
               <div key={f.id} ref={registerZone(f.id)} className="rounded-lg">
@@ -702,7 +724,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
         <div ref={registerZone('')} className="rounded-lg">
           <div className="px-2.5 pb-1 text-xs font-medium text-mu">Uncategorized</div>
           <div className="side-rows">{rows(free, '')}</div>
-          {!free.length && <p className="px-2.5 py-1 text-xs text-mu/70">{!s.chats.length ? 'No chats yet.' : k ? 'No chats match.' : 'No uncategorized chats.'}</p>}
+          {!free.length && <p className="px-2.5 py-1 text-xs text-mu/70">{!s.chats.length ? 'No chats yet.' : 'No uncategorized chats.'}</p>}
         </div>
         {!!marks.length && (
           <div>
