@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { linkifyCitations } from './citations.ts'
 import Rich from './components/Rich.tsx'
 
 const render = (t) => renderToStaticMarkup(createElement(Rich, { t }))
@@ -76,5 +77,15 @@ test('katex renders real math without errors', async () => {
     const out = katex.renderToString(expr, { throwOnError: false, strict: 'ignore' })
     assert.match(out, /class="katex"/, expr)
     assert.ok(!out.includes('katex-error'), expr)
+  }
+})
+
+test('live and finished citations use the same source pills even with word fades', () => {
+  const sources = [{ citeId: 'S1', url: 'https://one.example/a', title: 'First source', host: 'one.example' }]
+  for (const live of [true, false]) {
+    const t = linkifyCitations('**Answer** [S1]. More [S1](https://one.example/a).', sources)
+    const html = renderToStaticMarkup(createElement(Rich, { t, live, fade: live ? 300 : 0, cites: { sources } }))
+    assert.equal(html.match(/Jump to source S1:/g)?.length, 2, html)
+    assert.match(html, /<strong>/)
   }
 })

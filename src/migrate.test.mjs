@@ -133,3 +133,9 @@ test('v41 retires the alternate layout, floating style and old display type', ()
   assert.equal(prefs.stylePreset, 'modern')
   assert.deepEqual(prefs.fontOverrides, { mono: 'DM Mono' })
 })
+
+test('v42 keeps inline pricing independent of endpoint price controls', () => {
+  const { prefs } = migratePersisted({ prefs: { showModelPricing: true } }, 41)
+  assert.equal(prefs.showPickerPricing, false)
+  assert.equal(prefs.showModelPricing, true)
+})

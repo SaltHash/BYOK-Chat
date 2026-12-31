@@ -93,3 +93,12 @@ test('a resumed run seeds citation ids so new sources continue after the old one
   assert.equal(dup.idFor('https://a.example/'), 'S2')
   assert.equal(dup.idFor('https://b.example/'), 'S3')
 })
+
+test('citation handling preserves code, unfinished fences and Markdown indentation', () => {
+  const sources = [{ citeId: 'S1', url: 'https://one.example/a', title: 'First' }]
+  const example = 'Code `[S1]`\n\n~~~js\n  [S1]\n~~~\n\n```js\n    [S1]'
+  assert.equal(c.linkifyCitations(example, sources), example)
+  assert.equal(c.stripCitations(example), example)
+  assert.deepEqual(c.extractCitedIds(example), [])
+  assert.equal(c.stripCitations('Claim [S1]\n  - nested'), 'Claim\n  - nested')
+})

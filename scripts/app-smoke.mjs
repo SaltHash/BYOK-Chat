@@ -103,13 +103,13 @@ try {
     await search.fill('no-such-model')
     await page.getByText('Clear search and filters').click()
     await search.fill('local demo 128k')
-    await page.getByRole('button', { name: 'Details for Demo stream' }).click()
-    await page.getByText('128K context', { exact: false }).first().waitFor()
-    await page.locator('button[aria-pressed]').filter({ hasText: 'Demo stream' }).click()
+    const demo = page.locator('button[aria-pressed]').filter({ hasText: 'Demo stream' })
+    if (!(await demo.getAttribute('title'))?.includes('128K context')) throw Error('Missing model context')
+    await demo.click()
     await search.waitFor({ state: 'detached' })
 
     await composer.click()
-    await composer.fill('Say hello from the smoke test')
+    await composer.fill('Say hello from the smoke test\n\n```js\n' + 'const value = 1\n'.repeat(100) + '```')
     await page.getByTitle('Send', { exact: true }).click()
 
     // The demo calls real local tools mid-reply, then writes the follow-up.
@@ -121,6 +121,22 @@ try {
     // The user's own message is on screen too, so this is not a stale reply.
     await page.getByText('Say hello from the smoke test', { exact: false }).first()
       .waitFor({ timeout: 10_000 })
+
+    // Scroll inside a long code sample, then check both header hit targets.
+    const head = page.locator('.chat-scroll .code-head').first()
+    await head.waitFor()
+    await head.evaluate(el => el.scrollIntoView({ block: 'start' }))
+    await page.locator('.chat-scroll').evaluate(el => el.scrollTop += 300)
+    await page.waitForFunction(() => {
+      const bar = document.querySelector('#conversation > header').getBoundingClientRect()
+      const code = document.querySelector('.chat-scroll .code-head').getBoundingClientRect()
+      return Math.abs(code.top - bar.bottom) < 2
+    }, null, { timeout: 3000 })
+    if (!await page.locator('#conversation > header').evaluate(el => {
+      const left = el.firstElementChild.getBoundingClientRect()
+      const right = el.lastElementChild.getBoundingClientRect()
+      return document.elementFromPoint((left.right + right.left) / 2, el.getBoundingClientRect().top + 15)?.closest('.chat-scroll') != null
+    })) throw Error('Top bar blocks the transcript')
 
     // Scope the same query to each side of the conversation.
     const history = page.getByLabel('Search titles and messages')

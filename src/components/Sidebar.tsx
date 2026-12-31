@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Plus, Clock, PanelLeftClose, Pin, Pencil, Trash2, Server, ListMusic, ScrollText, Terminal, Wrench, Settings, Palette, PanelRight, Folder, FolderPlus, FolderMinus, ChevronDown, ChevronRight, Bookmark, Download, Archive, ArchiveRestore, Ellipsis, Check, X, ListChecks, LockKeyhole, Sparkles } from 'lucide-react'
+import { PanelLeftClose, Pin, Pencil, Trash2, Server, ListMusic, ScrollText, Terminal, Wrench, Settings, Palette, PanelRight, Folder, FolderPlus, FolderMinus, ChevronRight, Bookmark, Download, Archive, ArchiveRestore, Ellipsis, Check, X, ListChecks, LockKeyhole, Sparkles } from 'lucide-react'
 import { useS, chatMd, dl, THEMES, DARK_THEMES, LIGHT_THEMES, THEME_COLORS, themeKeyOf, themePatch, DEFAULT_LIBRARY_SHOW, featOn, type Chat, type FeatureId } from '../store'
 import { searchChats, type SearchScope } from '../recall'
 import { chatsByProject, sortChatsByActivity, sortProjectsByActivity } from '../projects'
@@ -11,6 +11,7 @@ import { bookmarkEntries } from '../bookmarks'
 import { clampSidebarWidth } from '../layout'
 import { focusComposer, useResolvedMode, useShiftHeld } from '../hooks'
 import { Btn, Confirm, ContextMenu, Input, Item, SearchInput, cx, useMenuNav } from './ui'
+import { NewChatButton } from './NewChatButton'
 import { ProjectModal } from './ProjectModal'
 import { NeedsYouTray } from './NeedsYou'
 import { DndPlaceholder, DndLiveRegion, showDragOverlay, moveDragOverlay, hideDragOverlay, measureBox, DND_ACTIVATION_PX, useFlipAnimate, restDocTop, pointerDocY, edgeScroll } from './dnd'
@@ -26,40 +27,6 @@ function SectionToggle({ label, expanded, toggle, count }: { label: string; expa
       <ChevronRight size={13} className={cx('motion-safe:transition-transform', expanded && 'rotate-90')} />
       {!expanded && count !== undefined && <span className="ml-auto tabular-nums">{count}</span>}
     </button>
-  )
-}
-
-function NewChatButton({ temporary, start }: { temporary: boolean; start: (temporary: boolean) => void }) {
-  const [open, setOpen] = useState(false)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-  const keys = useMenuNav(open, menu, () => setOpen(false), () => trigger.current?.focus())
-  useEffect(() => {
-    if (!open) return
-    const dismiss = (e: PointerEvent) => {
-      if (e.target instanceof Node && !trigger.current?.contains(e.target) && !menu.current?.contains(e.target)) setOpen(false)
-    }
-    window.addEventListener('pointerdown', dismiss)
-    return () => window.removeEventListener('pointerdown', dismiss)
-  }, [open])
-  const choose = (temp: boolean) => { setOpen(false); start(temp) }
-  const Icon = temporary ? Clock : Plus
-  return (
-    <div className="relative flex min-w-0 flex-1 items-center rounded-lg bg-ac text-acx">
-      <button onClick={() => choose(temporary)} title={temporary ? 'New temporary chat' : 'New chat'}
-        className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-l-lg px-2.5 text-sm font-semibold hover:bg-acx/10">
-        <Icon size={17} /><span className="truncate">New chat</span>
-      </button>
-      <span className="h-4 w-px bg-acx/30" />
-      <button ref={trigger} aria-label="Choose chat type" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="grid size-10 place-items-center rounded-r-lg hover:bg-acx/10"><ChevronDown size={16} /></button>
-      {open && (
-        <div ref={menu} role="menu" aria-label="Chat type" onKeyDown={keys} className="menu-surface absolute left-0 top-full z-30 mt-1 w-full min-w-44 rounded-xl bg-surf p-1.5 text-tx">
-          <Item role="menuitem" icon={Plus} onClick={() => choose(false)}>Regular chat</Item>
-          <Item role="menuitem" icon={Clock} onClick={() => choose(true)}>Temporary chat</Item>
-        </div>
-      )}
-    </div>
   )
 }
 
@@ -137,10 +104,10 @@ function RowBody({ c, mv, dnd, container, index, onNavigate, time }: RowProps) {
   return (
     <div ref={dnd ? dnd.register(c.id) : undefined} data-chat-row={c.id}
       title={dnd ? 'Drag to move to a project' : finished ? 'Finished while you were away' : busy ? 'Replying in the background' : undefined}
-      className={cx('side-row group relative flex items-center rounded-lg pr-1 text-sm transition-colors', dnd && 'dnd-handle cursor-grab', selected ? 'bg-ac/15 font-medium text-tx' : 'text-tx/90 hover:bg-surf hover:text-tx', dragging && 'opacity-25')}>
+      className={cx('side-row group relative flex items-center rounded-lg pr-1 text-sm transition-colors', dnd && 'dnd-handle cursor-grab', selected ? 'bg-hov font-medium text-tx' : 'text-tx/90 hover:bg-surf hover:text-tx', dragging && 'opacity-25')}>
       {ed ? <Name v={c.title} save={(t) => useS.getState().rename(c.id, t)} done={() => setEd(false)} /> : (
         <button {...dragProps} onDoubleClick={() => setEd(true)} onClick={() => { useS.getState().patch({ chat: c.id, activeProject: '' }); onNavigate() }} aria-current={selected ? 'page' : undefined} className="side-item flex min-w-0 flex-1 items-center gap-2.5 px-2.5 text-left">
-          {c.pin && <Pin size={15} className="shrink-0 text-ac" />}
+          {c.pin && <Pin size={15} className="shrink-0 text-mu" />}
           <span className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="fade-name">{c.title}{c.temporary && container !== 'temporary' ? ' · temporary' : ''}</span>
             {/* The visual marks live on the row's left edge, below; these stay
@@ -634,7 +601,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
   return (
     <aside ref={asideRef} aria-label="Chats and projects" style={{ width: safeWidth, maxWidth: '90vw', padding: 'var(--ui-side-pad)', gap: 'var(--ui-side-gap)' }} className="side-shell sd-fade-body z-20 flex min-w-0 shrink-0 flex-col bg-side max-md:fixed max-md:inset-y-0 max-md:left-0">
       <div className="flex items-center gap-2">
-        <NewChatButton temporary={!!s.prefs.temporaryByDefault} start={startChat} />
+        <NewChatButton className="min-w-0 flex-1" start={startChat} />
         <Btn icon={PanelLeftClose} title="Hide sidebar" onClick={toggle} />
       </div>
       <SearchInput value={q} set={changeQuery} clear label="Search titles and messages"
@@ -669,7 +636,7 @@ export function Sidebar({ open, toggle, cfg, width = 288 }: { open: boolean; tog
               return (
                 <button key={h.chatId} onClick={() => jump(h.chatId, h.msgId)} className={cx('side-item block w-full rounded-lg px-2.5 text-left text-sm transition-colors hover:bg-surf', s.chat === h.chatId && 'bg-hov')}>
                   <span className="flex items-center gap-2">
-                    {c.pin ? <Pin size={13} className="shrink-0 text-ac" /> : <span aria-hidden="true" className="size-[13px] shrink-0" />}
+                    {c.pin ? <Pin size={13} className="shrink-0 text-mu" /> : <span aria-hidden="true" className="size-[13px] shrink-0" />}
                     <span className="fade-name font-medium">{c.title}</span>
                   </span>
                   {!h.title && (h.pre || h.match) && (

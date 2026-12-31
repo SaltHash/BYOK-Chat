@@ -146,7 +146,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
   const replyTime = replyDuration(m)
   const showSpeed = replyStats.includes('tps') && m.tps != null
   const showTokens = replyStats.includes('tokens') && replyTokens > 0
-  const showTime = replyStats.includes('time') && replyTime > 0
+  const showTime = replyStats.includes('time') && replyTime > 0 && !(m.log && prefs.showLog)
   const replyCost = replyStats.includes('cost') ? messageCostOf(eps, m.log) : null
   const title = replyTitle(m, prefs.replyModelLabel ?? 'name', eps)
   /* The line under a reply reads as a record of the work — "Worked for 1.2 s"
@@ -182,13 +182,20 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
   useLayoutEffect(() => {
     applySearchHighlights(contentRef.current, searchQuery, searchOpen)
   }, [searchQuery, searchOpen, citedText, m.id])
+  const citationTimers = useRef<number[]>([])
+  useEffect(() => () => citationTimers.current.forEach(id => window.clearTimeout(id)), [])
+  const latestText = useRef(displayText)
+  useLayoutEffect(() => { latestText.current = displayText }, [displayText])
   const openCite = useCallback((citeId: string) => {
     setSrcOpen(true)
     setSrcFlash(citeId.toUpperCase())
-    setSrcClaim(claimForCitation(displayText, citeId))
-    window.setTimeout(() => scrollToSource(m.id, citeId), 60)
-    window.setTimeout(() => setSrcFlash((v) => (v === citeId.toUpperCase() ? null : v)), 1800)
-  }, [m.id, displayText])
+    setSrcClaim(claimForCitation(latestText.current, citeId))
+    citationTimers.current.forEach(id => window.clearTimeout(id))
+    citationTimers.current = [
+      window.setTimeout(() => scrollToSource(m.id, citeId), 60),
+      window.setTimeout(() => setSrcFlash(null), 1800),
+    ]
+  }, [m.id])
   // Stable identity: `cites` feeds the memoized markdown renderer, so a fresh
   // object here would re-parse this message's whole body on every render.
   const cites = useMemo(() => searchPrefs?.citeStyle === 'links' || searchPrefs?.citeStyle === 'off' || !sources.length ? undefined : {
@@ -342,7 +349,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
               {(m.t || hasTrail || !!(liveChunks && liveChunks.length) || !!(blocks && blocks.length)) && (
                 <div ref={contentRef} className={cx('inline', arrivalFade > 0 && !arrivalSpans && 'sd-fade-body')} style={arrivalFade > 0 ? ({ '--sd-fade-ms': `${arrivalFade}ms` } as CSSProperties) : undefined}>
                   {liveChunks && liveChunks.length ? (
-                    <LiveReply mid={m.id} chunks={liveChunks} rounds={m.toolRounds} cites={cites} busy={busy} />
+                    <LiveReply mid={m.id} chunks={liveChunks} rounds={m.toolRounds} cites={cites} sources={sources} citeOff={searchPrefs?.citeStyle === 'off'} busy={busy} />
                   ) : blocks ? (
                     <ReplyBlockView blocks={blocks} cites={cites} sources={sources} citeOff={searchPrefs?.citeStyle === 'off'} />
                   ) : hasTrail ? (
@@ -413,7 +420,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
               aria-expanded={log}
               onClick={() => setLog(!log)}
               title={log ? 'Hide the steps behind this answer' : 'Show the steps behind this answer'}
-              className="-ml-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-mu/70 transition-colors hover:bg-surf hover:text-tx focus-visible:bg-surf focus-visible:text-tx"
+              className="-ml-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-mu transition-colors hover:bg-surf hover:text-tx focus-visible:bg-surf focus-visible:text-tx"
             >
               {workedLabel}
               <ChevronRight size={12} className={cx('shrink-0 transition-transform', log && 'rotate-90')} aria-hidden="true" />
@@ -548,7 +555,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
 
       {/* Sources drawer: below workspaces, above the message options.
         Hidden for research runs — sources live in the report side panel. */}
-      {!m.err && !hideBody && !afterHidden && (
+      {!m.err && !hideBody && (!afterHidden || srcOpen) && (
         <SourcesPanel
           msgId={m.id}
           text={displayText}
@@ -563,21 +570,17 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
       )}
       {!afterHidden && last && (m.toolRounds ?? []).length > 0 && <MessageActions calls={(m.toolRounds ?? []).flatMap((round) => round.calls)} />}
       {!afterHidden && !m.err && (showSpeed || showTokens || showTime || !!replyCost) && (
-        <div aria-label="Reply details" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mu opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        <div aria-label="Reply details" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-mu">
           {showSpeed && <span title="Generation speed">{m.tps!.toLocaleString(undefined, { maximumFractionDigits: 1 })} tok/s</span>}
           {showTokens && <span title="Output tokens">{replyTokens.toLocaleString()} tokens</span>}
           {/* The meta line under the reply already states the duration when the
               process log is on, so the hover row does not repeat it. */}
-          {showTime && !(m.log && prefs.showLog && replyTime > 0) && <span title="Total response time">{fmtDuration(replyTime)}</span>}
+          {showTime && <span title="Total response time">{fmtDuration(replyTime)}</span>}
           {replyCost && <span title={`Message cost: ${exactCost(replyCost.total)} · ${replyCost.estimated ? 'estimated from endpoint pricing' : 'reported by the provider'}`}>{replyCost.estimated ? '≈ ' : ''}{formatCost(replyCost.total)}</span>}
         </div>
       )}
-      {/* The variant picker and path arrows are useful information, but they
-        used to pin the whole row open for any reply with alternates or a path,
-        so its buttons stayed on screen after the pointer left — unlike every
-        other reply, and unlike the reply details above. Only the explicit
-        "always show message actions" setting keeps the row visible now. */}
-      {!afterHidden && <div className={cx('reply-actions flex flex-wrap items-center gap-0.5 transition-opacity', prefs.alwaysShowActions ? '' : 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100')}>
+      {/* Keep an active delete confirmation visible when the pointer leaves. */}
+      {!afterHidden && <div role="group" aria-label="Reply actions" className={cx('reply-actions message-actions flex flex-wrap items-center gap-0.5 transition-opacity', !prefs.alwaysShowActions && !confirmDel && 'auto-hide')}>
         {prefs.showReplyPicker !== false && m.alts && m.alts.length > 1 && !busy && (
           <>
             <Btn sm icon={ChevronLeft} title="Previous reply" disabled={(m.ai ?? 0) < 1} onClick={() => useS.getState().variant(m.id, (m.ai ?? 0) - 1)} />
@@ -585,14 +588,14 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
             <Btn sm icon={ChevronRight} title="Next reply" disabled={(m.ai ?? 0) >= m.alts.length - 1} onClick={() => useS.getState().variant(m.id, (m.ai ?? 0) + 1)} />
           </>
         )}
-        {prefs.showCopyAction !== false && <Btn icon={ok ? Check : Copy} title="Copy with formatting — Shift-click for Markdown, Ctrl/Cmd-click for plain text" onClick={(e) => copyReply(e.shiftKey ? 'markdown' : e.ctrlKey || e.metaKey ? 'plain' : 'rich')} />}
+        {prefs.showCopyAction !== false && <Btn sm icon={ok ? Check : Copy} title="Copy with formatting — Shift-click for Markdown, Ctrl/Cmd-click for plain text" onClick={(e) => copyReply(e.shiftKey ? 'markdown' : e.ctrlKey || e.metaKey ? 'plain' : 'rich')} />}
         {/* An already pinned reply keeps its unpin control even when the pin
             button is turned off, so pinning is always reversible. */}
         {(prefs.showPinAction === true || m.pin === true) && !m.err && !hideBody && (
-          <Btn icon={m.pin ? PinOff : Pin} title={m.pin ? 'Unpin this reply (it stays in the model context until unpinned)' : 'Pin this reply (shown under the header and kept in the model context)'} className={m.pin ? 'text-ac' : undefined} onClick={() => useS.getState().pinMsg(m.id)} />
+          <Btn sm icon={m.pin ? PinOff : Pin} title={m.pin ? 'Unpin this reply (it stays in the model context until unpinned)' : 'Pin this reply (shown under the header and kept in the model context)'} className={m.pin ? 'text-ac' : undefined} onClick={() => useS.getState().pinMsg(m.id)} />
         )}
         {prefs.showBookmarkAction === true && !hideBody && !m.err && (
-          <Btn
+          <Btn sm
             icon={Bookmark}
             title={bookmarked ? 'Remove this reply from bookmarks' : 'Bookmark this reply (listed in the sidebar)'}
             aria-pressed={bookmarked}
@@ -601,13 +604,13 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
           />
         )}
         {voiceOn({ features }) && speechAvailable() && !hideBody && !m.err && !!displayText.trim() && (
-          <Btn icon={Volume2} title="Read aloud" onClick={() => speak(displayText, normVoice(useS.getState().voicePrefs))} />
+          <Btn sm icon={Volume2} title="Read aloud" onClick={() => speak(displayText, normVoice(useS.getState().voicePrefs))} />
         )}
         <PathSwitch anchor={m.id} />
         {prefs.showRetryAction !== false && !m.err && (last
-          ? <Btn icon={RefreshCw} title="Regenerate" onClick={() => useS.getState().regen()} />
-          : <Btn icon={RefreshCw} title="Regenerate this reply — the current one stays reachable from the path arrows" onClick={() => useS.getState().regenAt(m.id)} />)}
-        {prefs.showBranchAction === true && <Btn icon={GitBranch} title="Start a new path from here — this thread stays reachable from the path arrows" onClick={() => useS.getState().branch(m.id)} />}
+          ? <Btn sm icon={RefreshCw} title="Regenerate" onClick={() => useS.getState().regen()} />
+          : <Btn sm icon={RefreshCw} title="Regenerate this reply — the current one stays reachable from the path arrows" onClick={() => useS.getState().regenAt(m.id)} />)}
+        {prefs.showBranchAction === true && <Btn sm icon={GitBranch} title="Start a new path from here — this thread stays reachable from the path arrows" onClick={() => useS.getState().branch(m.id)} />}
         {prefs.showDeleteAction !== false && (confirmDel ? (
           <>
             <span className="px-1 text-xs text-er">Delete?</span>
@@ -615,7 +618,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
             <Btn sm icon={X} title="Cancel delete" onClick={() => setConfirmDel(false)} />
           </>
         ) : (
-          <Btn icon={Trash2} title="Delete" onClick={() => setConfirmDel(true)} />
+          <Btn sm icon={Trash2} title="Delete reply" onClick={() => setConfirmDel(true)} />
         ))}
       </div>}
     </div>
@@ -957,7 +960,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
     const b = box.current
     const el = document.getElementById(`msg-${mid}`)
     if (!b || !el) return
-    b.scrollTop = el.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 10
+    b.scrollTop = el.getBoundingClientRect().top - (b.parentElement ?? b).getBoundingClientRect().top + b.scrollTop - 10
   }
   const reveal = (mid: string) => {
     const i = c?.msgs.findIndex((m) => m.id === mid) ?? -1
@@ -1167,7 +1170,7 @@ export function Chat({ side, toggle, cfg, pal }: { side: boolean; toggle: () => 
           )}
           {/* A temporary chat's own floor carries the faint dotted grid; no
               other chat does, so the two canvases never look alike. */}
-          <div ref={box} onScroll={(e) => { if (quote) setQuote(null); onScrollBox(e) }} onMouseUp={captureQuote} className="absolute inset-0 overflow-y-auto overflow-x-auto" style={{ paddingBottom: bottomPad }}>
+          <div ref={box} onScroll={(e) => { if (quote) setQuote(null); onScrollBox(e) }} onMouseUp={captureQuote} className="chat-scroll absolute inset-x-0 bottom-0 overflow-auto" style={{ paddingBottom: bottomPad, ...(pinned && { '--bar-height': '0px' }) }}>
             {c && c.msgs.length ? (() => {
               const renderRow = (m: Msg, at: number) => {
                 if (revertIdx < 0 || at <= revertIdx) {

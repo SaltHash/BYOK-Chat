@@ -264,6 +264,7 @@ export const SETTING_LINKS: SettingLink[] = [
   { tab: 'chats', anchor: 'prompt-recall', title: 'Prompt recall (↑ / ↓)', keywords: 'prompt recall arrows up down history composer edges anytime empty off sent messages' },
   { tab: 'chats', anchor: 'auto-title', title: 'Auto-generate chat names', keywords: 'auto title chat names concise' },
   { tab: 'chats', anchor: 'temporary-default', title: 'New chats are temporary by default', keywords: 'temporary default retention expires' },
+  { tab: 'look', anchor: 'model-picker-pricing', title: 'Show inline pricing', keywords: 'model picker composer input output prices cost per million tokens' },
   { tab: 'look', anchor: 'model-picker-labels', title: 'Model picker labels', keywords: 'model picker primary secondary name id provider' },
   { tab: 'look', anchor: 'model-picker-labels-secondary', title: 'Model picker secondary label', keywords: 'model picker secondary label provider name id none' },
   { tab: 'look', anchor: 'chat-width', title: 'Message width', keywords: 'narrow standard wide conversation column' },

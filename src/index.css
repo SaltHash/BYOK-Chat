@@ -129,7 +129,14 @@ html[data-contrast] body {
 /* Code blocks follow the spacing tokens; the utilities inside Rich.tsx stay as
  * fallbacks and are overridden at higher specificity here. */
 .md pre { padding: var(--ui-code-pad-y) var(--ui-code-pad-x) !important; }
-.code-head { padding: var(--ui-code-head-pad-y) var(--ui-code-head-pad-x) !important; }
+/* Let the transcript scroll through the open space between header controls.
+ * A matching spacer keeps the first message and scroll targets clear. */
+.chat-scroll {
+  top: calc(-1 * var(--bar-height, 0px));
+  scroll-padding-top: var(--bar-height, 0px);
+}
+.chat-scroll::before { content: ''; display: block; height: var(--bar-height, 0px); }
+.code-head { top: var(--bar-height, 0px); padding: var(--ui-code-head-pad-y) var(--ui-code-head-pad-x) !important; }
 
 /* A code block scrolls as one piece: the gutter and the code live in the same
  * container, so neither can scroll independently of the other. */
@@ -907,6 +914,12 @@ span.sd-fade { display: inline-block; }
 }
 .chat-transcript [data-msg-role="user"] {
   margin-bottom: max(-1.25rem, calc(-.65 * var(--ui-msg-gap)));
+}
+@media (hover: hover) and (pointer: fine) {
+  .msg-row:not(:hover):not(:focus-within) .message-actions.auto-hide { opacity: 0; }
+}
+@media (pointer: coarse) {
+  .message-actions button { min-width: 2.25rem; min-height: 2.25rem; }
 }
 .chat-transcript .reply-actions {
   margin-left: -.25rem;

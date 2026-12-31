@@ -2,6 +2,8 @@
  * sources, then turn the model's [S1] / [Source S1] / [S2, S8] tokens into real links.
  * Pure + unit-testable; no DOM, no store imports. */
 
+import { splitFences, inlineCode } from './streamSplit'
+
 export type CiteSource = {
   citeId: string
   title: string
@@ -225,13 +227,22 @@ export function mergeSources(...lists: ({ citeId: string; title: string; url: st
   return [...byId.values()].sort((a, b) => Number(a.citeId.slice(1)) - Number(b.citeId.slice(1)))
 }
 
+/* Never turn sample markers into links or change indentation in code. */
+function citationProse(text: string, transform: (prose: string) => string, keepCode = true) {
+  const code = (part: string) => keepCode ? part : '\n'
+  return splitFences(text).map((block, i) => i % 2 ? code(block)
+    : block.split(inlineCode).map((part, j) => j % 2 ? code(part) : transform(part)).join('')
+  ).join('')
+}
+
 /* Citation ids referenced by rendered text: [S1], [Source S1], [S1](url),
  * plus grouped forms like [S2, S8], [S1; S2], [Sources S1, S2]. */
 export function extractCitedIds(text: string): string[] {
   const ids = new Set<string>()
   const re = /\[(?:Sources? )?([^\]\n]{1,80})\](?:\([^)]*\))?/gi
   let m: RegExpExecArray | null
-  while ((m = re.exec(String(text ?? '')))) {
+  const prose = citationProse(text, part => part, false)
+  while ((m = re.exec(prose))) {
     const inner = m[1] ?? ''
     if (!/S\d+/i.test(inner)) continue
     // Only treat the bracket as a citation when its contents are ids plus
@@ -267,7 +278,11 @@ export function linkifyCitations(text: string, sources: CiteSource[]): string {
     const s = byId.get(id.toUpperCase())
     return s ? `[${s.citeId}](${s.url} "${s.title.replace(/"/g, "'")}")` : null
   }
-  return repairBrokenCitationLinks(String(text ?? ''), linkOf).replace(/([ \t]+|&nbsp;|\u00a0)?\[(?:Sources? )?([^\]\n]{1,80})\](?!\()/gi, (full, sp: string, inner: string) => {
+  return citationProse(text, part => linkifyProse(part, linkOf))
+}
+
+function linkifyProse(text: string, linkOf: (id: string) => string | null) {
+  return repairBrokenCitationLinks(text, linkOf).replace(/([ \t]+|&nbsp;|\u00a0)?\[(?:Sources? )?([^\]\n]{1,80})\](?!\()/gi, (full, sp: string, inner: string) => {
     if (!/S\d+/i.test(inner)) return full
     const stripped = String(inner)
       .replace(/sources?/gi, '')
@@ -291,7 +306,11 @@ export function linkifyCitations(text: string, sources: CiteSource[]): string {
 /* Remove bare [S1] / [Source S1] / [S2, S8] tokens for the citations-off
  * setting. Already-linked [S1](…) is left alone. */
 export function stripCitations(text: string): string {
-  return String(text ?? '').replace(/([ \t]+|&nbsp;|\u00a0)?\[(?:Sources? )?([^\]\n]{1,80})\](?!\()/gi, (full, sp: string, inner: string) => {
+  return citationProse(text, stripProse)
+}
+
+function stripProse(text: string) {
+  return text.replace(/([ \t]+|&nbsp;|\u00a0)?\[(?:Sources? )?([^\]\n]{1,80})\](?!\()/gi, (full, sp: string, inner: string) => {
     if (!/S\d+/i.test(inner)) return full
     const stripped = String(inner)
       .replace(/sources?/gi, '')
@@ -301,7 +320,7 @@ export function stripCitations(text: string): string {
     if (stripped !== '') return full
     // Drop the token plus one preceding space to avoid double spaces.
     return ''
-  }).replace(/ {2,}/g, ' ').replace(/ \n/g, '\n')
+  })
 }
 
 /* ---- copying ----

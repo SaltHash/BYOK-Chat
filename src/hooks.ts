@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { THEME_COLORS, THEME_COLOR_KEYS, themeKeyOf, themeCustomOf, themeFamilyOf, themeModeOf, resolveThemeMode, systemPrefersDark, type ThemeMode, type ResolvedMode } from './store'
 import { clampSidebarWidth, clampWidgetWidth, roundFrac } from './layout'
 import { normDensity, normStylePreset, spacingVars, type SpacingOverrides } from './style'
@@ -189,4 +189,23 @@ export function usePanelResize() {
       s.patch({ prefs: { ...s.prefs, [key]: next } })
     })
   }
+}
+
+/** Keep sticky code controls clear of the actual bar, including custom spacing. */
+export function useHeaderHeight() {
+  const ref = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const bar = ref.current
+    const host = bar?.parentElement
+    if (!bar || !host) return
+    const measure = () => host.style.setProperty('--bar-height', bar.offsetHeight + 'px')
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => {
+      observer.disconnect()
+      host.style.removeProperty('--bar-height')
+    }
+  }, [])
+  return ref
 }

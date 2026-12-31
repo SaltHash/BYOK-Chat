@@ -197,11 +197,17 @@ export function modelDetails(ep: Ep, id: string) {
   const context = ep.modelContext?.[id]
   const price = ep.prices?.[id]
   const parts = context && context > 0 ? [`${contextLabel(context)} context`] : []
+  let pricing = ''
   if (price && Number.isFinite(price.input) && Number.isFinite(price.output)) {
-    if (!price.input && !price.output) filters.push('Free')
-    else parts.push(`$${priceText(price.input)} in / $${priceText(price.output)} out per 1M`)
+    if (!price.input && !price.output) {
+      filters.push('Free')
+      pricing = 'Free'
+    } else {
+      pricing = `$${priceText(price.input)} in / $${priceText(price.output)} out per 1M`
+      parts.push(pricing)
+    }
   }
-  return { filters, summary: [...parts, ...filters].join(' · ') }
+  return { filters, pricing, summary: [...parts, ...filters].join(' · ') }
 }
 
 const effortRank: Record<string, number> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 }

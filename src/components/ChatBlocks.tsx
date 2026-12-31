@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronRight, Trash2, Paperclip, Download, ExternalLink, Search, FileText, FileCode2, Terminal, Image as ImageIcon, Wrench, Sparkles, Brain, ChartLine, MessageCircle, BookOpen, Eye, Loader2 } from 'lucide-react'
 import { useS, useLive, modelNameOf, searchCountOf, type Ep, type LogDetail, type Msg, type ReplyModelLabel } from '../store'
 import { FADE_MAX_TAIL, FADE_TAIL, delayFor, fadeCutoff, newDelayMemo, resetDelayMemo, splitFadeUnits, splitWordGap } from '../streamFade'
@@ -369,6 +369,15 @@ export const fadePainted = new Set<string>()
  * session, like the fade marks above. */
 export const openTrails = new Map<string, boolean>()
 
+type LiveCitations = { cites?: CiteMap; sources: CiteSource[]; citeOff: boolean }
+
+// Split the original text first so expanded URLs never affect pacing or tool offsets.
+const LiveMarkdown = memo(function LiveMarkdown({ text, sources, citeOff, ...props }: LiveCitations & {
+  text: string; live: boolean; fade: number; fadeFrom: number; fadeTail: number
+}) {
+  return <Md blocks t={citeOff ? stripCitations(text) : linkifyCitations(text, sources)} {...props} />
+})
+
 /* The finished blocks inside a part that is still being written.
  *
  * A live reply is re-rendered once per released word and the markdown parser
@@ -377,7 +386,7 @@ export const openTrails = new Map<string, boolean>()
  * leaves them alone and a release only re-parses the block at the end. The
  * block that just finished is kept in the live part for one more block, so its
  * last words can finish fading before it is committed as settled text. */
-export function LiveBlocks({ text, fade, cites, fadeFrom = 0, fadeTail = FADE_TAIL, sealed = false }: { text: string; fade: number; cites?: CiteMap; fadeFrom?: number; fadeTail?: number; /** A tool round closed this part: nothing more arrives, so no block is live. */ sealed?: boolean }) {
+export function LiveBlocks({ text, fade, cites, sources, citeOff, fadeFrom = 0, fadeTail = FADE_TAIL, sealed = false }: LiveCitations & { text: string; fade: number; fadeFrom?: number; fadeTail?: number; /** A tool round closed this part: nothing more arrives, so no block is live. */ sealed?: boolean }) {
   const [settled, setSettled] = useState<string[]>([])
   const settledLen = settled.reduce((n, part) => n + part.length, 0)
   /* A retry can hand us a shorter buffer than the blocks already committed;
@@ -415,7 +424,7 @@ export function LiveBlocks({ text, fade, cites, fadeFrom = 0, fadeTail = FADE_TA
      * still animating at the moment of commit do not snap. Their props are
      * constant (fadeFrom Infinity, fixed tail), so the memoised Md skips them. */
     const fading = live || i >= newest - 1
-    return <Md key={i} t={part} blocks cites={cites} live={live} fade={fading ? fade : 0} fadeFrom={from} fadeTail={live ? fadeTail : FADE_TAIL} />
+    return <LiveMarkdown key={i} text={part} sources={sources} citeOff={citeOff} cites={cites} live={live} fade={fading ? fade : 0} fadeFrom={from} fadeTail={live ? fadeTail : FADE_TAIL} />
   })}</>
 }
 
@@ -439,7 +448,7 @@ export function LiveBlocks({ text, fade, cites, fadeFrom = 0, fadeTail = FADE_TA
  * same paced text is only cut where a committed round ends it, and a cut takes
  * effect once the paced text has reached it. A finished piece keeps its place
  * (it is plain, settled text), and only the piece still being written fades. */
-export function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; chunks: string[]; rounds?: { text?: string; calls: TrailCall[] }[]; cites?: CiteMap; busy: boolean }) {
+export function LiveReply({ mid, chunks, rounds, cites, sources, citeOff, busy }: LiveCitations & { mid: string; chunks: string[]; rounds?: { text?: string; calls: TrailCall[] }[]; busy: boolean }) {
   const prefs = useS((s) => s.prefs)
   const full = useMemo(() => chunks.join(''), [chunks])
   const latch = useRef<{ md: boolean; pace: boolean; fadeMs: number; resume: boolean } | null>(null)
@@ -512,7 +521,7 @@ export function LiveReply({ mid, chunks, rounds, cites, busy }: { mid: string; c
                 streamed with. Swapping it for a plain <Md>/<span> destroyed the
                 fade spans and re-created every text node at the handoff. */}
             {part.text && (md
-              ? <LiveBlocks text={part.text} fade={fading} cites={cites} sealed={!live} fadeFrom={live ? Math.max(0, burstFrom - wordCount(text.slice(0, Math.max(0, offset)))) : Infinity} fadeTail={live ? fadeTail : FADE_TAIL} />
+              ? <LiveBlocks sources={sources} citeOff={citeOff} text={part.text} fade={fading} cites={cites} sealed={!live} fadeFrom={live ? Math.max(0, burstFrom - wordCount(text.slice(0, Math.max(0, offset)))) : Infinity} fadeTail={live ? fadeTail : FADE_TAIL} />
               : <StreamedText text={part.text} fadeMs={fading} from={live ? paced.from - offset : Infinity} tail={live ? fadeTail : FADE_TAIL} />)}
             {part.calls.length > 0 && <ToolTrail calls={part.calls} stateKey={`${mid}:${i}`} />}
             {/* A figure the round already produced is drawn as soon as the round

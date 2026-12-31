@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
@@ -27,7 +28,7 @@ async function walk(dir) {
 }
 
 test('components take every colour from the theme tokens', async () => {
-  const root = new URL('./', import.meta.url).pathname
+  const root = fileURLToPath(new URL('./', import.meta.url))
   const offenders = []
   for (const file of await walk(root)) {
     const rel = file.replace(root, '').replace(/^\/+/, '')

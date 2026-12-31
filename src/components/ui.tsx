@@ -9,6 +9,7 @@ export const cx = (...a: unknown[]) => a.filter(Boolean).join(' ')
  * control to 80% dimmed its label as well and read as disabled. */
 const V = {
   solid: 'bg-ac text-acx hover:brightness-110 active:brightness-95',
+  neutral: 'bg-tx text-bg hover:bg-tx/85 active:bg-tx/75',
   soft: 'bg-hov hover:bg-mu/25 active:bg-mu/30',
   ghost: 'text-mu hover:bg-hov hover:text-tx',
   danger: 'text-er hover:bg-er/10',
@@ -34,7 +35,7 @@ export const ABtn = ({ icon: I, v = 'soft', compact, children, className, ...p }
 /** A choice pill: the same shape for research answers, tool questions and any
  *  other compact either/or row. */
 export const Pill = ({ on = false, children, className, ...p }: { on?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) => (
-  <button type="button" aria-pressed={on} {...p} className={cx('rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-40', on ? 'border-ac bg-ac/10 text-tx' : 'border-bor text-mu hover:bg-hov hover:text-tx', className)}>{children}</button>
+  <button type="button" aria-pressed={on} {...p} className={cx('rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-40', on ? 'border-mu/60 bg-hov font-medium text-tx' : 'border-bor text-mu hover:bg-hov hover:text-tx', className)}>{children}</button>
 )
 
 export const Chip = ({ icon: I, children }: { icon?: Ic; children: ReactNode }) => (
@@ -389,11 +390,11 @@ export const Item = ({ icon: I, children, sub, on, off, star, toggle, action, cl
       {I && <I size={16} className="shrink-0 text-mu transition-colors group-hover:text-tx" />}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {sub && <span className="max-w-32 truncate text-xs text-mu transition-colors group-hover:text-tx">{sub}</span>}
-      {on && !toggle && <Check size={16} className="shrink-0 text-ac" />}
+      {on && !toggle && <Check size={16} className="shrink-0 text-tx" />}
     </button>
     {action && <span className="mr-1 shrink-0">{action}</span>}
     {toggle && <span className="mr-2 shrink-0"><Toggle on={toggle.on} set={toggle.set} label={toggle.label} /></span>}
-    {star && <button type="button" aria-label={star.on ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={star.on} title={star.on ? 'Remove from favorites' : 'Add to favorites'} onClick={() => star.set(!star.on)} className={cx('mr-1 grid size-9 shrink-0 place-items-center rounded-md transition-colors hover:bg-hov hover:text-tx', star.on ? 'text-ac' : 'text-mu group-hover:text-tx')}><Star size={15} fill={star.on ? 'currentColor' : 'none'} /></button>}
+    {star && <button type="button" aria-label={star.on ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={star.on} title={star.on ? 'Remove from favorites' : 'Add to favorites'} onClick={() => star.set(!star.on)} className={cx('mr-1 grid size-9 shrink-0 place-items-center rounded-md transition-colors hover:bg-hov hover:text-tx', star.on ? 'text-tx' : 'text-mu group-hover:text-tx')}><Star size={15} fill={star.on ? 'currentColor' : 'none'} /></button>}
   </div>
 )
 

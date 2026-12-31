@@ -10,7 +10,7 @@ import { composerWidth } from '../layout'
 import { can, readAtts, ocrImage, fetchPage, pdfAttAsText } from '../engine'
 import { DOC_PER_FILE_CHARS, DOC_TOTAL_CHARS, fitDoc } from '../docsPrefs'
 import { isPill, mentionsOf, tokenizeMentions, type Mention, type Seg as MentionSeg } from '../mentions'
-import { Btn, Input, Item, Menu, Pop, ImageLightbox, PdfLightbox, TextLightbox, cx, type Ic } from './ui'
+import { Btn, Input, Item, Menu, Pill, Pop, ImageLightbox, PdfLightbox, TextLightbox, cx, type Ic } from './ui'
 import { SortableList } from './dnd'
 import { MentionBanner, MentionInfo, QuoteBanner } from './Mention'
 import { ToolAccessButton, ToolApprovalPrompt, QuestionPrompt } from './ToolAccess'
@@ -21,7 +21,7 @@ import { quoteForSend } from '../quote'
 import { isLargePaste } from '../paste'
 import { sentPasteCount } from '../attachments'
 
-const chip = 'flex h-9 min-w-0 items-center gap-2 rounded-lg px-2.5 text-sm text-mu hover:bg-hov hover:text-tx'
+const chip = 'flex h-9 min-w-0 items-center gap-2 rounded-lg px-2.5 text-sm text-mu transition-colors hover:bg-hov hover:text-tx aria-expanded:bg-hov aria-expanded:text-tx'
 const IDLE_PLACEHOLDERS = [
   'What would you like to explore?',
   'How can I help you today?',
@@ -879,7 +879,7 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
           {featOn(s, 'prompts') && <Pop up trigger={(o) => {
             const qualityCount = normQualities(s.globalPrompt?.qualities, s.qualities.map((q) => q.id)).length
             return (
-            <button className={chip} title={qualityCount ? `${qualityCount} qualities on` : s.globalPrompt?.on ? 'Global prompt on' : 'Prompt and qualities'} aria-label="Prompt and qualities">
+            <button aria-expanded={o} className={chip} title={qualityCount ? `${qualityCount} qualities on` : s.globalPrompt?.on ? 'Global prompt on' : 'Prompt and qualities'} aria-label="Prompt and qualities">
               <ScrollText size={16} />
               {(qualityCount > 0 || s.globalPrompt?.on) && (
                 <span className="hidden max-w-32 truncate @[32rem]:inline">{qualityCount ? `${qualityCount} ${qualityCount === 1 ? 'quality' : 'qualities'} on` : 'Main prompt'}</span>
@@ -919,16 +919,12 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
                         {favQualities.map((q) => {
                           const on = activeQualities.includes(q.id)
                           return (
-                            <button
-                              key={q.id}
-                              type="button"
-                              aria-pressed={on}
+                            <Pill key={q.id} on={on}
                               onClick={() => toggleQuality(q.id)}
                               title={q.desc}
-                              className={cx('rounded-full px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac/40', on ? 'bg-ac text-acx' : 'bg-hov text-mu hover:bg-mu/20 hover:text-tx')}
                             >
                               {q.label}
-                            </button>
+                            </Pill>
                           )
                         })}
                       </div>
@@ -959,10 +955,10 @@ export function Composer({ cfg, quote, onClearQuote }: { cfg: (t: string) => voi
           {(!queueMode || ready) && (
             <Btn
               icon={streaming && !queueMode ? StopIcon : queueMode ? ListPlus : ArrowUp}
-              v={streaming || ready ? 'solid' : 'soft'}
+              v={streaming || ready ? 'neutral' : 'soft'}
               onClick={streaming && !queueMode ? s.stop : () => { void submit() }}
               title={streaming && !queueMode ? 'Stop' : queueMode ? 'Queue this message' : 'Send'}
-              className={cx('rounded-full transition-[transform,box-shadow] duration-200', ready && !streaming && 'shadow-[0_6px_18px_-6px_var(--ac)] hover:scale-105')}
+              className="rounded-full motion-safe:active:scale-95"
             />
           )}
         </div>

@@ -34,6 +34,7 @@ export function Md({ t, bare = false, cites, blocks = false, live = false, fade 
 export function UserText({ m, searchQuery, searchOpen }: { m: Msg; searchQuery?: string; searchOpen?: boolean }) {
   const edit = useS((s) => s.editMsg)
   const revertSend = useS((s) => s.prefs.revertSend === true)
+  const alwaysShowActions = useS((s) => s.prefs.alwaysShowActions)
   const userMarkdown = useS((s) => s.prefs.userMarkdown !== false)
   const revertHere = useS((s) => s.revert?.mid === m.id)
   const branch = useS((s) => s.branch)
@@ -106,7 +107,7 @@ export function UserText({ m, searchQuery, searchOpen }: { m: Msg; searchQuery?:
     )
   return (
     <div className="user-msg-wrap group/u flex flex-col items-end gap-1">
-      <div className={cx('user-msg-card max-w-full overflow-hidden rounded-[1.25rem] rounded-br-md border shadow-sm', cmdMsg ? 'min-w-40 border-ac/40 bg-ac/5' : 'border-bor/60 bg-[color-mix(in_srgb,var(--surf)_90%,var(--ac))]')}>
+      <div className={cx('user-msg-card max-w-full overflow-clip rounded-[1.25rem] rounded-br-md border shadow-sm', cmdMsg ? 'min-w-40 border-ac/40 bg-ac/5' : 'border-bor/60 bg-[color-mix(in_srgb,var(--surf)_90%,var(--ac))]')}>
         {quoted && <SentQuoteBanner text={quoted.quote} />}
         {sentBanner && <SentMentionBanner kind={sentBanner} />}
         {(messageText || sentBanner) && (
@@ -123,14 +124,14 @@ export function UserText({ m, searchQuery, searchOpen }: { m: Msg; searchQuery?:
           </div>
         )}
       </div>
-      <span className="user-msg-actions flex shrink-0 flex-wrap gap-0.5 transition-opacity opacity-100 md:opacity-0 md:group-hover/u:opacity-100 md:focus-within:opacity-100">
+      <span role="group" aria-label="Message actions" className={cx('user-msg-actions message-actions flex shrink-0 flex-wrap gap-0.5 transition-opacity', !alwaysShowActions && 'auto-hide')}>
         <Btn sm icon={copied ? Check : Copy} title="Copy" onClick={() => { void navigator.clipboard?.writeText(m.t).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200) }).catch(() => {}) }} />
         <PathSwitch anchor={m.id} />
         <Btn sm icon={GitBranch} title="Start a new path from here — this thread stays reachable from the path arrows" onClick={() => branch(m.id)} />
         {revertSend
           ? <Btn sm icon={Undo2} className={cx(revertHere && 'text-ac')} title={revertHere ? 'Cancel revert' : 'Revert to this message — send it again to remove everything after it'} onClick={() => (revertHere ? useS.getState().cancelRevert() : useS.getState().armRevert(m.id))} />
           : <Btn sm icon={Pencil} title="Edit message" onClick={() => setEd(true)} />}
-        <Btn sm icon={Trash2} title="Delete" onClick={() => useS.getState().delMsg(m.id)} />
+        <Btn sm icon={Trash2} title="Delete message" onClick={() => useS.getState().delMsg(m.id)} />
       </span>
     </div>
   )

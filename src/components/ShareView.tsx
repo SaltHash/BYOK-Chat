@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link2, Lock, MessageSquare, TriangleAlert } from 'lucide-react'
 import { fetchShare, type SharedChat } from '../share'
 import { useS } from '../store'
+import { useHeaderHeight } from '../hooks'
 import { Md } from './Md'
 import { ABtn } from './ui'
 
@@ -11,6 +12,7 @@ import { ABtn } from './ui'
  *  share it also holds the owner token, which is required to open a private
  *  link. */
 export function ShareView({ id }: { id: string }) {
+  const header = useHeaderHeight()
   const [state, setState] = useState<
     { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; chat: SharedChat }
   >({ status: 'loading' })
@@ -28,7 +30,7 @@ export function ShareView({ id }: { id: string }) {
   const isPrivate = state.status === 'error' && /private/i.test(state.message)
   return (
     <div className="min-h-dvh bg-bg text-tx">
-      <header className="sticky top-0 z-10 border-b border-bor bg-side/95 backdrop-blur">
+      <header ref={header} className="sticky top-0 z-10 border-b border-bor bg-side/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surf text-ac"><MessageSquare size={17} /></span>
           <div className="min-w-0 flex-1">

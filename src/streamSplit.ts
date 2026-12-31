@@ -18,6 +18,30 @@
 const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
+/* Preserve fenced examples even before the closing line arrives. */
+export function splitFences(text: string): string[] {
+  const parts: string[] = []
+  let start = 0
+  let fence = ''
+  for (const match of text.matchAll(/^ {0,3}(`{3,}|~{3,})(.*)$/gm)) {
+    const [line, marker, rest] = match
+    if (!fence) {
+      parts.push(text.slice(start, match.index))
+      start = match.index
+      fence = marker
+    } else if (marker.startsWith(fence) && !rest.trim()) {
+      const end = match.index + line.length
+      parts.push(text.slice(start, end))
+      start = end
+      fence = ''
+    }
+  }
+  parts.push(text.slice(start))
+  return parts
+}
+
+export const inlineCode = /(``[^`\n]*``|`[^`\n]*`)/
+
 export function blockEnds(text: string): number[] {
   const ends: number[] = []
   let fence: string | null = null
@@ -43,7 +67,8 @@ export function blockEnds(text: string): number[] {
     const trimmed = line.trim()
 
     if (fence) {
-      if (trimmed.startsWith(fence) && !trimmed.slice(fence.length).trim()) fence = null
+      const marker = FENCE.exec(line)?.[1]
+      if (marker?.startsWith(fence) && marker === trimmed) fence = null
       if (trimmed) lastNonBlank = line
     } else if (math) {
       // The closing `$$` starts whatever follows it; it does not open math.

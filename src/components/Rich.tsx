@@ -13,6 +13,7 @@ import { Btn, cx, ImageLightbox, TextLightbox, ZoomableImage } from './ui'
 import { loadChunk } from '../chunkLoad'
 import { useS } from '../store'
 import { friendlyFileName, promptNameOf } from '../attachments'
+import { splitFences, inlineCode } from '../streamSplit'
 import type { CiteSource } from '../citations'
 
 export type CiteMap = { sources: CiteSource[]; onCite?: (citeId: string) => void }
@@ -58,13 +59,13 @@ function FileCitePill({ name }: { name: string }) {
   )
 }
 
+const sourcePill = 'mx-0.5 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-hov px-1.5 align-baseline text-xs font-medium tabular-nums text-tx ring-1 ring-inset ring-bor transition-colors hover:bg-mu/25'
+
 const normCiteUrl = (u: string) => {
   try { return new URL(u).toString().replace(/\/$/, '').toLowerCase() } catch { return u.replace(/\/$/, '').toLowerCase() }
 }
 
 /* ---- pre-processing for syntax the parser does not know ---- */
-const FENCE = /(```[\s\S]*?```|~~~[\s\S]*?~~~)/
-const INLINE = /(`[^`\n]*`)/
 
 /* Inline math `$…$` follows Pandoc's dollar-math rules: the opening `$` is not
  * followed by a space, and the closing `$` is neither preceded by a space nor
@@ -160,7 +161,7 @@ const displayMath = (span: string, before: string): string => {
 }
 
 const fix = (t: string) => {
-  const chunks = t.split(INLINE)
+  const chunks = t.split(inlineCode)
   return chunks.map((p, i) => {
     if (i % 2) return p
     const before = i ? chunks[i - 1] : ''
@@ -171,7 +172,7 @@ const fix = (t: string) => {
   }).join('')
 }
 
-const pre = (src: string) => src.split(FENCE).map((p, i) => (i % 2 ? p : fix(defs(p)))).join('')
+const pre = (src: string) => splitFences(src).map((p, i) => (i % 2 ? p : fix(defs(p)))).join('')
 
 /* ---- sanitising: raw HTML is allowed, scripts, iframes, styles and handlers are not ---- */
 const A: Record<string, any[]> = (defaultSchema.attributes ?? {}) as any
@@ -310,10 +311,10 @@ function Code({ lang, code, node, children, bare, className }: { lang: string; c
     while (rows.length < total) rows.push([])
   }
   return (
-    <div className={cx('my-4 overflow-hidden rounded-xl bg-code ring-1 ring-bor/40', className)}>
-      <div className="code-head flex items-center justify-between bg-side px-4 py-2 text-xs">
-        <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-mu">{lang || 'text'}</span>
-        <button onClick={() => { const p = navigator.clipboard?.writeText(code); if (!p) return; void p.then(() => { setOk(true); setTimeout(() => setOk(false), 1200) }).catch(() => {}) }} className="inline-flex items-center gap-1.5 text-mu hover:text-tx">
+    <div className={cx('my-4 overflow-clip rounded-xl bg-code ring-1 ring-bor/40', className)}>
+      <div className="code-head sticky z-[2] flex items-center justify-between gap-2 bg-side px-4 py-2 text-xs">
+        <span className="truncate font-mono text-[11px] uppercase tracking-[0.08em] text-mu">{lang || 'text'}</span>
+        <button onClick={() => { const p = navigator.clipboard?.writeText(code); if (!p) return; void p.then(() => { setOk(true); setTimeout(() => setOk(false), 1200) }).catch(() => {}) }} className="inline-flex shrink-0 items-center gap-1.5 text-mu hover:text-tx">
           {ok ? <Check size={13} /> : <Copy size={13} />}{ok ? 'Copied' : 'Copy'}
         </button>
       </div>
@@ -404,13 +405,18 @@ const makeC = (): any => ({
      * the sanitizer then drops. Show the label as pending text instead of a
      * link with no target; settled replies keep their normal anchor. */
     if (live && !href) {
+      const id = txt(node).trim().toUpperCase()
+      if (cites?.sources.some(source => source.citeId.toUpperCase() === id)) {
+        return <span className={sourcePill} aria-label={id}>{id.slice(1)}</span>
+      }
       return <span className="text-ac underline decoration-ac/40 decoration-dotted underline-offset-2">{children}</span>
     }
     // Citation links ([S1] pointing at a known source) render as pills that
     // jump to the Sources entry below (description first); the entry itself
     // carries the Open-website button. Everything else stays a normal link.
     if (cites?.sources.length) {
-      const label = Array.isArray(children) ? children.map((c) => (typeof c === 'string' ? c : '')).join('').trim() : (typeof children === 'string' ? children.trim() : '')
+      // A live label can contain nested fade spans.
+      const label = txt(node).trim()
       const m = /^(S\d+)$/i.exec(label)
       if (m) {
         const hit = cites.sources.find((s) => s.citeId.toUpperCase() === m[1].toUpperCase() && normCiteUrl(s.url) === normCiteUrl(href ?? ''))
@@ -427,7 +433,7 @@ const makeC = (): any => ({
               }}
               title={`${hit.title} — ${hit.host}. Jump to source, or Ctrl/Cmd-click to open the page.`}
               aria-label={`Jump to source ${hit.citeId}: ${hit.title}`}
-              className="mx-0.5 inline-block min-h-6 min-w-6 whitespace-nowrap rounded-md bg-ac/15 px-1.5 text-center align-baseline font-mono text-xs font-semibold leading-6 text-ac underline decoration-ac/40 underline-offset-2 hover:bg-ac/25"
+              className={sourcePill}
             >
               {hit.citeId.replace(/^S/i, '')}
             </button>
@@ -504,7 +510,7 @@ export default memo(function Rich({ t, bare = false, cites, blocks = false, live
     void loadKatex().then(() => { if (live) setKatexReady(true) })
     return () => { live = false }
   }, [wantsMath, katexReady])
-  const wantsHighlight = FENCE.test(src)
+  const wantsHighlight = /^ {0,3}(`{3,}|~{3,})/m.test(src)
   useEffect(() => {
     if (!wantsHighlight || highlightReady) return
     let alive = true

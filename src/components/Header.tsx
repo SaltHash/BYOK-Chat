@@ -1,3 +1,4 @@
+import { useHeaderHeight } from '../hooks'
 import { useState } from 'react'
 import { PanelLeft, PanelRight, Download, Command, Share2, Link2, MoreVertical, Bookmark, Hourglass, Settings2, ListCollapse, Archive, ArchiveRestore, Trash2 } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
@@ -50,7 +51,7 @@ export function TemporaryFlair({ cfg, expiresAt, tempHours }: { cfg: (t: string)
       <span aria-hidden="true" className="temp-flair-mark grid size-5 shrink-0 place-items-center rounded-full">
         <Hourglass size={12} className="temp-flair-icon text-ac" />
       </span>
-      <span className="whitespace-nowrap">Temporary<span className="hidden sm:inline"> chat</span></span>
+      <span className="hidden whitespace-nowrap @sm:inline">Temporary<span className="hidden sm:inline"> chat</span></span>
       <span className="hidden whitespace-nowrap text-mu lg:inline">· {detail}</span>
       <Settings2 size={12} className="shrink-0 text-mu transition-colors group-hover:text-tx" aria-hidden="true" />
     </button>
@@ -123,14 +124,19 @@ export function ChatActionsMenu({ cfg, pal, compact = false }: { cfg: (t: string
 export function Header({ side, toggle, cfg, pal, title }: { side: boolean; toggle: () => void; cfg: (t: string) => void; pal: () => void; title: string }) {
   const curTemporary = useS((s) => { const c = s.chats.find((x) => x.id === s.chat); return c?.temporary === true || (s.chat === '' && s.newChatPending === 'temporary') })
   const tempExpiresAt = useS((s) => { const c = s.chats.find((x) => x.id === s.chat); return c?.temporary ? c.expiresAt : undefined })
+  const header = useHeaderHeight()
   const tempHours = useS((s) => s.prefs.tempHours)
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-1" style={{ padding: 'var(--ui-header-pad-y) var(--ui-header-pad)' }}>
-      {!side && <Btn icon={PanelLeft} title="Show sidebar" onClick={toggle} />}
-      <h1 className="min-w-0 flex-1 truncate px-1 font-display text-[15px] font-semibold tracking-[-0.01em] sm:px-2">{title}</h1>
-      {curTemporary && <TemporaryFlair cfg={cfg} expiresAt={tempExpiresAt} tempHours={tempHours} />}
-      <ContextMeter cfg={cfg} />
-      <ChatActionsMenu cfg={cfg} pal={pal} />
+    <header ref={header} className="@container pointer-events-none relative z-20 flex min-h-14 shrink-0 items-center justify-between gap-1" style={{ padding: 'var(--ui-header-pad-y) var(--ui-header-pad)' }}>
+      <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-xl bg-bg">
+        {!side && <Btn icon={PanelLeft} title="Show sidebar" onClick={toggle} />}
+        <h1 title={title} className="min-w-0 truncate px-1 py-1 font-display text-[15px] font-semibold tracking-[-0.01em] sm:px-2">{title}</h1>
+      </div>
+      <div className="pointer-events-auto flex shrink-0 items-center gap-1 rounded-xl bg-bg">
+        {curTemporary && <TemporaryFlair cfg={cfg} expiresAt={tempExpiresAt} tempHours={tempHours} />}
+        <ContextMeter cfg={cfg} />
+        <ChatActionsMenu cfg={cfg} pal={pal} />
+      </div>
     </header>
   )
 }

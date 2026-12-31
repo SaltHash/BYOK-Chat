@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Folder, Plus, Pencil, FileText, MessageSquare, Archive, Trash2, X, CalendarDays, Files, Sparkles, GitBranch, Check } from 'lucide-react'
+import { Folder, Pencil, FileText, MessageSquare, Archive, Trash2, X, CalendarDays, Files, Sparkles, GitBranch, Check } from 'lucide-react'
 import { useS, type Chat, type Project, type ProjectFile } from '../store'
 import { useShiftHeld } from '../hooks'
 import { branchPoints } from '../conversationTree'
 import { sortChatsByActivity } from '../projects'
 import { Btn, Confirm, cx } from './ui'
 import { Composer } from './Composer'
+import { NewChatButton } from './NewChatButton'
 import { ProjectModal } from './ProjectModal'
 
 function ContextRow({ f, onRemove }: { f: ProjectFile; onRemove: () => void }) {
@@ -102,9 +103,9 @@ export function ProjectOverview({ project, cfg }: { project: Project; cfg: (t: s
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-2xl space-y-6 px-4 pb-8 pt-6">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-surf text-ac"><Folder size={22} /></span>
+              <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-surf text-mu"><Folder size={22} /></span>
               <div className="min-w-0">
                 <h2 className="truncate text-xl font-semibold">{project.name}</h2>
                 <p className="text-sm text-mu">{chats.length} chat{chats.length === 1 ? '' : 's'} · {msgs} message{msgs === 1 ? '' : 's'}{branches > 0 ? ` · ${branches} branch${branches === 1 ? '' : 'es'}` : ''}{created ? <> · <CalendarDays size={12} className="inline" /> {created}</> : null}</p>
@@ -119,7 +120,7 @@ export function ProjectOverview({ project, cfg }: { project: Project; cfg: (t: s
               </div>
             </div>
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
-              <Btn v="solid" icon={Plus} onClick={() => useS.getState().newChat()}>New chat</Btn>
+              <NewChatButton start={useS.getState().newChat} />
               <Btn icon={Pencil} title="Edit project (name, description and context files)" onClick={() => setEditModal(true)} />
             </div>
           </div>

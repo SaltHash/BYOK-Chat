@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blockEnds, splitBlocks } from './streamSplit.ts'
+import { blockEnds, splitBlocks, splitFences } from './streamSplit.ts'
 
 test('a blank line ends a top-level block', () => {
   assert.deepEqual(blockEnds('One\n\nTwo\n\nThree'), [5, 10])
@@ -21,4 +21,11 @@ test('a blank line between list items keeps one list', () => {
 test('splitBlocks returns the same text, so nothing is dropped', () => {
   const text = '## Head\n\n- one\n- two\n\n```js\nx()\n```\n\nAfter'
   assert.equal(splitBlocks(text).join(''), text)
+})
+
+test('a longer outer fence protects shorter examples through the live tail', () => {
+  const sample = '~~~~md\n~~~\n\n[S1]\n~~~'
+  assert.deepEqual(splitFences('Intro\n' + sample), ['Intro\n', sample])
+  assert.deepEqual(splitFences(sample + '\n~~~~~\nNext'), ['', sample + '\n~~~~~', '\nNext'])
+  assert.equal(blockEnds(sample + '\n~~~~~\n\nNext').length, 1)
 })

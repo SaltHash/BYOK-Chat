@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { ChevronRight, Cpu, Info, ListMusic, Settings, SlidersHorizontal, Star, X } from 'lucide-react'
+import { ChevronRight, Cpu, ListMusic, Settings, SlidersHorizontal, Star } from 'lucide-react'
 import { useS, featOn, helperRef, toggleFavRef, type Ep } from '../store'
 import { modelDetails, modelEffort, modelFilters, modelNameOf, modelsOf, stripLabPrefix, type ModelFilter } from '../models'
-import { Item, SearchInput, Seg, cx } from './ui'
+import { Item, Pill, SearchInput, Seg, cx } from './ui'
 
 export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: string) => void }) {
   const s = useS(useShallow(({ eps, pls, sel, prefs, favs, effort, features, patch }) =>
@@ -36,16 +36,15 @@ export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: 
   const favSub = (x: Ep) => (s.prefs.hideFavoriteProvider ? '' : x.name)
   const [filters, setFilters] = useState<ModelFilter[]>([])
   const [showFilters, setShowFilters] = useState(false)
-  const [detailRef, setDetailRef] = useState('')
   const filtering = !!query || filters.length > 0
   const catalog = useMemo(() => {
     const available = new Set<ModelFilter>()
     const groups = s.eps.map(x => {
       const rows = modelsOf(x).map(model => {
-        const { summary, filters } = modelDetails(x, model)
+        const { summary, filters, pricing } = modelDetails(x, model)
         for (const f of filters) available.add(f)
         const search = [x.name, model, modelNameOf(x, model), summary].join(' ').toLowerCase()
-        return { x, model, summary, filters, search, ref: helperRef(x.id, model) }
+        return { x, model, summary, pricing, filters, search, ref: helperRef(x.id, model) }
       })
       return { x, rows }
     })
@@ -71,24 +70,22 @@ export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: 
   }) : []
   const favModels = favs.flatMap(ref => favorites.get(ref) ?? [])
   const playlists = t === 'pl' ? s.pls.filter(x => x.name.toLowerCase().includes(query)) : []
-  const detailGroup = detailRef && groups.find(group => group.models.some(row => row.ref === detailRef))
-  const detail = favorites.get(detailRef) ?? (detailGroup ? detailGroup.models.find(row => row.ref === detailRef) : undefined)
   // A model row gets a star so it can be favorited without leaving the menu.
-  const modelRow = ({ x, model, ref, summary }: Row, favorite = false) => {
+  const modelRow = ({ x, model, ref, summary, pricing }: Row, favorite = false) => {
     const { title, sub, full } = labelOf(x, model)
     const secondary = favorite ? favSub(x) : sub
     const selected = s.sel?.k === 'ep' && s.sel.id === x.id && s.sel.model === model
     return <Item key={ref} off={x.on === false} on={selected} aria-pressed={selected}
-      className={cx('h-10', selected && 'bg-ac/10 text-ac')}
-      action={<button type="button" title="Model details" aria-label={`Details for ${full}`} aria-expanded={detailRef === ref}
-        className={cx('grid size-8 place-items-center rounded-md hover:bg-surf focus-visible:opacity-100', detailRef === ref ? 'text-ac' : 'text-mu [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100')}
-        onClick={() => setDetailRef(detailRef === ref ? '' : ref)}><Info size={15} /></button>}
+      className={cx('min-h-10', selected && 'bg-hov')}
       title={[full, summary].filter(Boolean).join('\n')}
       star={{ on: favSet.has(ref), set: () => s.patch({ favs: toggleFavRef(s.favs, ref) }) }}
       onClick={() => { s.patch({ sel: { k: 'ep', id: x.id, model } }); close() }}>
-      <span className="flex items-baseline gap-2">
-        <span className="truncate font-medium">{title}</span>
-        {secondary && <span className="ml-auto max-w-[40%] shrink-0 truncate text-xs text-mu">{secondary}</span>}
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <span className="flex min-w-0 flex-auto items-baseline gap-2">
+          <span className="truncate font-medium">{title}</span>
+          {secondary && <span className="ml-auto max-w-[40%] shrink-0 truncate text-xs text-mu">{secondary}</span>}
+        </span>
+        {s.prefs.showPickerPricing && pricing && <span className="whitespace-normal text-xs tabular-nums text-mu">{pricing}</span>}
       </span>
     </Item>
   }
@@ -110,20 +107,19 @@ export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: 
       <div className="my-1 flex shrink-0 items-center gap-1">
         <div className="min-w-0 flex-1"><SearchInput value={q} set={setQ} label="Search models and playlists" placeholder={t === 'ep' ? 'Search models' : 'Search playlists'} clear /></div>
         {t === 'ep' && catalog.available.size > 0 && <button type="button" title="Filter models" aria-label="Filter models" aria-expanded={showFilters}
-          className={cx('flex h-9 items-center gap-1 rounded-lg px-2 text-xs hover:bg-hov', filters.length || showFilters ? 'bg-ac/10 text-ac' : 'text-mu')}
+          className={cx('flex h-9 items-center gap-1 rounded-lg px-2 text-xs hover:bg-hov', filters.length || showFilters ? 'bg-hov text-tx' : 'text-mu hover:text-tx')}
           onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal size={16} />{filters.length || null}</button>}
       </div>
       {t === 'ep' && showFilters && <div role="group" aria-label="Reported model capabilities" className="mb-2 flex flex-wrap gap-1 px-1">
         {modelFilters.filter(f => catalog.available.has(f)).map(f => {
           const active = filters.includes(f)
-          return <button key={f} type="button" aria-pressed={active}
-            className={cx('rounded-full px-3 py-1.5 text-xs font-medium', active ? 'bg-ac text-acx' : 'bg-hov text-mu hover:text-tx')}
-            onClick={() => setFilters(active ? filters.filter(v => v !== f) : [...filters, f])}>{f}</button>
+          return <Pill key={f} on={active}
+            onClick={() => setFilters(active ? filters.filter(v => v !== f) : [...filters, f])}>{f}</Pill>
         })}
       </div>}
       <div className="min-h-24 flex-1 overflow-y-auto">
       {t === 'ep' && favsOn && favModels.length > 0 && <>
-        <div className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-xs font-semibold text-ac"><Star size={12} fill="currentColor" />Favorites<span className="ml-auto font-normal normal-case opacity-70">{favModels.length}</span></div>
+        <div className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-xs font-semibold text-mu"><Star size={12} fill="currentColor" />Favorites<span className="ml-auto font-normal normal-case opacity-70">{favModels.length}</span></div>
         {favModels.map(row => modelRow(row, true))}
         <div className="mx-2 my-1 border-t border-bor" />
       </>}
@@ -149,14 +145,6 @@ export default function ModelMenu({ close, cfg }: { close: () => void; cfg: (t: 
         </> : t === 'ep' ? 'Add an endpoint to choose a model.' : 'Create a playlist to group models.'}
       </div>}
       </div>
-      {detail && <div className="flex max-h-32 shrink-0 items-start gap-2 overflow-y-auto border-t border-bor p-2 text-xs" role="status">
-        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-          <div className="font-medium">{modelNameOf(detail.x, detail.model)}</div>
-          <div className="mt-1 text-mu">{detail.model}</div>
-          {detail.summary && <div className="mt-1 leading-relaxed text-mu">{detail.summary}</div>}
-        </div>
-        <button type="button" title="Close details" className="rounded-md p-1 hover:bg-hov" onClick={() => setDetailRef('')}><X size={15} /></button>
-      </div>}
       {activeModel && effortChoices.length > 1 && <label className="flex shrink-0 items-center justify-between gap-2 border-t border-bor px-3 py-2 text-xs text-mu">
         <span className="truncate">Effort · {effortLabel}</span>
         <select className="max-w-[45%] rounded-md bg-hov px-2 py-1 capitalize text-tx" value={activeEffort}

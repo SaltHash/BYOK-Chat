@@ -460,6 +460,11 @@ export function AppearanceSettings() {
           s.patch({ prefs: { ...s.prefs, modelPrimary, modelSecondary: secondary === modelPrimary ? (modelPrimary === 'name' ? 'id' : 'name') : secondary } })
         }} opts={[["name", "Model name"], ["id", "Model ID"]]} />)}
         {row('model-picker-labels-secondary', 'Secondary label', <Seg v={s.prefs.modelSecondary ?? 'none'} set={(modelSecondary) => s.patch({ prefs: { ...s.prefs, modelSecondary } })} opts={(s.prefs.modelPrimary ?? 'name') === 'name' ? [["provider", "Provider"], ["id", "Model ID"], ["none", "None"]] : [["provider", "Provider"], ["name", "Model name"], ["none", "None"]]} />)}
+        <Anchor id="model-picker-pricing">
+          <SettingRow label="Show inline pricing" hint="Show input and output prices per million tokens when available.">
+            <Toggle on={s.prefs.showPickerPricing} set={(showPickerPricing) => s.patch({ prefs: { ...s.prefs, showPickerPricing } })} label="Show inline pricing" />
+          </SettingRow>
+        </Anchor>
         {row('model-favorites', 'Show Favorites section', <Toggle on={s.prefs.favoritesSection !== false} set={(favoritesSection) => s.patch({ prefs: { ...s.prefs, favoritesSection } })} label="Show Favorites section" />)}
         <Anchor id="model-favorites-provider">
           <SettingRow label="Hide favorites from provider lists"><Toggle on={s.prefs.hideFavoritesInProviders !== false} set={(hideFavoritesInProviders) => s.patch({ prefs: { ...s.prefs, hideFavoritesInProviders } })} label="Hide favorites from provider lists" /></SettingRow>
