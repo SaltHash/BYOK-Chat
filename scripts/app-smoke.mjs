@@ -138,6 +138,11 @@ try {
       return document.elementFromPoint((left.right + right.left) / 2, el.getBoundingClientRect().top + 15)?.closest('.chat-scroll') != null
     })) throw Error('Top bar blocks the transcript')
 
+    if (!await head.evaluate(el => {
+      const { left, width, top } = el.getBoundingClientRect()
+      return document.elementFromPoint(left + width / 2, top / 2) === el
+    })) throw Error('Scrolled code reappeared above the sticky header')
+
     // Scope the same query to each side of the conversation.
     const history = page.getByLabel('Search titles and messages')
     const chats = page.getByRole('navigation', { name: 'Chats', exact: true })

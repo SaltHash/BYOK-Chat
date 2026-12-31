@@ -138,6 +138,16 @@ html[data-contrast] body {
 .chat-scroll::before { content: ''; display: block; height: var(--bar-height, 0px); }
 .code-head { top: var(--bar-height, 0px); padding: var(--ui-code-head-pad-y) var(--ui-code-head-pad-x) !important; }
 
+/* The sticky bar sits below the chat controls. Hide lines that have passed
+ * behind it, clipped to this block so the rest of the top bar stays open. */
+.code-head::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: var(--bar-height, 0px);
+  background: var(--bg);
+}
+
 /* A code block scrolls as one piece: the gutter and the code live in the same
  * container, so neither can scroll independently of the other. */
 .code-scroll { overflow: auto; }
