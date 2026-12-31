@@ -44,17 +44,19 @@ import { blobGet } from '../storage/durable'
 
 export const TOOL_KIND_ICON: Record<ToolKind, Ic> = { search: Search, page: FileText, write: FileCode2, delete: FileCode2, read: FileText, other: Wrench }
 
-/** The tool activity between two pieces of prose, one row per call. Each row
- *  names the tool and its target, and shows its outcome; a failed or stopped
- *  row stays visible even when the trail is collapsed. Search and page-read
- *  rows also carry source pills when expanded. */
+/** The tool activity between two pieces of prose, one row per call. Only the summary is visible until explicitly expanded. */
 export function ToolTrail({ calls, stateKey }: { calls: TrailCall[]; stateKey?: string }) {
-  const [open, setOpen] = useState(() => (stateKey ? openTrails.get(stateKey) === true : false))
-  const toggle = () => setOpen((v) => { if (stateKey) openTrails.set(stateKey, !v); return !v })
+  const [open, setOpen] = useState(() => (stateKey ? openTrails.has(stateKey) : false))
+  const toggle = () => {
+    if (stateKey) {
+      if (open) openTrails.delete(stateKey)
+      else openTrails.add(stateKey)
+    }
+    setOpen(!open)
+  }
   const searchPrefs = useS((s) => s.search)
   const summary = trailSummary(calls, { perSearch: (c) => searchCountOf(searchPrefs, argsOf(c.arguments).count) })
   const Icon = TOOL_KIND_ICON[summary.kind]
-  const shown = open ? summary.rows : summary.rows.filter((r) => r.outcome !== 'done')
   return (
     <div className="my-2 space-y-2">
       <button
@@ -68,9 +70,9 @@ export function ToolTrail({ calls, stateKey }: { calls: TrailCall[]; stateKey?: 
         <span className="truncate">{summary.title}</span>
         <ChevronRight size={13} className={cx('shrink-0 transition-transform', open && 'rotate-90')} />
       </button>
-      {shown.length > 0 && (
+      {open && summary.rows.length > 0 && (
         <div className="ml-3 space-y-2 border-l border-bor pl-3">
-          {shown.map((row) => <StepRow key={row.key} row={row} pills={open} />)}
+          {summary.rows.map((row) => <StepRow key={row.key} row={row} pills />)}
         </div>
       )}
     </div>
@@ -367,7 +369,7 @@ export const fadePainted = new Set<string>()
  * the end — the one action a reader takes on that row is the one the handoff
  * would undo. The map is tiny (one entry per opened trail) and lives for the
  * session, like the fade marks above. */
-export const openTrails = new Map<string, boolean>()
+const openTrails = new Set<string>()
 
 type LiveCitations = { cites?: CiteMap; sources: CiteSource[]; citeOff: boolean }
 

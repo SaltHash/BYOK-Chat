@@ -878,7 +878,9 @@ const schedulePush = (delay = SYNC_PUSH_DEBOUNCE_MS, retry = false) => {
  *  object or array they touch, so reference equality is enough and cheap. */
 const changed = () => {
   const { settings, chats, workspaces, selectedRevision } = snapshot()
-  let dirty = chats !== watcherChats || workspaces !== watcherWorkspaces || selectedRevision !== watcherSelected
+  // Settings-only devices need no pre-push pull for local chat edits.
+  const chatChanged = chats !== watcherChats || workspaces !== watcherWorkspaces || selectedRevision !== watcherSelected
+  let dirty = chatChanged && getSyncChats()
   if (!dirty) {
     const keys = new Set([...Object.keys(watcherSettings), ...Object.keys(settings)])
     for (const k of keys) if (watcherSettings[k] !== settings[k]) { dirty = true; break }
@@ -901,7 +903,8 @@ export function startSyncRuntime(): void {
   if (hasUnsyncedWork() && autoSyncEnabled()) { pendingDirty = true; schedulePush() }
   let lastPull = 0
   const pull = () => {
-    if (!autoSyncEnabled() || applying || useS.getState().busy) return
+    // A scheduled push already pulls first. Hidden tabs catch up on visibility.
+    if (document.hidden || pushing || pushTimer || !autoSyncEnabled() || applying || useS.getState().busy) return
     // A rejected credential does not fix itself by being asked every five
     // minutes; the token has to change first (see setSyncToken).
     if (stalled) return

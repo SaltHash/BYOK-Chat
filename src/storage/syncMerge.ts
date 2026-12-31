@@ -100,8 +100,14 @@ const restoreCallResults = (incoming: unknown[], local: unknown[]): unknown[] | 
     const calls = round.calls.map((call, j) => {
       const theirs = (mine.calls as unknown[])[j]
       if (!isObj(call) || !isObj(theirs)) return call
-      if (call.result == null && typeof theirs.result === 'string') { callsChanged = true; return { ...call, result: theirs.result } }
-      return call
+      if (call.name !== theirs.name || call.id !== theirs.id) return call
+      const saved: Obj = {}
+      for (const field of ['result', 'arguments', 'recallStub', 'refs', 'sourceRefs']) {
+        if (call[field] == null && theirs[field] != null) saved[field] = theirs[field]
+      }
+      if (!Object.keys(saved).length) return call
+      callsChanged = true
+      return { ...call, ...saved }
     })
     if (!callsChanged) return round
     changed = true

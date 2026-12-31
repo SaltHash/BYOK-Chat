@@ -18,6 +18,7 @@
  * No DOM, no store imports (persistence.ts and the sync modules both use it).
  */
 
+import { compactSourceRefs } from '../citations'
 import { RECALL_TOOL_NAME, truncatedArgsJson } from '../toolRecall'
 
 type Obj = Record<string, unknown>
@@ -93,8 +94,11 @@ export function leanCall(value: unknown, opts: LeanMessageOptions = {}): Obj | n
   // Generated images/files are stored as durable blobs and named only by a
   // token in the tool result. Keep those small tokens when the result payload
   // itself is dropped, so the reply can still find its media after a reload.
-  if (opts.keepRecallStub && typeof value.result === 'string') {
-    const refs = [...new Set(value.result.match(/\[(?:image:img-|file:file-)[A-Za-z0-9_-]{1,80}\]/g) ?? [])].slice(0, 16)
+  if (opts.keepRecallStub) {
+    const sources = compactSourceRefs(value.name, value.result ?? value.sourceRefs)
+    if (sources.length) out.sourceRefs = sources
+    const media = typeof value.result === 'string' ? value.result : arr(value.refs).slice(0, 16).join(' ')
+    const refs = [...new Set(media.match(/\[(?:image:img-|file:file-)[A-Za-z0-9_-]{1,80}\]/g) ?? [])].slice(0, 16)
     if (refs.length) out.refs = refs
   }
   // Recall needs to survive the save that drops the result: name, truncated
@@ -102,8 +106,11 @@ export function leanCall(value: unknown, opts: LeanMessageOptions = {}): Obj | n
   // size, never the text itself. Recall calls are skipped: they carry their
   // own result, and listing them would list a copy of a copy.
   if (opts.keepRecallStub && typeof value.name === 'string' && value.name && value.name !== RECALL_TOOL_NAME) {
-    const args = truncatedArgsJson(typeof value.arguments === 'string' ? value.arguments : value.arguments)
-    const resultCharsCount = typeof value.result === 'string' ? value.result.length : 0
+    // A restored chat can be saved again without the original payloads.
+    const prior = isObj(value.recallStub) && value.recallStub.name === value.name ? value.recallStub : null
+    const args = truncatedArgsJson(value.arguments ?? prior?.arguments)
+    const resultCharsCount = typeof value.result === 'string' ? value.result.length
+      : typeof prior?.resultChars === 'number' && Number.isSafeInteger(prior.resultChars) ? prior.resultChars : 0
     if (args || resultCharsCount > 0) {
       out.recallStub = {
         name: value.name,

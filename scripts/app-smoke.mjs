@@ -194,6 +194,16 @@ try {
     await page.getByRole('menuitem', { name: 'Smoke palette' }).click()
     await page.waitForFunction(expected => globalThis.getComputedStyle(globalThis.document.documentElement).getPropertyValue('--surf') === expected, crisp)
 
+    // Restored tool indicators have no full payloads and start collapsed.
+    const trail = page.locator('button.trail-row').first()
+    await trail.waitFor({ timeout: 5000 })
+    const rowsAfterReload = page.locator('.chat-transcript [data-outcome]')
+    if (await rowsAfterReload.count() || /stopped before finishing/.test(await trail.innerText())) throw Error('Restored tool calls look interrupted or expanded')
+    await trail.click()
+    await rowsAfterReload.first().waitFor({ timeout: 3000 })
+    await trail.click()
+    await rowsAfterReload.first().waitFor({ state: 'detached', timeout: 3000 })
+
     const fatal = errors.filter((e) => !/favicon|404/.test(e))
     if (fatal.length) await fail(`page errors:\n${fatal.join('\n')}`)
     console.log('PASS app smoke: sent a message, streamed a reply, ran local tools, opened Settings')

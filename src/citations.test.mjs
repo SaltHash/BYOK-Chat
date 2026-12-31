@@ -102,3 +102,20 @@ test('citation handling preserves code, unfinished fences and Markdown indentati
   assert.deepEqual(c.extractCitedIds(example), [])
   assert.equal(c.stripCitations('Claim [S1]\n  - nested'), 'Claim\n  - nested')
 })
+
+test('source links survive repeated local saves and matching sync merges without uploading evidence', async () => {
+  const { pruneChatForPersist } = await import('./persistence.ts')
+  const { shapeMessageForSync } = await import('./storage/syncShaping.ts')
+  const { keepLocalAttemptLog } = await import('./storage/syncMerge.ts')
+  const calls = [{ id: 'a', name: 'search', arguments: '{"query":"climate"}', result: evidence() }]
+  const saved = pruneChatForPersist({ msgs: [{ r: 'assistant', t: 'Claim [S1]', toolRounds: [{ calls }] }] })
+  assert.deepEqual(pruneChatForPersist(saved), saved)
+  assert.ok(!JSON.stringify(saved).includes('alpha beta'))
+  const local = saved.msgs[0]
+  const remote = shapeMessageForSync(local)
+  assert.deepEqual(remote.toolRounds[0].calls, [{ id: 'a', name: 'search' }])
+  const restored = keepLocalAttemptLog(remote, local)
+  assert.deepEqual(c.collectMessageSources(restored.toolRounds).map(s => s.url), ['https://one.example/a', 'https://two.example/b'])
+  remote.toolRounds[0].calls[0].id = 'different'
+  assert.deepEqual(c.collectMessageSources(keepLocalAttemptLog(remote, local).toolRounds), [])
+})

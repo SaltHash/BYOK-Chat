@@ -166,7 +166,7 @@ export type ToolRoundLike = { calls: { name: string; arguments: string; result?:
  * citations resolve to the page it actually read; colliding or missing ids
  * (e.g. legacy per-search S1..Sn blocks) are assigned the next free number.
  * Output is sorted by numeric citation id. */
-export function collectMessageSources(rounds?: { calls: { name: string; arguments: string; result?: string; error?: boolean }[] }[] | null): CiteSource[] {
+export function collectMessageSources(rounds?: { calls: { name: string; sourceRefs?: unknown; arguments?: string; result?: string; error?: boolean }[] }[] | null): CiteSource[] {
   const byUrl = new Map<string, CiteSource>()
   const usedIds = new Set<string>()
   let next = 1
@@ -194,7 +194,11 @@ export function collectMessageSources(rounds?: { calls: { name: string; argument
   for (const round of rounds ?? []) {
     for (const call of round.calls ?? []) {
       if (call.error) continue
-      if (call.name === 'search' && call.result) {
+      if (!call.result && Array.isArray(call.sourceRefs)) {
+        for (const ref of compactSourceRefs(call.name, call.sourceRefs)) {
+          addSource({ ...ref, host: hostOf(ref.url), snippet: '', query: '' })
+        }
+      } else if (call.name === 'search' && call.result) {
         for (const s of parseSearchEvidence(call.result).sources) addSource(s)
       } else if (call.name === 'fetch_page' && call.result) {
         const s = parsePageExcerpt(call.result)
@@ -210,6 +214,18 @@ export function collectMessageSources(rounds?: { calls: { name: string; argument
     }
   }
   return [...byUrl.values()].sort((a, b) => Number(a.citeId.slice(1)) - Number(b.citeId.slice(1)))
+}
+
+/** Keep bounded link metadata on this device, never page bodies or snippets. */
+export function compactSourceRefs(name: unknown, value: unknown): Pick<CiteSource, 'citeId' | 'title' | 'url'>[] {
+  if (name !== 'search' && name !== 'fetch_page' && name !== 'recall_tool_result') return []
+  const refs = typeof value === 'string' ? collectMessageSources([{ calls: [{ name, result: value }] }]) : value
+  if (!Array.isArray(refs)) return []
+  return refs.slice(0, 16).flatMap(ref => {
+    if (typeof ref?.citeId !== 'string' || !/^S\d{1,8}$/i.test(ref.citeId) ||
+        typeof ref.url !== 'string' || ref.url.length > 1024 || !/^https?:\/\/[^\s<>]+$/i.test(ref.url)) return []
+    return [{ citeId: ref.citeId, title: typeof ref.title === 'string' ? ref.title.slice(0, 120) : '', url: ref.url }]
+  })
 }
 
 /** Merge source lists into one deduped, id-sorted list. Ids are already

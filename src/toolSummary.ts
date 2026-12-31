@@ -1,9 +1,9 @@
 /** A saved tool call as the transcript needs it: no rendering, just enough to
  *  describe what happened. */
 import { toolLabel } from './toolLabels'
-import { parsePageExcerpt, parseSearchEvidence } from './citations'
+import { compactSourceRefs, parsePageExcerpt, parseSearchEvidence } from './citations'
 
-export type TrailCall = { id?: string; name: string; arguments?: string; result?: string; error?: boolean; denied?: boolean; ms?: number }
+export type TrailCall = { sourceRefs?: unknown; recallStub?: { arguments?: string; resultChars?: number }; id?: string; name: string; arguments?: string; result?: string; error?: boolean; denied?: boolean; ms?: number }
 
 export type ToolKind = 'search' | 'page' | 'write' | 'delete' | 'read' | 'other'
 
@@ -463,7 +463,7 @@ export const trailLink = (url: string, title?: string): TrailLink | null => {
 /** A step longer than this shows its elapsed time; quicker steps stay quiet. */
 export const SLOW_STEP_MS = 5000
 
-export type TrailOutcome = 'running' | 'done' | 'failed' | 'denied' | 'stopped'
+export type TrailOutcome = 'saved' | 'running' | 'done' | 'failed' | 'denied' | 'stopped'
 
 export type TrailRow = {
   key: string
@@ -503,7 +503,16 @@ const outcomeOf = (call: TrailCall, running: boolean): TrailOutcome => {
   if (call.denied) return 'denied'
   if (call.error) return 'failed'
   if (call.result != null) return 'done'
-  return running ? 'running' : 'stopped'
+  if (running) return 'running'
+  // Lean history deliberately omits both payloads. Absence is not an abort.
+  return call.arguments == null ? 'saved' : 'stopped'
+}
+
+/** Use the same saved label in the inline trail and process log. */
+export function callLabel(call: TrailCall): [string, string] {
+  const args = call.arguments ?? call.recallStub?.arguments
+  if (args == null && call.result == null) return [toolLabel(call.name), '']
+  return toolNode(toolStep(call.name, args ?? '', call.result), call.name)
 }
 
 /** The real thing a call acted on, when the tool names one. */
@@ -531,12 +540,17 @@ export function trailSummary(calls: TrailCall[], opts: TrailOptions = {}): Trail
   const rows: TrailRow[] = list.map((call, index) => {
     const key = stepKey(call, index)
     const outcome = outcomeOf(call, running)
-    const args = argsOf(call.arguments)
-    const [head, desc] = toolNode(toolStep(call.name, call.arguments ?? '', call.result), call.name)
+    const args = argsOf(call.arguments ?? call.recallStub?.arguments)
+    const [head, desc] = callLabel(call)
     const links: TrailLink[] = []
     let detail = ''
     if (outcome === 'running') detail = 'running'
-    else if (outcome === 'denied') detail = 'permission denied'
+    else if (outcome === 'saved') {
+      for (const ref of compactSourceRefs(call.name, call.sourceRefs)) {
+        const link = fresh(ref.url, ref.title)
+        if (link) links.push(link)
+      }
+    } else if (outcome === 'denied') detail = 'permission denied'
     else if (outcome === 'stopped') detail = 'stopped before finishing'
     else if (outcome === 'failed') {
       const first = (call.result ?? '').trim().split('\n')[0] ?? ''
@@ -572,7 +586,7 @@ export function trailSummary(calls: TrailCall[], opts: TrailOptions = {}): Trail
   })
   // A denied or stopped step never ran, so it gets its own clause instead of
   // counting toward what was searched or written.
-  const ran = rows.filter((r) => r.outcome !== 'denied' && r.outcome !== 'stopped')
+  const ran = rows.filter((r) => r.outcome !== 'saved' && r.outcome !== 'denied' && r.outcome !== 'stopped')
   const counted = summarizeToolCalls(ran.map((r) => r.call), { perSearch: opts.perSearch })
   const sources = rows.reduce((n, r) => n + r.links.length, 0)
   const pendingSearch = rows.some((r) => r.outcome === 'running' && r.call.name === 'search')
@@ -582,6 +596,12 @@ export function trailSummary(calls: TrailCall[], opts: TrailOptions = {}): Trail
     c.kind === 'search' && sources > 0 && !pendingSearch
       ? { ...c, text: `searched ${sources} website${sources === 1 ? '' : 's'}` }
       : c)
+  const saved = rows.filter(r => r.outcome === 'saved')
+  if (saved.length) {
+    const searches = saved.every(r => r.call.name === 'search')
+    const text = searches ? (saved.length === 1 ? '1 web search' : saved.length + ' web searches') : plural(saved.length, 'tool step')
+    clauses.push({ kind: searches ? 'search' : 'other', count: saved.length, text })
+  }
   const parts = clauses.map((c) => c.text)
   const denied = rows.filter((r) => r.outcome === 'denied').length
   const stopped = rows.filter((r) => r.outcome === 'stopped').length

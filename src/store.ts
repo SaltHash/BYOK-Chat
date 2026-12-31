@@ -29,7 +29,7 @@ import { withPinnedStandIn } from './pinnedWire'
 import { PLAN_SCOPE_MAX, PLAN_SCOPE_SYSTEM, RESEARCH_ABSTRACT_ASK, RESEARCH_MIN_SEARCHES, RESEARCH_REPORT_ASK, RESEARCH_TIERS, citationRepairAsk, citationRepairAccepted, citationUncitedAsk, compactResearchRounds, countedSteps, estimateResearchUsage, fallbackPlan, planNeedsRepair, looksLikeReport, parseResearchPlan, planPreview, parseResearchRequest, planNote, planRepairAsk, planUserAsk, reportSample, researchAbstract, researchMinAsk, researchKeepFullRounds, researchSteerNote, researchSystemNote, sanitizeCitations, setStep, tierOf, withReportEvidence, withStepLead, type ResearchAnswer, type ResearchPlan, type ResearchState, type ResearchTierId } from './research'
 export { tierOf, RESEARCH_TIERS }
 export type { ResearchState, ResearchTierId, ResearchPlan, ResearchPlanStep, ResearchQuestion, ResearchAnswer } from './research'
-import { collectMessageSources, citationCoverage, citationRule, createCiteIds, mergeSources, parseSearchEvidence, parsePageExcerpt } from './citations'
+import { compactSourceRefs, collectMessageSources, citationCoverage, citationRule, createCiteIds, mergeSources, parseSearchEvidence, parsePageExcerpt } from './citations'
 import { RECALL_TOOL_NAME, recallCatalogue, findRecall, type RecallEntry } from './toolRecall'
 import { appendHint, getErrorCode, classifyModelError, type ErrorCode } from './errors'
 import { toggleBookmark } from './bookmarks'
@@ -1390,6 +1390,15 @@ export function migratePersisted(p: any, v: number) {
   p.customLightColors = { ...DEFAULT_CUSTOM_LIGHT_COLORS, ...(p.customLightColors ?? {}) }
   p.customDarkTheme = normCustomTheme(p.customDarkTheme, DEFAULT_CUSTOM_DARK_THEME, p.customDarkColors)
   p.customLightTheme = normCustomTheme(p.customLightTheme, DEFAULT_CUSTOM_LIGHT_THEME, p.customLightColors)
+  if (v < 43) {
+    // Older full backups may still have evidence. Already-pruned calls stay lean.
+    for (const chat of asList(p.chats)) for (const msg of asList(chat?.msgs)) {
+      for (const round of asList(msg?.toolRounds)) for (const call of asList(round?.calls)) {
+        const refs = compactSourceRefs(call?.name, call?.result)
+        if (refs.length) call.sourceRefs = refs
+      }
+    }
+  }
   if (v < 41) {
     // Materialized colours are read by the pre-paint script before React loads.
     Object.assign(p.customDarkColors, customThemeColors(p.customDarkTheme))

@@ -9,7 +9,7 @@ import { useProcessLogEpoch } from '../uiSignals'
 import { FADE_MAX_TAIL, FADE_SPREAD, FADE_TAIL } from '../streamFade'
 import { arrivalFadeMs, wordCount } from '../replyFade'
 import { CI, fmtDuration } from '../meta'
-import { splitToolTrail, toolNode, toolStep, type TrailCall } from '../toolSummary'
+import { callLabel, splitToolTrail, toolNode, toolStep, type TrailCall } from '../toolSummary'
 import { formatMsgDateTime, formatMsgTime } from '../time'
 import { exactCost, formatCost, messageCostOf, outputTokensOf } from '../replyMetrics'
 import { Btn, Input, Pill, cx } from './ui'
@@ -511,7 +511,7 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
                     <ProcessStep key={`step-${i}`} t={t} detail={logDetail} timing={logTiming} models={logModels} tokens={!!adv?.showTokenCounts} open={!!expanded[`step-${i}`]} toggle={() => togglePayload(`step-${i}`)} />
                   ))}
                   {calls.map((call, i) => {
-                    const [head, desc] = toolNode(toolStep(call.name, call.arguments, call.result), call.name)
+                    const [head, desc] = callLabel(call)
                     return (
                       <li key={`tool-${i}`} className="process-node">
                         <ProcessMarker error={!!call.error} tool />
@@ -523,9 +523,9 @@ const M = memo(function M({ m, last, bookmarked, onOpenWorkspace, onOpenResearch
                           {desc && <div className={cx('mt-0.5 break-words text-xs text-mu', call.error && 'text-er')}>{desc}</div>}
                           {call.denied && <div className="mt-0.5 text-xs text-er">Denied by you — the tool did not run.</div>}
                           {call.truncated && <div className="mt-0.5 text-xs text-ac">Result capped at 100,000 characters — ask for a narrower query, line range or page excerpt to read the rest.</div>}
-                          {adv?.showToolPayloads && (
+                          {adv?.showToolPayloads && (call.arguments != null || call.result != null) && (
                             <div className="mt-1 space-y-1">
-                              <Payload label="args" text={prettyArgs(call.arguments)} open={!!expanded[`args-${i}`]} onToggle={() => togglePayload(`args-${i}`)} />
+                              {call.arguments != null && <Payload label="args" text={prettyArgs(call.arguments)} open={!!expanded[`args-${i}`]} onToggle={() => togglePayload(`args-${i}`)} />}
                               {call.result != null && <Payload label="result" text={call.result} open={!!expanded[`result-${i}`]} onToggle={() => togglePayload(`result-${i}`)} />}
                             </div>
                           )}

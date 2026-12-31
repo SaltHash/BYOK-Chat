@@ -205,3 +205,19 @@ test('step keys come from the call id, else from name and position', () => {
   assert.equal(stepKey({ id: 'abc', name: 'search' }, 3), 'abc')
   assert.equal(stepKey({ name: 'search' }, 3), 'search#3')
 })
+
+test('lean history stays collapsible without inventing stopped searches or website counts', async () => {
+  const { pruneChatForPersist } = await import('./persistence.ts')
+  const { shapeMessageForSync } = await import('./storage/syncShaping.ts')
+  const calls = [sWith('a', 'alpha', ['https://a.dev/1']), sWith('b', 'beta', ['https://b.dev/2'])]
+  const saved = pruneChatForPersist({ msgs: [{ r: 'assistant', t: 'Answer', toolRounds: [{ calls }] }] })
+  assert.deepEqual(pruneChatForPersist(saved), saved)
+  const local = trailSummary(saved.msgs[0].toolRounds[0].calls)
+  assert.equal(local.title, '2 web searches')
+  assert.deepEqual(local.rows.map(r => r.target), ['alpha', 'beta'])
+  const remote = shapeMessageForSync(saved.msgs[0])
+  assert.ok(!JSON.stringify(remote).includes('alpha'))
+  const synced = trailSummary(remote.toolRounds[0].calls)
+  assert.equal(synced.title, local.title)
+  assert.equal(synced.rows[0].target, '')
+})
